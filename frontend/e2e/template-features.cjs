@@ -43,6 +43,13 @@ async function check(name, operation) {
       .or(page.getByRole("button", { name, exact: true }))
       .click();
   const field = (name) => page.getByLabel(name, { exact: true });
+  // Settings > Documents shows one sub-tab at a time: the company fields on "Company details",
+  // the rest of the design on "Design". One draft spans both, so switching keeps every edit.
+  const section = (name) =>
+    page
+      .getByRole("tablist", { name: "Documents sections" })
+      .getByRole("tab", { name, exact: true })
+      .click();
   // Rarely needed options sit in closed groups (<details>); open one by its summary.
   const openGroup = (summary) =>
     page.getByText(summary, { exact: true }).click();
@@ -52,6 +59,7 @@ async function check(name, operation) {
     await check("loads current SettingsPage and saved company", async () =>
       assert.equal(await field("Company Name").inputValue(), "Saved LLC"),
     );
+    await section("Design");
     await openGroup("Fine-tune dates, time and currency");
     await check(
       "legacy numeric date remains the default and includes four-digit year",
@@ -101,6 +109,7 @@ async function check(name, operation) {
     );
     await field("Document Title").fill("Invoice");
     await tab("Discard changes");
+    await section("Company details");
     await page.evaluate(() =>
       history.pushState(
         { ...history.state, idx: history.state.idx + 1 },
@@ -120,6 +129,7 @@ async function check(name, operation) {
     );
     await tab("Discard changes");
     await field("Company Name").fill("Unsaved Studio");
+    await section("Design");
     await field("Template").selectOption("branded");
     await field("Closing line").fill("Draft footer");
     await openGroup("Payment and delivery terms (not used by this template)");
@@ -186,6 +196,7 @@ async function check(name, operation) {
     await control({ previewDelay: 1600 });
     await tab("Update now");
     await page.getByText("Updating the preview…", { exact: true }).waitFor();
+    await section("Company details");
     await field("Company Name").fill("Latest draft");
     await page.waitForTimeout(1900);
     await check("late preview cannot mark an edited draft current", async () =>
@@ -197,20 +208,29 @@ async function check(name, operation) {
       ),
     );
     await control({ previewDelay: 0 });
+    // Leaving the sub-tab unmounted its groups, so the format group starts closed again.
+    await section("Design");
+    await openGroup("Fine-tune dates, time and currency");
     await page.getByRole("radio", { name: "Ukrainian" }).click();
     await field("Number format").selectOption("de-DE");
     await field("Time zone").fill("Europe/Kyiv");
     await check(
       "one draft retains company, terms and staged logo",
       async () => {
-        assert.equal(await field("Company Name").inputValue(), "Latest draft");
         assert.equal(
           await field("Payment terms").inputValue(),
           "Net 45 retained",
         );
         assert.equal(await page.getByText(/staged-logo\.png/).count(), 1);
+        await section("Company details");
+        assert.equal(await field("Company Name").inputValue(), "Latest draft");
       },
     );
+    // On this sub-tab the preview is the taller column, so a render still settling can shift
+    // the Save bar under the pointer; save once the preview shows the draft.
+    await page
+      .getByText("The preview shows your changes.", { exact: true })
+      .waitFor();
     await tab("Save changes");
     await page.getByText("Saved settings", { exact: true }).waitFor();
     await check(
@@ -226,17 +246,20 @@ async function check(name, operation) {
       },
     );
     await field("Company Name").fill("Discard me");
+    await section("Design");
     await tab("Remove logo");
     await tab("Reset the look to defaults");
     await tab("Discard changes");
     await check(
       "Discard reverses company changes, logo removal and design reset",
       async () => {
-        assert.equal(await field("Company Name").inputValue(), "Latest draft");
         assert.equal(await field("Closing line").inputValue(), "Draft footer");
         assert.equal((await state()).defaults.revision, 1);
+        await section("Company details");
+        assert.equal(await field("Company Name").inputValue(), "Latest draft");
       },
     );
+    await section("Design");
     await openGroup("Saved sets of settings");
     await field("Name for the set").fill("Team preset");
     await tab("Save as a new set");
@@ -390,7 +413,8 @@ async function check(name, operation) {
     );
     await fetch(`${origin}/fixture/run-jobs`, { method: "POST" });
     await page.reload();
-    await field("Company Name").waitFor();
+    // The reload keeps ?section=design, so the design editor is what loads.
+    await field("Closing line").waitFor();
     await page.getByTitle("More actions").click();
     await page.getByRole("menuitem", { name: "Customize document" }).click();
     const replacementDialog = page.getByRole("dialog");
