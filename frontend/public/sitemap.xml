@@ -93,6 +93,13 @@
     <xhtml:link rel="alternate" hreflang="en" href="https://receiptmaster.org/blog/act-of-completed-work"/>
     <xhtml:link rel="alternate" hreflang="uk" href="https://receiptmaster.org/blog/act-of-completed-work-uk"/>
   </url>
+  <url>
+    <loc>https://receiptmaster.org/blog/invoice-numbering-rules</loc>
+    <changefreq>monthly</changefreq>
+    <priority>0.7</priority>
+    <xhtml:link rel="alternate" hreflang="en" href="https://receiptmaster.org/blog/invoice-numbering-rules"/>
+    <xhtml:link rel="alternate" hreflang="uk" href="https://receiptmaster.org/blog/invoice-numbering-rules-uk"/>
+  </url>
 
   <!-- Blog posts (Ukrainian) -->
   <url>
@@ -171,6 +178,13 @@
     <priority>0.6</priority>
     <xhtml:link rel="alternate" hreflang="uk" href="https://receiptmaster.org/blog/act-of-completed-work-uk"/>
     <xhtml:link rel="alternate" hreflang="en" href="https://receiptmaster.org/blog/act-of-completed-work"/>
+  </url>
+  <url>
+    <loc>https://receiptmaster.org/blog/invoice-numbering-rules-uk</loc>
+    <changefreq>monthly</changefreq>
+    <priority>0.6</priority>
+    <xhtml:link rel="alternate" hreflang="uk" href="https://receiptmaster.org/blog/invoice-numbering-rules-uk"/>
+    <xhtml:link rel="alternate" hreflang="en" href="https://receiptmaster.org/blog/invoice-numbering-rules"/>
   </url>
 
   <!-- Legal pages -->
