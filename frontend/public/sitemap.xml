@@ -101,6 +101,14 @@
     <xhtml:link rel="alternate" hreflang="uk" href="https://receiptmaster.org/blog/invoice-numbering-rules-uk"/>
   </url>
 
+  <url>
+    <loc>https://receiptmaster.org/blog/how-to-fill-in-a-waybill</loc>
+    <changefreq>monthly</changefreq>
+    <priority>0.7</priority>
+    <xhtml:link rel="alternate" hreflang="en" href="https://receiptmaster.org/blog/how-to-fill-in-a-waybill"/>
+    <xhtml:link rel="alternate" hreflang="uk" href="https://receiptmaster.org/blog/how-to-fill-in-a-waybill-uk"/>
+  </url>
+
   <!-- Blog posts (Ukrainian) -->
   <url>
     <loc>https://receiptmaster.org/blog/getting-started-uk</loc>
@@ -185,6 +193,14 @@
     <priority>0.6</priority>
     <xhtml:link rel="alternate" hreflang="uk" href="https://receiptmaster.org/blog/invoice-numbering-rules-uk"/>
     <xhtml:link rel="alternate" hreflang="en" href="https://receiptmaster.org/blog/invoice-numbering-rules"/>
+  </url>
+
+  <url>
+    <loc>https://receiptmaster.org/blog/how-to-fill-in-a-waybill-uk</loc>
+    <changefreq>monthly</changefreq>
+    <priority>0.6</priority>
+    <xhtml:link rel="alternate" hreflang="uk" href="https://receiptmaster.org/blog/how-to-fill-in-a-waybill-uk"/>
+    <xhtml:link rel="alternate" hreflang="en" href="https://receiptmaster.org/blog/how-to-fill-in-a-waybill"/>
   </url>
 
   <!-- Legal pages -->
