@@ -1,6 +1,6 @@
 # ReceiptMaster Frontend — Agent Onboarding
 
-**Last Updated:** 2026-11-27
+**Last Updated:** 2026-12-06
 **Stack:** React 19.1, TypeScript ~5.8, Vite 7.1, Tailwind CSS v4, TanStack React Query 5.86
 
 This document teaches an AI coding agent how the ReceiptMaster frontend works and how to build features here.
@@ -322,10 +322,16 @@ export const useOrders = () => {
 - `['settings', 'document-numbering']`, `['settings', 'signoff']` — the Documents settings tab (set from each save's response, no refetch)
 
 Always invalidate after mutations (`onSuccess` callback) so UI refetches fresh data.
-Cancelling an order (`useOrders`) invalidates everything it changes on the server: `['orders']`,
-`['receipts']` (a confirmed order's document is voided) and every dashboard key — `['dashboard']`,
-`['totalRevenue']`, `['totalTurnover']`, `['dailyRevenue']`, `['orderStatusSummary']` (the default
-`staleTime` is 5 minutes, so without this the dashboards would keep pre-cancel figures).
+Every order write (create in `OrderForm` / `CreateOrderModal`, edit in `EditOrderForm`, and
+confirm, cancel, delete, bulk approve and bulk delete in `useOrders`) calls
+`invalidateOrderDependentQueries` (`lib/order-queries.ts`), which invalidates `['orders']`, every
+dashboard key — `['dashboard']`, `['totalRevenue']`, `['totalTurnover']`, `['dailyRevenue']`,
+`['orderStatusSummary']` — and `['lowStockProducts']` (orders reserve stock). The default
+`staleTime` is 5 minutes, so without this the dashboards would keep the figures from before the
+write even though the API drops its own dashboard cache. Cancel also invalidates `['receipts']`
+(a confirmed order's document is voided); confirm and bulk approve do too (auto-receipts).
+Orders created by the Telegram bot do not reach the client cache: the dashboards show them once
+their queries go stale. Spec: `e2e/profit-lifecycle.spec.mjs` (cancel and confirm refetch).
 
 ### Documents on an order (waybill, quote, invoice, act, sales receipt, packing list, return note)
 
@@ -408,9 +414,15 @@ unknown profit cell empty and adds `profit_complete`, `unknown_cost_lines` and
 ### Dashboard: period presets
 
 `DashboardPage` presets and the date inputs send date-only `startDate`/`endDate`, and the API reads
-them as whole UTC days, both ends included. Preset dates come from `toISOString`, so they are UTC
-calendar dates on purpose: that day always contains "now", so a fresh order is in every preset. A
-local date would trail the UTC day west of UTC and drop it. The orders list filters the same way.
+them as whole UTC days, both ends included. The days come from `lib/analytics-range.ts`: the end is
+`utcToday()` and a preset of N days starts at `windowStartDay(N)`, N UTC calendar days with today as
+the last (7d is today and the 6 days before), the same span as the home chart's 7d/30d
+(`GET /orders/dashboard/daily-revenue`) and the API's plan window (`earliestAllowedStart`), which
+also bounds the date inputs (`min`) on a plan with limited history. UTC days on purpose: today's
+UTC day always contains "now", so a fresh order is in every preset; a local date would trail the
+UTC day west of UTC and drop it. The orders list filters the same way. Specs:
+`e2e/ui-helpers.spec.mjs` (window days), `e2e/profit-lifecycle.spec.mjs` (7d request),
+`e2e/plan-gating.spec.mjs` (90-day window).
 
 ### Server-Side Pagination: `useServerPagination`
 

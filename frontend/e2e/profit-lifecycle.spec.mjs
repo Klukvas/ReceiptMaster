@@ -271,6 +271,16 @@ const allUnknownChartSaysSo = async (results) => {
   });
 };
 
+/** "YYYY-MM-DD" of the UTC day `daysBack` days before today. */
+const utcDayBefore = (daysBack) => {
+  const now = new Date();
+  return new Date(
+    Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() - daysBack),
+  )
+    .toISOString()
+    .slice(0, 10);
+};
+
 const presetEndsOnTheUtcDate = async (results) => {
   await withPage(VIEWPORT, async (page) => {
     await analytics(page, PARTIAL_TOTAL);
@@ -278,11 +288,19 @@ const presetEndsOnTheUtcDate = async (results) => {
       page.waitForRequest(/dashboard\/total-revenue\?.*endDate=/),
       page.getByRole("button", { name: "7d" }).click(),
     ]);
-    const endDate = new URL(request.url()).searchParams.get("endDate");
+    const params = new URL(request.url()).searchParams;
+    const endDate = params.get("endDate");
     results.check(
       "a period preset ends on today's UTC date, which the API reads as the whole day",
-      endDate === new Date().toISOString().split("T")[0],
+      endDate === utcDayBefore(0),
       String(endDate),
+    );
+    // Both ends are inclusive: 7 days are today and the 6 before, like the home chart's 7d.
+    const startDate = params.get("startDate");
+    results.check(
+      "the 7d preset covers 7 days, today included, not 8",
+      startDate === utcDayBefore(6),
+      `${startDate} … ${endDate}`,
     );
   });
 };
@@ -509,6 +527,65 @@ const cancelWarnsAndRefreshes = async (results) => {
   });
 };
 
+const confirmRefreshesAnalytics = async (results) => {
+  await withPage(VIEWPORT, async (page) => {
+    page.setDefaultTimeout(8000);
+    const draft = {
+      ...makeOrder({ id: "order-draft", recipientName: "Draft Buyer" }),
+      status: "draft",
+    };
+    const state = { ...createState([draft]), total: PARTIAL_TOTAL };
+    await installApiMocks(page, state);
+    await mockDashboard(page, state);
+    const confirms = [];
+    await page.route("**/api/v1/orders/*/confirm", async (route) => {
+      const id = new URL(route.request().url()).pathname.split("/").at(-2);
+      confirms.push(id);
+      const confirmed = {
+        ...state.orders.find((order) => order.id === id),
+        status: "confirmed",
+      };
+      state.orders = state.orders.map((order) =>
+        order.id === id ? confirmed : order,
+      );
+      return route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify(confirmed),
+      });
+    });
+
+    // The home dashboard caches its figures for the default staleTime (5 minutes).
+    await page.goto(`${BASE_URL}/dashboard`);
+    await page.getByText("Profit Over Time").waitFor();
+    await page.getByRole("link", { name: "Orders" }).first().click();
+    const row = page.locator("tbody tr", { hasText: "Draft Buyer" });
+    await row.getByRole("button", { name: /more/i }).click();
+    await page.getByRole("menuitem", { name: /^confirm$/i }).click();
+    await waitFor(() => confirms.length === 1, { label: "the confirm request" });
+
+    const afterConfirm = state.requests.length;
+    await page.getByRole("link", { name: "Dashboard" }).first().click();
+    await page.getByText("Profit Over Time").waitFor();
+    const expected = [
+      "GET dashboard/total-revenue",
+      "GET dashboard/total-turnover",
+      "GET dashboard/daily-revenue",
+      "GET dashboard/status-summary",
+    ];
+    await waitFor(
+      () => expected.every((request) => state.requests.slice(afterConfirm).includes(request)),
+      { label: "dashboard refetch" },
+    ).catch(() => undefined);
+    const refetched = state.requests.slice(afterConfirm);
+    results.check(
+      "every dashboard figure is refetched after a confirm, not served from the 5-minute cache",
+      expected.every((request) => refetched.includes(request)),
+      JSON.stringify(refetched),
+    );
+  });
+};
+
 export const run = async () => {
   const results = new Results("profit and cancel");
   await unknownTotalIsADash(results);
@@ -520,5 +597,6 @@ export const run = async () => {
   await homeShowsPartialAndGaps(results);
   await homeAllUnknownSaysCostUnknown(results);
   await cancelWarnsAndRefreshes(results);
+  await confirmRefreshesAnalytics(results);
   return results;
 };

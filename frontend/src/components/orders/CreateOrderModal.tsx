@@ -2,6 +2,7 @@ import { useState, useEffect, useCallback, useRef } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { X, AlertCircle, Plus, Package, User } from "lucide-react";
 import { ordersApi } from "../../lib/api";
+import { invalidateOrderDependentQueries } from "../../lib/order-queries";
 import { Button } from "../ui/Button";
 import { OrderRecipientSelect } from "./OrderEntitySelect";
 import { useOrderProducts } from "../../hooks/useOrderOptions";
@@ -73,7 +74,7 @@ export const CreateOrderModal = ({
     mutationFn: (data: Parameters<typeof ordersApi.create>[0]) =>
       ordersApi.create(data, { idempotencyKey: keyFor(data) }),
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["orders"] });
+      void invalidateOrderDependentQueries(queryClient);
       queryClient.invalidateQueries({ queryKey: ["subscription", "status"] });
       onClose();
     },
