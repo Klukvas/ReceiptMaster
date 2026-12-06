@@ -12,17 +12,7 @@ import { usePlan } from '../hooks/usePlan';
 import { ContentSpinner } from '../components/common/PageSpinner';
 import { AnalyticsUpsell } from '../components/dashboard/AnalyticsUpsell';
 import { AnalyticsHistoryNote } from '../components/dashboard/AnalyticsHistoryNote';
-
-function daysAgo(days: number): string {
- const d = new Date();
- d.setDate(d.getDate() - days);
- return d.toISOString().split('T')[0];
-}
-
-// UTC on purpose: the API reads a date-only bound as a UTC day, which then always contains "now".
-function today(): string {
- return new Date().toISOString().split('T')[0];
-}
+import { utcToday, windowStartDay } from '../lib/analytics-range';
 
 interface DateRange {
  startDate: string;
@@ -73,7 +63,7 @@ const AnalyticsContent = ({ historyDays, canExportCsv }: AnalyticsContentProps) 
  () =>
  historyDays === null
  ? { startDate: '', endDate: '' }
- : { startDate: daysAgo(historyDays), endDate: today() },
+ : { startDate: windowStartDay(historyDays), endDate: utcToday() },
  [historyDays],
  );
  const earliestDate = historyDays === null ? undefined : widestRange.startDate;
@@ -97,7 +87,7 @@ const AnalyticsContent = ({ historyDays, canExportCsv }: AnalyticsContentProps) 
  );
 
  const handlePresetClick = (days: number) => {
- setEnteredRange({ startDate: daysAgo(days), endDate: today() });
+ setEnteredRange({ startDate: windowStartDay(days), endDate: utcToday() });
  setActivePreset(days);
  };
 

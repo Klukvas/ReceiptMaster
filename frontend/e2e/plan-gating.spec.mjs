@@ -276,11 +276,17 @@ const checkStart = (results) =>
       presets.join(", "),
     );
     const earliest = await page.getByLabel("Start date").getAttribute("min");
+    const now = new Date();
+    // The API's window: 90 calendar days with today as the last, so it opens 89 UTC days back.
+    const windowStart = new Date(
+      Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() - 89),
+    )
+      .toISOString()
+      .slice(0, 10);
     results.check(
-      "start: the date inputs cannot go before the plan's window",
-      /^\d{4}-\d{2}-\d{2}$/.test(earliest ?? "") &&
-        (Date.now() - new Date(earliest).getTime()) / 86400000 < 92,
-      String(earliest),
+      "start: the date inputs open on the first day of the API's 90-day window",
+      earliest === windowStart,
+      `min=${earliest}, API window starts ${windowStart}`,
     );
     const startDates = () => [...new Set(state.analyticsQueries.map((query) => query.get("startDate")))];
     results.check(
