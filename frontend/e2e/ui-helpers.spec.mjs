@@ -151,8 +151,29 @@ const checkCatalogMetrics = (results) => {
   );
 };
 
+// The analytics period controls must cover the same days as the API's daily series and
+// plan window: N calendar days ending today, today included, counted in UTC.
+const checkAnalyticsRange = (results) => {
+  const { windowStartDay, utcToday } = load("lib/analytics-range.ts");
+  const cases = [
+    ["a week is today and the 6 days before", 7, "2026-12-06T10:00:00Z", "2026-12-06", "2026-11-30"],
+    ["one day is today alone", 1, "2026-12-06T10:00:00Z", "2026-12-06", "2026-12-06"],
+    ["30 days end today", 30, "2026-12-06T10:00:00Z", "2026-12-06", "2026-11-07"],
+    ["the plan's 90 days end today", 90, "2026-12-06T10:00:00Z", "2026-12-06", "2026-09-08"],
+    ["01:30 in Kyiv is still the previous UTC day", 7, "2026-12-06T01:30:00+02:00", "2026-12-05", "2026-11-29"],
+    ["a week crosses the new year", 7, "2027-01-03T12:00:00Z", "2027-01-03", "2026-12-28"],
+    ["a week crosses the spring clock change", 7, "2026-03-30T00:30:00Z", "2026-03-30", "2026-03-24"],
+  ];
+  for (const [name, days, now, end, start] of cases) {
+    const at = new Date(now);
+    const got = `${windowStartDay(days, at)} … ${utcToday(at)}`;
+    results.check(`analytics range: ${name}`, got === `${start} … ${end}`, `got ${got}, want ${start} … ${end}`);
+  }
+};
+
 export const run = async () => {
   const results = new Results("ui helpers");
+  checkAnalyticsRange(results);
   checkMenuPosition(results);
   checkChartLabels(results);
   checkCatalogMetrics(results);

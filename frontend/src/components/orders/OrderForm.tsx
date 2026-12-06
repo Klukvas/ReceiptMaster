@@ -7,6 +7,7 @@ import {
   recipientsApi,
   formatCurrency,
 } from "../../lib/api";
+import { invalidateOrderDependentQueries } from "../../lib/order-queries";
 import { Button } from "../ui/Button";
 import { Input } from "../ui/Input";
 import { Card } from "../ui/Card";
@@ -55,7 +56,7 @@ export const OrderForm = ({ onClose }: OrderFormProps) => {
   const createMutation = useMutation({
     mutationFn: ordersApi.create,
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["orders"] });
+      void invalidateOrderDependentQueries(queryClient);
       queryClient.invalidateQueries({ queryKey: ["subscription", "status"] });
       onClose();
     },

@@ -8,6 +8,7 @@ import { orderService } from "../services/OrderService";
 import { receiptService } from "../services/ReceiptService";
 import { parseApiError } from "../lib/api-errors";
 import { showGeneratingToast } from "../lib/generating-toast";
+import { invalidateOrderDependentQueries } from "../lib/order-queries";
 
 interface ConfirmAction {
   isOpen: boolean;
@@ -16,20 +17,6 @@ interface ConfirmAction {
 }
 
 const RECEIPT_POLL_INTERVAL_MS = 4000;
-
-/**
- * Everything a cancel changes on the server: the order, its voided document,
- * and every dashboard figure (status counts, profit, turnover).
- */
-const CANCEL_AFFECTED_QUERIES = [
-  ["orders"],
-  ["receipts"],
-  ["dashboard"],
-  ["totalRevenue"],
-  ["totalTurnover"],
-  ["dailyRevenue"],
-  ["orderStatusSummary"],
-] as const;
 
 const hasGeneratingReceipt = (orders: Order[]): boolean =>
   orders.some((order) =>
@@ -133,7 +120,7 @@ export const useOrders = () => {
     },
     onSuccess: () => {
       toast.success(t("orders.orderConfirmed"));
-      queryClient.invalidateQueries({ queryKey: ["orders"] });
+      void invalidateOrderDependentQueries(queryClient);
       // Confirm may auto-create a receipt when the account setting is on.
       queryClient.invalidateQueries({ queryKey: ["receipts"] });
     },
@@ -144,8 +131,9 @@ export const useOrders = () => {
     mutationFn: (id: string) => orderService.cancelOrder(id),
     onSuccess: () => {
       toast.success(t("orders.orderCancelled"));
-      for (const queryKey of CANCEL_AFFECTED_QUERIES)
-        queryClient.invalidateQueries({ queryKey: [...queryKey] });
+      void invalidateOrderDependentQueries(queryClient);
+      // A cancel voids the order's documents.
+      queryClient.invalidateQueries({ queryKey: ["receipts"] });
       closeConfirmDialog();
     },
     onError: reportActionError,
@@ -155,7 +143,7 @@ export const useOrders = () => {
     mutationFn: orderService.deleteOrder,
     onSuccess: () => {
       toast.success(t("orders.orderDeleted"));
-      queryClient.invalidateQueries({ queryKey: ["orders"] });
+      void invalidateOrderDependentQueries(queryClient);
       queryClient.invalidateQueries({ queryKey: ["products"] });
       queryClient.invalidateQueries({ queryKey: ["subscription", "status"] });
       closeConfirmDialog();
@@ -184,7 +172,7 @@ export const useOrders = () => {
     },
     onSuccess: ({ approved }) => {
       toast.success(t("orders.batchApproved", { count: approved }));
-      queryClient.invalidateQueries({ queryKey: ["orders"] });
+      void invalidateOrderDependentQueries(queryClient);
       queryClient.invalidateQueries({ queryKey: ["receipts"] });
       setSelectedKeys(new Set());
       closeConfirmDialog();
@@ -197,7 +185,7 @@ export const useOrders = () => {
       orderService.batchDeleteOrders(orderIds),
     onSuccess: ({ deleted }) => {
       toast.success(t("orders.batchDeleted", { count: deleted }));
-      queryClient.invalidateQueries({ queryKey: ["orders"] });
+      void invalidateOrderDependentQueries(queryClient);
       queryClient.invalidateQueries({ queryKey: ["subscription", "status"] });
       setSelectedKeys(new Set());
       closeConfirmDialog();

@@ -3,6 +3,7 @@ import toast from "react-hot-toast";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Trash2 } from "lucide-react";
 import { ordersApi, formatCurrency, type Order } from "../../lib/api";
+import { invalidateOrderDependentQueries } from "../../lib/order-queries";
 import { Button } from "../ui/Button";
 import { Input } from "../ui/Input";
 import { Modal } from "../ui/Modal";
@@ -63,7 +64,7 @@ export const EditOrderForm = ({ order, onClose }: EditOrderFormProps) => {
       };
     }) => ordersApi.update(id, data),
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["orders"] });
+      void invalidateOrderDependentQueries(queryClient);
       if (issuedQuote)
         toast(t("orders.staleQuoteSaved", { number: issuedQuote.number }), {
           duration: 8000,
