@@ -109,6 +109,14 @@
     <xhtml:link rel="alternate" hreflang="uk" href="https://receiptmaster.org/blog/how-to-fill-in-a-waybill-uk"/>
   </url>
 
+  <url>
+    <loc>https://receiptmaster.org/blog/markup-vs-margin</loc>
+    <changefreq>monthly</changefreq>
+    <priority>0.7</priority>
+    <xhtml:link rel="alternate" hreflang="en" href="https://receiptmaster.org/blog/markup-vs-margin"/>
+    <xhtml:link rel="alternate" hreflang="uk" href="https://receiptmaster.org/blog/markup-vs-margin-uk"/>
+  </url>
+
   <!-- Blog posts (Ukrainian) -->
   <url>
     <loc>https://receiptmaster.org/blog/getting-started-uk</loc>
@@ -201,6 +209,14 @@
     <priority>0.6</priority>
     <xhtml:link rel="alternate" hreflang="uk" href="https://receiptmaster.org/blog/how-to-fill-in-a-waybill-uk"/>
     <xhtml:link rel="alternate" hreflang="en" href="https://receiptmaster.org/blog/how-to-fill-in-a-waybill"/>
+  </url>
+
+  <url>
+    <loc>https://receiptmaster.org/blog/markup-vs-margin-uk</loc>
+    <changefreq>monthly</changefreq>
+    <priority>0.6</priority>
+    <xhtml:link rel="alternate" hreflang="uk" href="https://receiptmaster.org/blog/markup-vs-margin-uk"/>
+    <xhtml:link rel="alternate" hreflang="en" href="https://receiptmaster.org/blog/markup-vs-margin"/>
   </url>
 
   <!-- Legal pages -->
