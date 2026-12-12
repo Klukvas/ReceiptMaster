@@ -117,6 +117,14 @@
     <xhtml:link rel="alternate" hreflang="uk" href="https://receiptmaster.org/blog/markup-vs-margin-uk"/>
   </url>
 
+  <url>
+    <loc>https://receiptmaster.org/blog/amount-in-words-invoice</loc>
+    <changefreq>monthly</changefreq>
+    <priority>0.7</priority>
+    <xhtml:link rel="alternate" hreflang="en" href="https://receiptmaster.org/blog/amount-in-words-invoice"/>
+    <xhtml:link rel="alternate" hreflang="uk" href="https://receiptmaster.org/blog/amount-in-words-invoice-uk"/>
+  </url>
+
   <!-- Blog posts (Ukrainian) -->
   <url>
     <loc>https://receiptmaster.org/blog/getting-started-uk</loc>
@@ -217,6 +225,14 @@
     <priority>0.6</priority>
     <xhtml:link rel="alternate" hreflang="uk" href="https://receiptmaster.org/blog/markup-vs-margin-uk"/>
     <xhtml:link rel="alternate" hreflang="en" href="https://receiptmaster.org/blog/markup-vs-margin"/>
+  </url>
+
+  <url>
+    <loc>https://receiptmaster.org/blog/amount-in-words-invoice-uk</loc>
+    <changefreq>monthly</changefreq>
+    <priority>0.6</priority>
+    <xhtml:link rel="alternate" hreflang="uk" href="https://receiptmaster.org/blog/amount-in-words-invoice-uk"/>
+    <xhtml:link rel="alternate" hreflang="en" href="https://receiptmaster.org/blog/amount-in-words-invoice"/>
   </url>
 
   <!-- Legal pages -->

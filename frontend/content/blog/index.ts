@@ -13,6 +13,7 @@ import actOfCompletedWork from './act-of-completed-work.md?raw';
 import invoiceNumberingRules from './invoice-numbering-rules.md?raw';
 import howToFillInAWaybill from './how-to-fill-in-a-waybill.md?raw';
 import markupVsMargin from './markup-vs-margin.md?raw';
+import amountInWordsInvoice from './amount-in-words-invoice.md?raw';
 
 // Ukrainian
 import gettingStartedUk from './getting-started-uk.md?raw';
@@ -29,6 +30,7 @@ import actOfCompletedWorkUk from './act-of-completed-work-uk.md?raw';
 import invoiceNumberingRulesUk from './invoice-numbering-rules-uk.md?raw';
 import howToFillInAWaybillUk from './how-to-fill-in-a-waybill-uk.md?raw';
 import markupVsMarginUk from './markup-vs-margin-uk.md?raw';
+import amountInWordsInvoiceUk from './amount-in-words-invoice-uk.md?raw';
 
 export interface BlogPost {
   slug: string;
@@ -70,11 +72,11 @@ const ALL_POSTS: string[] = [
   gettingStarted, pdfReceiptTemplates, automateBusinessFinances,
   sha256ReceiptVerification, orderManagementTips, multiLanguageReceipts,
   inventoryTrackingGuide, revenueAnalytics, digitalInvoicingEu, customerManagementCrm,
-  actOfCompletedWork, invoiceNumberingRules, howToFillInAWaybill, markupVsMargin,
+  actOfCompletedWork, invoiceNumberingRules, howToFillInAWaybill, markupVsMargin, amountInWordsInvoice,
   gettingStartedUk, pdfReceiptTemplatesUk, automateBusinessFinancesUk,
   sha256ReceiptVerificationUk, orderManagementTipsUk, multiLanguageReceiptsUk,
   inventoryTrackingGuideUk, revenueAnalyticsUk, digitalInvoicingEuUk, customerManagementCrmUk,
-  actOfCompletedWorkUk, invoiceNumberingRulesUk, howToFillInAWaybillUk, markupVsMarginUk,
+  actOfCompletedWorkUk, invoiceNumberingRulesUk, howToFillInAWaybillUk, markupVsMarginUk, amountInWordsInvoiceUk,
 ];
 
 export const blogPosts: BlogPost[] = ALL_POSTS
