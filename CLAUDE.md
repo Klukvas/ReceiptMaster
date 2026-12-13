@@ -30,3 +30,19 @@ Concretely:
 
 Bump the `Last Updated:` date at the top of any doc you edit. If a change makes a doc's
 statement false and you can't fix it now, note the drift rather than leaving it silently wrong.
+
+## Deploy
+
+- **Deploy:** merging to `main` (push) runs `.github/workflows/ci.yml` → `build-and-deploy`
+  (images `receiptmaster-{frontend,backend}:<sha>` on Docker Hub) → `deploy-production`
+  (`scripts/deploy-production.sh deploy` over SSH: backup, migrate, swap the image pair,
+  health-check). Merge only with the owner's OK; record the rollback target first.
+- **Rollback:** the deploy script rolls back by itself if post-deploy health fails. Manual:
+  `gh run rerun <run-id of the previous green main CI run>` (redeploys that sha's images) or
+  `git revert -m 1 <merge-sha> && git push origin main`. If the release carried a migration,
+  read the deploy script's rollback notes first — old images may not tolerate new schema.
+- **Smoke check** after the `deploy-production` job is green:
+  - `curl -s https://receiptmaster.org/api/v1/health` → 200
+  - `curl -s -o /dev/null -w '%{http_code}' https://receiptmaster.org/` → 200, page has an `<h1>`
+  - `curl -s https://receiptmaster.org/uk | grep -c 'lang="uk"'` → ≥1
+  - `curl -s -o /dev/null -w '%{http_code}' https://receiptmaster.org/blog/does-not-exist` → 404
