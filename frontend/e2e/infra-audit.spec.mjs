@@ -147,6 +147,8 @@ export const run = async () => {
       "node prerender.mjs",
     ) &&
       dockerfile.includes("yarn build") &&
+      /location = \/\s*\{\s*try_files \/landing\.html \/index\.html;/s.test(nginx) &&
+      /location \^~ \/blog\/\s*\{\s*try_files \$uri \$uri\/index\.html =404;/s.test(nginx) &&
       /location \/\s*\{[^}]*try_files \$uri \$uri\/index\.html \/index\.html;/s.test(
         nginx,
       ),

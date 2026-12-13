@@ -6,6 +6,7 @@ import { FeaturesSection } from "../components/landing/FeaturesSection";
 import { HowItWorksSection } from "../components/landing/HowItWorksSection";
 import { TemplatesSection } from "../components/landing/TemplatesSection";
 import { PricingSection } from "../components/landing/PricingSection";
+import { FaqSection } from "../components/landing/FaqSection";
 import { CTASection } from "../components/landing/CTASection";
 
 export const LandingPage: React.FC = () => {
@@ -19,6 +20,7 @@ export const LandingPage: React.FC = () => {
           <HowItWorksSection />
           <TemplatesSection />
           <PricingSection onOpenRegister={onOpenRegister} />
+          <FaqSection />
           <CTASection onOpenRegister={onOpenRegister} />
         </main>
       )}

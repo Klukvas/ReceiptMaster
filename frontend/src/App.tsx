@@ -11,7 +11,6 @@ import { Layout } from "./components/layout/Layout";
 import { ProtectedRoute } from "./components/auth/ProtectedRoute";
 import { ScrollToTop } from "./components/ScrollToTop";
 import { ContentSpinner, PageSpinner } from "./components/common/PageSpinner";
-import { HomePage } from "./pages/HomePage";
 import { prerenderedRouteElements } from "./prerender/routes";
 
 // Lazy-loaded page components for code splitting
@@ -47,22 +46,6 @@ const ProfilePage = React.lazy(() =>
 const PublicReceiptPage = React.lazy(() =>
   import("./pages/PublicReceiptPage").then((m) => ({
     default: m.PublicReceiptPage,
-  })),
-);
-const TermsPage = React.lazy(() =>
-  import("./pages/TermsPage").then((m) => ({ default: m.TermsPage })),
-);
-const PrivacyPage = React.lazy(() =>
-  import("./pages/PrivacyPage").then((m) => ({ default: m.PrivacyPage })),
-);
-const RefundPolicyPage = React.lazy(() =>
-  import("./pages/RefundPolicyPage").then((m) => ({
-    default: m.RefundPolicyPage,
-  })),
-);
-const CookiePolicyPage = React.lazy(() =>
-  import("./pages/CookiePolicyPage").then((m) => ({
-    default: m.CookiePolicyPage,
   })),
 );
 const NotFoundPage = React.lazy(() =>
@@ -111,7 +94,6 @@ const AppRoutes: React.FC = () => {
   return (
     <Suspense fallback={<PageSpinner />}>
       <Routes>
-        <Route path="/" element={<HomePage />} />
         <Route
           path="/dashboard"
           element={
@@ -188,10 +170,6 @@ const AppRoutes: React.FC = () => {
         />
         <Route path="/r/:token" element={<PublicReceiptPage />} />
         {prerenderedRouteElements}
-        <Route path="/terms" element={<TermsPage />} />
-        <Route path="/privacy" element={<PrivacyPage />} />
-        <Route path="/refund-policy" element={<RefundPolicyPage />} />
-        <Route path="/cookie-policy" element={<CookiePolicyPage />} />
         <Route path="*" element={<NotFoundRoute />} />
       </Routes>
     </Suspense>

@@ -1,0 +1,19 @@
+import { blogPosts } from "../../content/blog";
+import { SITE_URL } from "../components/seo/constants";
+import { LANDING_PATHS } from "../lib/landing-locale";
+import { BLOG_LIST_PATH, LEGAL_PATHS } from "./routes";
+
+export function buildSitemap(): string {
+  const entry = (path: string, date?: string) =>
+    `  <url><loc>${SITE_URL}${path}</loc>${date ? `<lastmod>${date}</lastmod>` : ""}</url>`;
+  return [
+    '<?xml version="1.0" encoding="UTF-8"?>',
+    '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">',
+    ...LANDING_PATHS.map((path) => entry(path)),
+    entry(BLOG_LIST_PATH),
+    ...blogPosts.map(({ slug, date }) => entry(`${BLOG_LIST_PATH}/${slug}`, date)),
+    ...LEGAL_PATHS.map((path) => entry(path)),
+    "</urlset>",
+    "",
+  ].join("\n");
+}

@@ -9,6 +9,7 @@ import {
 } from "./constants";
 
 interface SEOProps {
+  readonly fullTitle?: string;
   readonly title?: string;
   readonly description?: string;
   readonly path?: string;
@@ -25,6 +26,7 @@ interface SEOProps {
 
 export const SEO: React.FC<SEOProps> = ({
   title,
+  fullTitle,
   description = DEFAULT_DESCRIPTION,
   path = "/",
   image = DEFAULT_IMAGE,
@@ -34,7 +36,7 @@ export const SEO: React.FC<SEOProps> = ({
   alternates,
   noindex = false,
 }) => {
-  const fullTitle = title ? `${title} — receiptmaster` : DEFAULT_TITLE;
+  const pageTitle = fullTitle ?? (title ? `${title} — ReceiptMaster` : DEFAULT_TITLE);
   const canonicalUrl = `${SITE_URL}${path}`;
   const locale = LOCALE_MAP[lang] ?? "en_US";
   const twitterCard = type === "article" ? "summary_large_image" : "summary";
@@ -42,24 +44,24 @@ export const SEO: React.FC<SEOProps> = ({
   return (
     <Helmet>
       <html lang={lang} />
-      <title>{fullTitle}</title>
+      <title>{pageTitle}</title>
       <meta name="description" content={description} />
-      <link rel="canonical" href={canonicalUrl} />
+      {!noindex && <link rel="canonical" href={canonicalUrl} />}
 
       {noindex && <meta name="robots" content="noindex, nofollow" />}
 
       {/* Open Graph */}
-      <meta property="og:title" content={fullTitle} />
+      <meta property="og:title" content={pageTitle} />
       <meta property="og:description" content={description} />
       <meta property="og:type" content={type} />
       <meta property="og:url" content={canonicalUrl} />
       <meta property="og:image" content={image} />
-      <meta property="og:site_name" content="receiptmaster" />
+      <meta property="og:site_name" content="ReceiptMaster" />
       <meta property="og:locale" content={locale} />
 
       {/* Twitter Card */}
       <meta name="twitter:card" content={twitterCard} />
-      <meta name="twitter:title" content={fullTitle} />
+      <meta name="twitter:title" content={pageTitle} />
       <meta name="twitter:description" content={description} />
       <meta name="twitter:image" content={image} />
 

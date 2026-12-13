@@ -82,6 +82,11 @@ export const run = async () => {
       .replace("/usr/share/nginx/html", scratch);
     const config = resolve(scratch, "nginx.conf");
     writeFileSync(resolve(scratch, "index.html"), "SPA FALLBACK");
+    writeFileSync(resolve(scratch, "landing.html"), "EN LANDING");
+    for (const [path, body] of [["uk", "UK LANDING"], ["blog/getting-started", "POST"]]) {
+      mkdirSync(resolve(scratch, path), { recursive: true });
+      writeFileSync(resolve(scratch, path, "index.html"), body);
+    }
     // Every temp path lives in the scratch dir: packaged nginx builds default to
     // root-owned directories that an unprivileged CI user cannot create.
     const tempPaths = ["client_body", "proxy", "fastcgi", "uwsgi", "scgi"]
@@ -114,6 +119,21 @@ export const run = async () => {
           return false;
         }
       });
+      for (const [path, status, expected] of [
+        ["/", 200, "EN LANDING"],
+        ["/uk", 200, "UK LANDING"],
+        ["/blog/getting-started", 200, "POST"],
+        ["/blog/nope", 404, "SPA FALLBACK"],
+        ["/dashboard", 200, "SPA FALLBACK"],
+        ["/landing.html", 404, null],
+      ]) {
+        const page = await client.get(url + path, { maxRedirects: 0 });
+        const body = await page.text();
+        const robots = page.headers()["x-robots-tag"];
+        results.check(path, page.status() === status && (expected === null || body === expected)
+          && (path !== "/blog/nope" || robots === "noindex")
+          && (status !== 200 || !robots), JSON.stringify({ status: page.status(), body, robots }));
+      }
       const body =
         '{ "eventType": "subscription.update", "object": {"id":"test"} }\n';
       const response = await client.post(`${url}/creem/webhook`, {

@@ -2,6 +2,8 @@ import i18n from "i18next";
 import { initReactI18next } from "react-i18next";
 import LanguageDetector from "i18next-browser-languagedetector";
 
+import { landingLangFromPath } from "./landing-locale";
+
 // Import translations
 import enTranslations from "../locales/en/translation.json";
 import ruTranslations from "../locales/ru/translation.json";
@@ -19,11 +21,24 @@ const resources = {
   },
 };
 
+const detector = new LanguageDetector();
+detector.addDetector({
+  name: "landingPath",
+  lookup() {
+    if (typeof window === "undefined" || window.location.pathname === "/") return undefined;
+    return landingLangFromPath(window.location.pathname);
+  },
+});
+
 i18n
-  .use(LanguageDetector)
+  .use(detector)
   .use(initReactI18next)
   .init({
     resources,
+    supportedLngs: ["en", "uk", "ru"],
+    // Earlier builds cached raw navigator codes ("uk-UA"); match them on the base language,
+    // otherwise another navigator entry wins and a Ukrainian user is switched to Russian.
+    nonExplicitSupportedLngs: true,
     fallbackLng: "en",
     debug: process.env.NODE_ENV === "development",
 
@@ -32,7 +47,7 @@ i18n
     },
 
     detection: {
-      order: ["localStorage", "navigator", "htmlTag"],
+      order: ["landingPath", "localStorage", "navigator", "htmlTag"],
       caches: ["localStorage"],
     },
   });

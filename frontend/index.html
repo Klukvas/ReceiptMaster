@@ -11,7 +11,9 @@
             theme = "dark";
           }
           if (theme === "dark") document.documentElement.classList.add("dark");
-          var language = localStorage.getItem("i18nextLng");
+          // Localized landing URLs: keep in sync with LANDING_PATHS in src/lib/landing-locale.ts.
+          var path = window.location.pathname;
+          var language = path === "/uk" || path === "/ru" ? path.slice(1) : localStorage.getItem("i18nextLng");
           if (language) document.documentElement.lang = language.split("-")[0];
         } catch (error) {
           /* Storage can be blocked; the app sets both once it starts. */
@@ -27,18 +29,18 @@
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=Manrope:wght@300;400;500;600;700;800&family=DM+Mono:wght@400;500&display=swap" rel="stylesheet" />
 
     <!-- seo:default:start (prerender.mjs swaps this block for a prerendered page's own tags) -->
-    <title>receiptmaster.org — Orders, Documents & Analytics</title>
+    <title>ReceiptMaster — Orders, Documents & Analytics</title>
     <meta name="description" content="The complete back-office for modern merchants. Manage products, customers, and orders — generate PDF waybills, quotes, invoices and acts in seconds." />
 
     <!-- Fallback OG/Twitter tags for non-JS crawlers (Slack, iMessage, WhatsApp). Overridden by react-helmet-async at runtime. -->
-    <meta property="og:title" content="receiptmaster.org — Orders, Documents & Analytics" />
+    <meta property="og:title" content="ReceiptMaster — Orders, Documents & Analytics" />
     <meta property="og:description" content="The complete back-office for modern merchants. Manage products, customers, and orders — generate PDF waybills, quotes, invoices and acts in seconds." />
     <meta property="og:type" content="website" />
     <meta property="og:url" content="https://receiptmaster.org" />
     <meta property="og:image" content="https://receiptmaster.org/og-image.png" />
-    <meta property="og:site_name" content="receiptmaster" />
+    <meta property="og:site_name" content="ReceiptMaster" />
     <meta name="twitter:card" content="summary" />
-    <meta name="twitter:title" content="receiptmaster.org — Orders, Documents & Analytics" />
+    <meta name="twitter:title" content="ReceiptMaster — Orders, Documents & Analytics" />
     <meta name="twitter:description" content="The complete back-office for modern merchants. Manage products, customers, and orders — generate PDF waybills, quotes, invoices and acts in seconds." />
     <meta name="twitter:image" content="https://receiptmaster.org/og-image.png" />
     <!-- seo:default:end -->

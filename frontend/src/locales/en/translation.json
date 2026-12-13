@@ -1,4 +1,10 @@
 {
+  "seo": {
+    "landing": {
+      "title": "Invoice, Act & Waybill Generator for Small Business — ReceiptMaster",
+      "description": "Create PDF invoices, acts of completed work and waybills online. Save customer details and share a document link with your buyer."
+    }
+  },
   "common": {
     "offlineNotice": "No internet connection. You can still read data that is already loaded, but changes cannot be saved until you reconnect.",
     "copyFailed": "Could not copy to the clipboard",
@@ -648,6 +654,33 @@
     "recipients": "Recipients"
   },
   "landing": {
+    "faq": {
+      "title": "Frequently asked questions",
+      "documents": {
+        "question": "Which documents can I create?",
+        "answer": "On Free you can create invoices, waybills and sales receipts."
+      },
+      "free": {
+        "question": "What are the Free plan limits?",
+        "answer": "You can create {{orders}} orders per month and keep up to {{products}} products and {{recipients}} recipients."
+      },
+      "receipt": {
+        "question": "Does a sales receipt replace an RRO/PRRO document?",
+        "answer": "Not a fiscal receipt; does not replace a settlement document issued by a cash register (RRO/PRRO)."
+      },
+      "language": {
+        "question": "Which languages can I use for a PDF?",
+        "answer": "Choose English, Ukrainian or Russian in the document settings."
+      },
+      "share": {
+        "question": "How can I send a document to a customer?",
+        "answer": "Download the PDF or share the public link for the generated document."
+      },
+      "paid": {
+        "question": "How much are the paid plans?",
+        "answer": "Start costs ${{startPrice}} per month for up to {{startOrders}} orders per month. Pro costs ${{proPrice}} per month for up to {{proOrders}} orders per month."
+      }
+    },
     "welcome": "Welcome",
     "goToDashboard": "Go to Dashboard",
     "nav": {
@@ -1434,6 +1467,10 @@
     "presetsUsed": "Sets saved: {{used}} of {{limit}}"
   },
   "blog": {
+    "cta": {
+      "prompt": "Create your first invoice or waybill in ReceiptMaster.",
+      "register": "Create a free account"
+    },
     "title": "Blog",
     "description": "Guides, tips, and insights for modern merchants.",
     "home": "Home",

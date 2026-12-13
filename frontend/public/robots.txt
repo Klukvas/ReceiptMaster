@@ -3,6 +3,7 @@ Allow: /
 
 Disallow: /dashboard
 Disallow: /products
+Disallow: /documents
 Disallow: /orders
 Disallow: /recipients
 Disallow: /suppliers

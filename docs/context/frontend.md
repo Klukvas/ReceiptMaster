@@ -1,6 +1,6 @@
 # ReceiptMaster Frontend — Agent Onboarding
 
-**Last Updated:** 2026-12-06
+**Last Updated:** 2026-12-13
 **Stack:** React 19.1, TypeScript ~5.8, Vite 7.1, Tailwind CSS v4, TanStack React Query 5.86
 
 This document teaches an AI coding agent how the ReceiptMaster frontend works and how to build features here.
@@ -22,7 +22,7 @@ frontend/
 │   ├── contexts/             # React Context (AuthContext, ThemeContext)
 │   ├── providers/            # Context providers (BillingProvider for the billing capability)
 │   ├── lib/                  # Utilities (api.ts, api-errors.ts, chunk-load.ts, i18n.ts)
-│   ├── prerender/            # Static HTML for the blog: routes, build-time renderer, document composition, browser takeover
+│   ├── prerender/            # Static HTML for landing, legal and blog pages: routes, build-time renderer, document composition, browser takeover
 │   └── locales/              # i18next translations (en, ru, uk)
 ├── package.json
 ├── prerender.mjs             # Second half of `yarn build`: writes the prerendered pages into dist/
@@ -72,7 +72,7 @@ and a reload is the way out. Errors in event handlers and queries never reach it
 
 | Path | Component | Auth | Layout | Notes |
 |------|-----------|------|--------|-------|
-| `/` | `HomePage` | No | None | Public landing |
+| `/`, `/uk`, `/ru` | `HomePage` | No | None | English, Ukrainian and Russian landing pages with localized titles, descriptions and reciprocal hreflang links |
 | `/dashboard` | `DashboardHomePage` | Yes | Layout | Main dashboard. Every query group shows an inline `role="alert"` with Retry on failure (never a 0 or an "all well-stocked" empty state; figures fall back to "—"); widget failures also feed the page banner via `useHasFailedQuery`. Skeletons live in `components/dashboard/DashboardSkeletons.tsx` (real heights, painted after 200 ms) |
 | `/products` | `ProductsPage` | Yes | Layout | Manage products |
 | `/recipients` | `RecipientsPage` | Yes | Layout | Manage buyers |
@@ -85,7 +85,7 @@ and a reload is the way out. Errors in event handlers and queries never reach it
 | `/r/:token` | `PublicReceiptPage` | No | None | Public receipt share link; rendered with `<SEO noindex />` (a capability URL, kept out of search results; `public/robots.txt` must not disallow `/r/`, or crawlers never see the noindex) |
 | `/blog` | `BlogListPage` | No | None | Blog listing; prerendered at build time |
 | `/blog/:slug` | `BlogPostPage` | No | None | Blog post (markdown); prerendered at build time |
-| `/terms`, `/privacy`, `/refund-policy`, `/cookie-policy` | Legal pages | No | None | Follow the interface language (en/ru/uk; any other language shows English) — see "Legal pages" |
+| `/terms`, `/privacy`, `/refund-policy`, `/cookie-policy` | Legal pages | No | None | Prerender in English and follow the interface language (en/ru/uk; any other language shows English) — see "Legal pages" |
 | `*` | `NotFoundPage` | No | Layout when signed in | 404 fallback: `NotFoundRoute` in `App.tsx` renders it inside `Layout` (sidebar kept, button goes to `/dashboard`, `isInLayout`) for a signed-in user and standalone for visitors (`/` link) |
 
 **Protected routes** wrap with `<ProtectedRoute>` component (line 101ff):
@@ -114,7 +114,7 @@ and a reload is the way out. Errors in event handlers and queries never reach it
 
 ### Prerendered pages (blog)
 
-`/blog` and every `/blog/:slug` are also written out as static HTML at build time, so crawlers
+The landing pages, four legal pages, blog list and every article are written out as static HTML at build time, so crawlers
 and link previews that run no JavaScript get the article text and the page's own `<title>`, meta,
 canonical and hreflang tags. `yarn build` is `vite build && node prerender.mjs`; plain `vite dev`
 and a bare `vite build` produce no prerendered pages and behave as before.
@@ -125,12 +125,11 @@ and a bare `vite build` produce no prerendered pages and behave as before.
 | `src/lib/preloadable-page.tsx` | `preloadablePage`: a lazy page whose chunk can be loaded before rendering (`React.lazy` always suspends on its first render) |
 | `src/prerender/render.tsx` | Build-time entry: `prerenderTargets` (the URLs and their language) and `renderToDocument(template, target)` |
 | `src/prerender/document.ts` | Pure string functions that know the document shape: `splitRenderedDocument`, `findRenderProblems`, `composePage` |
-| `prerender.mjs` | Bundles `render.tsx` for Node, renders each target, writes `dist/<path>/index.html` |
+| `prerender.mjs` | Bundles `render.tsx` for Node, renders each target, writes `dist/landing.html` for `/`, `dist/<path>/index.html` for other targets and `dist/sitemap.xml` |
 | `src/prerender/takeover.ts`, `PrerenderedRoutePage.tsx`, `head.ts` | The browser side: handing the static page over to the live app |
 
-- **Which URLs:** `/blog` in English, plus one page per post in `content/blog` in the post's
-  language (`BlogPost.lang`, `en` or `uk`). A new post is prerendered without further changes
-  (it still has to be added to `public/sitemap.xml` by hand).
+- **Which URLs:** The three landing URLs, four English legal pages, `/blog` in English, plus one page per post in `content/blog` in the post's
+  language (`BlogPost.lang`, `en` or `uk`). The build automatically includes each post in the sitemap with its publication date. Its registration link uses the language of the article.
 - **Rendering:** `prerender.mjs` builds `render.tsx` with Vite's SSR build into
   `node_modules/.prerender` (as `.mjs`, with `react-helmet-async` bundled in, so loading it does
   not depend on Node guessing the module type; removed afterwards). `renderToDocument` renders
@@ -159,7 +158,7 @@ and a bare `vite build` produce no prerendered pages and behave as before.
   (a Ukrainian interface gets the Ukrainian list once the app mounts). Post dates are formatted
   in UTC (`components/blog/format-post-date.ts`) so they read the same in the build and in
   every visitor's time zone.
-- **Tests:** `e2e/blog-prerender.spec.mjs` covers the document functions and the handover (on
+- **Tests:** `e2e/site-prerender.spec.mjs` renders all targets and checks both billing modes, localized metadata, FAQ, registration links and the sitemap. `e2e/blog-prerender.spec.mjs` covers the document functions and the handover (on
   a page composed with `composePage` from the dev index.html, since the dev server prerenders
   nothing); `infra-audit` checks that the build script, the Dockerfile and nginx agree.
 - To prerender another public page: add it to the routes in `routes.tsx`, list its URL(s) in
@@ -531,7 +530,7 @@ const { user, token, isAuthenticated, isLoading, login, register, logout } = use
 - Applies class to `<html>` (`.dark` or removed)
 - Persists to `localStorage.theme`
 
-**First paint:** `index.html` carries a small inline script that adds the `dark` class and sets `<html lang>` from `localStorage` (`theme`, `i18nextLng`) before the bundle loads, so a dark theme does not flash white; keep it in sync with `getInitialTheme()` and `lib/i18n.ts`. Below 400 px the landing header hides the wordmark (icon only) so it cannot collide with the language switch.
+**First paint:** `index.html` carries a small inline script that adds the `dark` class and sets `<html lang>` from the localized landing path or `localStorage` (`theme`, `i18nextLng`) before the bundle loads, so a dark theme does not flash white; keep it in sync with `getInitialTheme()` and `lib/i18n.ts`. Below 400 px the landing header hides the wordmark (icon only) so it cannot collide with the language switch.
 
 **Native widgets:** `color-scheme` is `light` on `:root` and `dark` on `.dark`, so browser scrollbars and form controls follow the theme. Logout clears the saved table preferences (`*_columns`, `*_itemsPerPage`, `lib/table-preferences.ts`) but keeps theme and language.
 
@@ -561,6 +560,7 @@ const { theme, toggleTheme, setTheme } = useTheme()
 
 **BillingProvider** (`providers/BillingProvider.tsx`):
 - Holds no payment SDK: Creem checkout and the portal are hosted pages the backend returns links to. It only resolves whether billing is on: the build flag `VITE_BILLING_ENABLED` and then the backend capability `GET /billing/config`, never on `/r/:token` (`isBillingAllowedOn`, case-insensitive like the router, so `/R/<token>` too; the recipient of a share link is not a customer). The check promise is kept in a ref, so returning from `/r/` (or a StrictMode re-run) reuses it instead of asking again
+- Prerender and first client render use the build flag for pricing, paid FAQ and monthly offers. The capability response corrects the client value.
 - No provider key or environment is built into the frontend
 - Exported `useBilling()` hook provides `{ billingEnabled, isLoading }`
 - See `useCheckout` hook for usage
@@ -572,7 +572,7 @@ const { theme, toggleTheme, setTheme } = useTheme()
 **Setup** (`lib/i18n.ts`):
 - 3 languages: `en`, `ru`, `uk`
 - Loads translations from `locales/{lang}/translation.json` (static imports)
-- Auto-detects from localStorage → browser language → HTML lang attribute
+- Detection checks the exact landing path (`/uk` or `/ru`), localStorage, browser language and HTML lang in order. On `/`, HomePage replaces the URL for a detected Ukrainian or Russian preference, preserving query and fragment. The landing switcher navigates to the selected language URL. Opening `/uk` or `/ru` caches that language like a switcher choice, so it also becomes the interface language of the app (a deliberate trade-off: one stored language). `nonExplicitSupportedLngs` lets a cached regional code (`uk-UA`) match its base language.
 - Syncs `<html lang>` right after init (bundled resources make init synchronous, so the "initialized" event cannot be listened to) and on every language change
 
 **useTranslation hook** (`hooks/useTranslation.ts`):
@@ -585,11 +585,11 @@ const { t, changeLanguage, currentLanguage, isReady } = useTranslation()
 
 **Convention:** Organize translation keys hierarchically (orders.recipient, settings.receiptTitle, etc.). Check JSON files for the full key structure.
 
-**Landing copy:** every claim on the landing page must be backed by code. The template count (`landing.stats.templatesValue`, `landing.grid.receipts.*`, `landing.templates.title`, the plan cards) must equal `TEMPLATE_METADATA` in `backend/src/modules/receipts/templates/metadata.ts`, and `e2e/locale-parity.spec.mjs` fails when any of them drifts. Plan limits (`landing.pricing.*`) mirror `PLAN_LIMITS` in `backend/src/modules/subscription/config/plans.config.ts`; the prices live in Creem and are not checked. There are no usage statistics, SLA, trial, priority support or webhooks on the page because the product has none. The hero's secondary button only scrolls to `#features`, so it says "See features". Keep copy plain: no internal tech names (Redis, S3, BullMQ) in user-facing text.
+**Landing copy:** every claim on the landing page must be backed by code. The template count (`landing.stats.templatesValue`, `landing.grid.receipts.*`, `landing.templates.title`, the plan cards) must equal `TEMPLATE_METADATA` in `backend/src/modules/receipts/templates/metadata.ts`, and `e2e/locale-parity.spec.mjs` fails when any of them drifts. Plan limits (`landing.pricing.*`) mirror `PLAN_LIMITS` in `backend/src/modules/subscription/config/plans.config.ts`; the prerender spec checks displayed prices against the offer amounts derived from the plan catalog. There are no usage statistics, SLA, trial, priority support or webhooks on the page because the product has none. The hero's secondary button only scrolls to `#features`, so it says "See features". Keep copy plain: no internal tech names (Redis, S3, BullMQ) in user-facing text.
 
 **Wording:** user-facing strings outside the landing say "document" (or "waybill" where the waybill is meant) instead of receipt/квитанція/чек; type names are `documentTypes.{waybill,quote,invoice,act,sales_receipt,packing_list,return_note}` (the sales receipt is "Товарний чек" / "Sales receipt"; never name a document "cash/касовий"), requisite labels `documentFields.{seller,buyer,details}.*`, document UI `documents.*`. Code identifiers keep the `receipt*` names. `avgOrderValue` ("Середній чек") is a retail term and stays.
 
-**Public-page behaviour:** `.landing-page` uses `overflow-x: clip` so the landing/blog navigation stays sticky to the viewport, and the navigation sits below auth dialogs/backdrops. `LandingShell` scrolls to the URL hash after mount (plain `<a href="/#features">` links from `/blog` and the legal pages) and the sections carry `scroll-margin-top: 84px` for the sticky nav; smooth scrolling exists only under `prefers-reduced-motion: no-preference` (CSS) and script scrolls use `getScrollBehavior()` (`lib/scroll-behavior.ts`). The blog has posts in `en`/`uk` only: the list follows `uk` or English, and a Russian interface shows `blog.languageNote`. `LegalLayout`'s header carries the language switcher and theme toggle.
+**Public-page behaviour:** `.landing-page` uses `overflow-x: clip` so the landing/blog navigation stays sticky to the viewport, and the navigation sits below auth dialogs/backdrops. `LandingShell` scrolls to the URL hash after mount (including links from the blog to the landing page for the current interface language) and the sections carry `scroll-margin-top: 84px` for the sticky nav; smooth scrolling exists only under `prefers-reduced-motion: no-preference` (CSS) and script scrolls use `getScrollBehavior()` (`lib/scroll-behavior.ts`). The blog has posts in `en`/`uk` only: the list follows `uk` or English, and a Russian interface shows `blog.languageNote`. `LegalLayout`'s header carries the language switcher and theme toggle.
 
 ### Legal pages
 
@@ -673,6 +673,7 @@ event actually arriving — it can be blocked, dropped, or missed across a recon
   --frozen-lockfile` takes no package token (no build arg, secret mount or `.npmrc`).
   PR verification runs with a `contents: read` workflow token and no secrets;
   publish/deploy credentials are confined to main-push jobs (`infra-audit` checks both).
+- Nginx serves the internal `landing.html` at `/`. Under `/blog/`, missing posts return the SPA shell with HTTP 404 and `X-Robots-Tag: noindex`. Other client routes retain the shell fallback.
 - The image runs `yarn build`, which includes the prerender step. `location /` is
   `try_files $uri $uri/index.html /index.html`: a file, then a prerendered page
   (`dist/blog/<slug>/index.html` answers `/blog/<slug>` with no trailing-slash redirect, which
@@ -1067,7 +1068,7 @@ Reusable, framework-agnostic components. `Button`, `Card`, `Input`, `Modal`, `Sk
 | `src/hooks/useReceiptSocket.ts` | WebSocket connection for receipt progress |
 | `src/services/OrderService.ts` | Business logic, error handling, notifications |
 | `src/lib/i18n.ts` | i18next config + language detection |
-| `src/prerender/routes.tsx` | Routes that are also built as static HTML (the blog) |
+| `src/prerender/routes.tsx` | Routes that are also built as static HTML (landing, legal and blog pages) |
 | `prerender.mjs` + `src/prerender/render.tsx` | Build step that writes those pages into `dist/` |
 | `src/prerender/document.ts` | Composition of a prerendered HTML file from the built index.html |
 | `src/components/layout/Layout.tsx` | Sidebar, header, receipt progress panel |

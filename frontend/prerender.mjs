@@ -1,4 +1,4 @@
-// Second half of `yarn build`: writes static HTML for the prerendered routes (the blog) into
+// Second half of `yarn build`: writes static HTML for the prerendered routes into
 // dist/, so crawlers and link previews that run no JavaScript get the content and each page's
 // own meta tags. What is rendered, and how, lives in src/prerender/render.tsx.
 import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
@@ -38,11 +38,16 @@ async function loadRenderer() {
   return import(pathToFileURL(join(serverBundleDir, "render.mjs")).href);
 }
 
-async function writeTarget(template, target, renderToDocument) {
-  if (!SAFE_PATH.test(target.path)) {
-    throw new Error(`Refusing to prerender the unsafe path "${target.path}"`);
+function outputFileFor(path) {
+  if (path === "/") return join(distDir, "landing.html");
+  if (!SAFE_PATH.test(path)) {
+    throw new Error(`Refusing to prerender the unsafe path "${path}"`);
   }
-  const file = join(distDir, target.path, "index.html");
+  return join(distDir, path, "index.html");
+}
+
+async function writeTarget(template, target, renderToDocument) {
+  const file = outputFileFor(target.path);
   const html = await renderToDocument(template, target);
   await mkdir(dirname(file), { recursive: true });
   await writeFile(file, html);
@@ -51,11 +56,12 @@ async function writeTarget(template, target, renderToDocument) {
 async function main() {
   const template = await readFile(join(distDir, "index.html"), "utf8");
   try {
-    const { prerenderTargets, renderToDocument } = await loadRenderer();
+    const { buildSitemap, prerenderTargets, renderToDocument } = await loadRenderer();
     // One at a time: rendering switches the shared i18n instance to the target's language.
     for (const target of prerenderTargets) {
       await writeTarget(template, target, renderToDocument);
     }
+    await writeFile(join(distDir, "sitemap.xml"), buildSitemap());
     process.stdout.write(`Prerendered ${prerenderTargets.length} pages into dist/\n`);
   } finally {
     await rm(serverBundleDir, { recursive: true, force: true });

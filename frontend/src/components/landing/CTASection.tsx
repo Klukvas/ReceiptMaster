@@ -1,5 +1,6 @@
 import React from 'react';
 import { useTranslation } from '../../hooks/useTranslation';
+import { useBilling } from "../../providers/BillingProvider";
 import { useAuth } from '../../hooks/useAuth';
 
 interface CTASectionProps {
@@ -8,10 +9,11 @@ interface CTASectionProps {
 
 export const CTASection: React.FC<CTASectionProps> = React.memo(({ onOpenRegister }) => {
   const { t } = useTranslation();
+  const { billingEnabled } = useBilling();
   const { isAuthenticated } = useAuth();
 
   return (
-    <section className="landing-cta-section" id="pricing">
+    <section className="landing-cta-section" id={billingEnabled ? undefined : "pricing"}>
       <div className="landing-cta-inner">
         <h2>
           {isAuthenticated
