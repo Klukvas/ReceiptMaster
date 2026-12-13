@@ -1,6 +1,7 @@
 import React from "react";
 import { Helmet } from "react-helmet-async";
-import { SITE_URL, DEFAULT_DESCRIPTION } from "./constants";
+import { SITE_URL, DEFAULT_DESCRIPTION, PLAN_PRICES_USD } from "./constants";
+import { useBilling } from "../../providers/BillingProvider";
 import { SUPPORT_EMAIL } from "../../lib/support";
 
 interface JsonLdProps {
@@ -45,38 +46,55 @@ export const WebSiteJsonLd: React.FC = () => (
       name: "ReceiptMaster",
       url: SITE_URL,
       description: DEFAULT_DESCRIPTION,
-      inLanguage: ["en", "uk"],
+      inLanguage: ["en", "uk", "ru"],
     }}
   />
 );
 
-interface SoftwareAppJsonLdProps {
-  readonly priceCurrency?: string;
-  readonly price?: string;
-}
-
-export const SoftwareAppJsonLd: React.FC<SoftwareAppJsonLdProps> = ({
-  priceCurrency = "USD",
-  price = "0",
-}) => (
-  <JsonLd
-    data={{
-      "@context": "https://schema.org",
-      "@type": "SoftwareApplication",
-      name: "ReceiptMaster",
-      applicationCategory: "BusinessApplication",
-      operatingSystem: "Web",
-      url: SITE_URL,
-      offers: {
-        "@type": "Offer",
-        price,
-        priceCurrency,
-      },
-      description:
-        "Cloud-based platform for creating, managing and sharing PDF business documents: waybills, quotes, invoices, acts of completed work, sales receipts, packing lists and return notes.",
-    }}
-  />
-);
+export const SoftwareAppJsonLd: React.FC = () => {
+  const { billingEnabled } = useBilling();
+  const offers = [
+    {
+      "@type": "Offer",
+      name: "Free",
+      price: PLAN_PRICES_USD.free,
+      priceCurrency: "USD",
+    },
+  ];
+  const monthlyOffer = (name: string, price: number) => ({
+    "@type": "Offer",
+    name,
+    price,
+    priceCurrency: "USD",
+    priceSpecification: {
+      "@type": "UnitPriceSpecification",
+      price,
+      priceCurrency: "USD",
+      billingDuration: "P1M",
+    },
+  });
+  return (
+    <JsonLd
+      data={{
+        "@context": "https://schema.org",
+        "@type": "SoftwareApplication",
+        name: "ReceiptMaster",
+        applicationCategory: "BusinessApplication",
+        operatingSystem: "Web",
+        url: SITE_URL,
+        offers: billingEnabled
+          ? [
+              ...offers,
+              monthlyOffer("Start", PLAN_PRICES_USD.pro),
+              monthlyOffer("Pro", PLAN_PRICES_USD.business),
+            ]
+          : offers,
+        description:
+          "Cloud-based platform for creating, managing and sharing PDF business documents: waybills, quotes, invoices, acts of completed work, sales receipts, packing lists and return notes.",
+      }}
+    />
+  );
+};
 
 interface BlogPostingJsonLdProps {
   readonly title: string;

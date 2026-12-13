@@ -1,13 +1,14 @@
 import React from 'react';
 import { useTranslation } from '../../hooks/useTranslation';
 import { useTheme } from '../../hooks/useTheme';
-import { languages } from '../../lib/languages';
+import { languages, type LanguageCode } from '../../lib/languages';
 
 interface LanguageSwitcherProps {
  compact?: boolean;
+ onChange?: (language: LanguageCode) => void;
 }
 
-export const LanguageSwitcher: React.FC<LanguageSwitcherProps> = ({ compact = false }) => {
+export const LanguageSwitcher: React.FC<LanguageSwitcherProps> = ({ compact = false, onChange }) => {
  const { t, changeLanguage, currentLanguage } = useTranslation();
  const { theme } = useTheme();
  const isDark = theme === 'dark';
@@ -17,7 +18,7 @@ export const LanguageSwitcher: React.FC<LanguageSwitcherProps> = ({ compact = fa
  <select
  value={currentLanguage}
  aria-label={t('common.language')}
- onChange={(e) => changeLanguage(e.target.value as 'en' | 'ru' | 'uk')}
+ onChange={(e) => (onChange ?? changeLanguage)(e.target.value as LanguageCode)}
  className={`appearance-none border rounded-md py-2 pointer-coarse:min-h-11 text-sm focus:outline-none focus:ring-2 focus:ring-[var(--color-ring)] focus:border-accent-base transition-colors duration-200 w-full min-w-0 ${
  compact ? 'px-2 pr-6' : 'px-3 pr-8'
  } ${

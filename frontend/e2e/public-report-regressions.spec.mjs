@@ -39,7 +39,7 @@ export const run = async () => {
   for (const language of ["en", "ru", "uk", "de"]) {
     await withPage({ viewport: { width: 375, height: 812 } }, async (page) => {
       await setup(page, language);
-      await page.goto(BASE_URL);
+      await page.goto(BASE_URL + "/?source=test#features");
       await page.locator("h1").waitFor();
       const expectedLanguage = language === "de" ? "en" : language;
       results.check(`${language}: cold landing HTML language matches the rendered content`,
@@ -48,10 +48,14 @@ export const run = async () => {
       results.check(`${language}: mobile brand link has the product's accessible name`,
         await page.locator("nav").getByRole("link", { name: "ReceiptMaster", exact: true }).count() === 1,
         await page.locator("nav a.landing-logo").ariaSnapshot());
+      const expectedPath = expectedLanguage === "en" ? "/" : "/" + expectedLanguage;
+      results.check(`${language}: landing URL preserves query and fragment`,
+        await settle(() => page.url() === BASE_URL + expectedPath + "?source=test#features"), page.url());
       const nextLanguage = language === "uk" ? "en" : "uk";
       await page.locator("nav select").selectOption(nextLanguage);
       results.check(`${language} → ${nextLanguage}: switching interface language updates HTML and OG locale`,
         await settle(() => page.evaluate(({ lng, locale }) =>
+          location.pathname === (lng === "en" ? "/" : "/" + lng) &&
           document.documentElement.lang === lng &&
           document.querySelector('meta[property="og:locale"]')?.content === locale,
         { lng: nextLanguage, locale: nextLanguage === "uk" ? "uk_UA" : "en_US" })),

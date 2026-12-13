@@ -1,3 +1,4 @@
+import { landingPathFor } from "../../lib/landing-locale";
 import { useBilling } from "../../providers/BillingProvider";
 import React from "react";
 import { Link } from "react-router-dom";
@@ -75,20 +76,21 @@ const FluxLabBadge = () => (
 );
 
 export const FooterSection: React.FC = React.memo(() => {
-  const { t } = useTranslation();
+  const { t, currentLanguage } = useTranslation();
+  const landingPath = landingPathFor(currentLanguage);
   const { billingEnabled } = useBilling();
 
   return (
     <footer className="landing-footer">
-      <a href="/" className="landing-logo" aria-label="ReceiptMaster">
+      <a href={landingPath} className="landing-logo" aria-label="ReceiptMaster">
         <img src="/logo-icon.svg" alt="" className="landing-logo-icon" />
         <span className="landing-logo-name">
           receipt<em>master</em>
         </span>
       </a>
       <div className="landing-footer-links">
-        <a href="/#features">{t("landing.footer.features")}</a>
-        {billingEnabled && <a href="/#pricing">{t("landing.footer.pricing")}</a>}
+        <a href={`${landingPath}#features`}>{t("landing.footer.features")}</a>
+        {billingEnabled && <a href={`${landingPath}#pricing`}>{t("landing.footer.pricing")}</a>}
         <Link to="/blog">{t("landing.nav.blog")}</Link>
         <a href="/api/v1/docs">{t("landing.footer.apiDocs")}</a>
         <Link to="/privacy">{t("landing.footer.privacy")}</Link>

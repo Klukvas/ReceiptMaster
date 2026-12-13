@@ -1,6 +1,6 @@
 # ReceiptMaster — Agent Context
 
-**Last Updated:** 2026-11-25
+**Last Updated:** 2026-12-13
 
 Start here. This folder is the engineering context set for **AI coding agents** working on
 ReceiptMaster. Read the one or two documents relevant to your task (routing table below) — you
@@ -38,7 +38,7 @@ Multi-tenancy is enforced by `user_id` scoping **plus** post-auth tenant context
 | A backend module, guard, interceptor, job, auth, tenancy, "how do we do X in Nest" | [**backend-patterns.md**](./backend-patterns.md) |
 | A domain flow — orders, receipt/PDF generation, billing, subscriptions, notifications | [**business-logic.md**](./business-logic.md) |
 | Calling / changing an HTTP endpoint (all 109 HTTP operations, 108 on 80 paths in the OpenAPI contract, request/response shapes, webhooks) | [**api-reference.md**](./api-reference.md) |
-| Any frontend work — pages, routing, data fetching, hooks, contexts, checkout, i18n, order documents (quote/invoice/act/sales receipt/packing list/return note), requisites forms, the `/documents` list, document numbering and signature/stamp settings | [**frontend.md**](./frontend.md) |
+| Any frontend work — pages, localized landing routes, prerendering and sitemap generation, data fetching, hooks, contexts, checkout, i18n, order documents (quote/invoice/act/sales receipt/packing list/return note), requisites forms, the `/documents` list, document numbering and signature/stamp settings | [**frontend.md**](./frontend.md) |
 
 Common combinations: a **full-stack feature** → `backend-patterns` + `frontend` + `api-reference`;
 **understanding a business rule** → `business-logic` (+ `api-reference` for the surface).
@@ -73,7 +73,7 @@ market/
 │   │   ├── hooks/           # useOrders, useCheckout, useReceiptSocket, useServerPagination, …
 │   │   ├── contexts/        # AuthContext, ThemeContext
 │   │   ├── providers/       # BillingProvider
-│   │   └── prerender/       # blog pages as static HTML: route list, build renderer, takeover
+│   │   └── prerender/       # landing, legal and blog pages as static HTML: route list, build renderer, takeover
 │   ├── prerender.mjs        # build step after `vite build` (see frontend.md, "Prerendered pages")
 │   └── e2e/                 # browser regression suite (`node frontend/e2e/run.mjs`)
 │                            #   — see frontend/e2e/README.md

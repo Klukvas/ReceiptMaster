@@ -9,7 +9,7 @@ import { preloadPrerenderedPage } from './prerender/takeover'
 const rootElement = document.getElementById('root')
 if (!rootElement) throw new Error('index.html has no #root element to mount the app into')
 
-// The app replaces the root's content on its first commit, so a prerendered page (the blog)
+// The app replaces the root's content on its first commit, so a prerendered page
 // is kept until that commit can already show the live page.
 void preloadPrerenderedPage(rootElement, window.location.pathname).then(() => {
  createRoot(rootElement).render(

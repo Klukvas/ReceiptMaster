@@ -1,7 +1,8 @@
+import { landingPathFor, landingLangFromPath } from "../../lib/landing-locale";
 import { useBilling } from "../../providers/BillingProvider";
 import React, { useState, useEffect, useCallback, useRef } from "react";
 import { Moon, Sun, Menu, X } from "lucide-react";
-import { useLocation, useSearchParams } from "react-router-dom";
+import { useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import { LoginModal } from "../auth/LoginModal";
 import { RegisterModal } from "../auth/RegisterModal";
 import { useTranslation } from "../../hooks/useTranslation";
@@ -18,12 +19,14 @@ interface LandingShellProps {
 }
 
 export const LandingShell: React.FC<LandingShellProps> = ({ children }) => {
-  const { t } = useTranslation();
+  const { t, currentLanguage, changeLanguage } = useTranslation();
+  const landingPath = landingPathFor(currentLanguage);
   const { billingEnabled } = useBilling();
   const { isAuthenticated } = useAuth();
   const { theme, toggleTheme } = useTheme();
-  const [searchParams, setSearchParams] = useSearchParams();
-  const { hash } = useLocation();
+  const [searchParams] = useSearchParams();
+  const { pathname, search, hash } = useLocation();
+  const navigate = useNavigate();
   const [isLoginModalOpen, setIsLoginModalOpen] = useState(false);
   const [isRegisterModalOpen, setIsRegisterModalOpen] = useState(false);
   const [scrolled, setScrolled] = useState(false);
@@ -38,7 +41,7 @@ export const LandingShell: React.FC<LandingShellProps> = ({ children }) => {
     return () => window.removeEventListener("scroll", handleScroll);
   }, []);
 
-  // Plain <a href="/#features"> links from other pages land here with a hash
+  // Plain links to landing sections from other pages land here with a hash
   // the browser cannot resolve before React has rendered the sections. The jump
   // is "instant", not "auto": "auto" follows the stylesheet's `scroll-behavior: smooth`, and a
   // glide still running when fonts settle ends at a stale position. It is repeated once web
@@ -121,9 +124,11 @@ export const LandingShell: React.FC<LandingShellProps> = ({ children }) => {
     if (authIntent === "register") openRegisterModal();
     if (authIntent === "login") openLoginModal();
     if (authIntent) {
-      setSearchParams({}, { replace: true });
+      const remaining = new URLSearchParams(searchParams);
+      remaining.delete("auth");
+      navigate({ pathname, search: remaining.toString(), hash }, { replace: true });
     }
-  }, [searchParams, setSearchParams, openRegisterModal, openLoginModal]);
+  }, [searchParams, navigate, pathname, hash, openRegisterModal, openLoginModal]);
   const closeMobileMenu = useCallback(() => setMobileMenuOpen(false), []);
 
   return (
@@ -132,7 +137,7 @@ export const LandingShell: React.FC<LandingShellProps> = ({ children }) => {
         className={`landing-nav ${scrolled ? "scrolled" : ""}`}
         aria-label={t("landing.nav.mainNavigation")}
       >
-        <a href="/" className="landing-logo" aria-label="ReceiptMaster">
+        <a href={landingPath} className="landing-logo" aria-label="ReceiptMaster">
           <img src="/logo-icon.svg" alt="" className="landing-logo-icon" />
           <span className="landing-logo-name">
             receipt<em>master</em>
@@ -140,14 +145,26 @@ export const LandingShell: React.FC<LandingShellProps> = ({ children }) => {
         </a>
 
         <div className="landing-nav-pill">
-          <a href="/#features">{t("landing.nav.features")}</a>
-          <a href="/#how-it-works">{t("landing.nav.howItWorks")}</a>
-          {billingEnabled && <a href="/#pricing">{t("landing.nav.pricing")}</a>}
+          <a href={`${landingPath}#features`}>{t("landing.nav.features")}</a>
+          <a href={`${landingPath}#how-it-works`}>{t("landing.nav.howItWorks")}</a>
+          {billingEnabled && <a href={`${landingPath}#pricing`}>{t("landing.nav.pricing")}</a>}
           <a href="/blog">{t("landing.nav.blog")}</a>
         </div>
 
         <div className="landing-nav-right">
-          <LanguageSwitcher compact />
+          <LanguageSwitcher
+            compact
+            onChange={(lang) => {
+              if (landingLangFromPath(pathname)) {
+                navigate(
+                  { pathname: landingPathFor(lang), search, hash },
+                  { state: { selectedLandingLanguage: lang } },
+                );
+              } else {
+                changeLanguage(lang);
+              }
+            }}
+          />
           <button
             className="landing-theme-toggle"
             onClick={toggleTheme}
@@ -202,14 +219,14 @@ export const LandingShell: React.FC<LandingShellProps> = ({ children }) => {
             <X size={24} />
           </button>
           <a
-            href="/#features"
+            href={`${landingPath}#features`}
             className="landing-mobile-menu-link"
             onClick={closeMobileMenu}
           >
             {t("landing.nav.features")}
           </a>
           <a
-            href="/#how-it-works"
+            href={`${landingPath}#how-it-works`}
             className="landing-mobile-menu-link"
             onClick={closeMobileMenu}
           >
@@ -217,7 +234,7 @@ export const LandingShell: React.FC<LandingShellProps> = ({ children }) => {
           </a>
           {billingEnabled && (
             <a
-              href="/#pricing"
+              href={`${landingPath}#pricing`}
               className="landing-mobile-menu-link"
               onClick={closeMobileMenu}
             >

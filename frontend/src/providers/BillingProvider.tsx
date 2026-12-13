@@ -27,7 +27,7 @@ export const BillingProvider: React.FC<{ children: React.ReactNode }> = ({
   children,
 }) => {
   const [isLoading, setIsLoading] = useState(buildBillingEnabled);
-  const [billingEnabled, setBillingEnabled] = useState(false);
+  const [billingEnabled, setBillingEnabled] = useState(buildBillingEnabled);
   const isAllowedHere = isBillingAllowedOn(useLocation().pathname);
 
   // One check per page load: leaving for /r/ and coming back reuses it, and a navigation

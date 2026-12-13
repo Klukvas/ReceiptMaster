@@ -10,7 +10,7 @@ import { Results } from "./support/runner.mjs";
 
 const POST_PATH = "/blog/getting-started";
 const POST_TITLE = "Getting Started with receiptmaster";
-const DEFAULT_TITLE = "receiptmaster.org — Orders, Documents & Analytics";
+const DEFAULT_TITLE = "ReceiptMaster — Orders, Documents & Analytics";
 const STATIC_PARTS = {
   head:
     '<title>Static title</title><meta name="description" content="static description"/>' +
@@ -191,7 +191,7 @@ const checkHandover = async (results, browser, prerenderedHtml) => {
     results.check(
       "the build's head tags give way to the live page's, the title to the default",
       head.stillMarked === 0 &&
-        head.title === `${POST_TITLE} — receiptmaster` &&
+        head.title === `${POST_TITLE} — ReceiptMaster` &&
         head.titles.includes(DEFAULT_TITLE) &&
         !head.titles.includes("Static title") &&
         head.descriptions.length === 1 &&

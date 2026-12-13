@@ -2,27 +2,35 @@
 // target. It never runs in the browser.
 import { renderToString } from "react-dom/server";
 import { generatePath, Routes, StaticRouter } from "react-router-dom";
-import { blogPosts, type BlogPost } from "../../content/blog";
+import { blogPosts } from "../../content/blog";
 import { AuthContext, type AuthContextType } from "../contexts/AuthContext.types";
 import { ThemeContext } from "../contexts/ThemeContextInstance";
 import type { ThemeContextType } from "../contexts/ThemeContext";
+import type { LanguageCode } from "../lib/languages";
+import { LANDING_TARGETS } from "../lib/landing-locale";
+import { BillingProvider } from "../providers/BillingProvider";
 import i18n from "../lib/i18n";
 import { composePage, findRenderProblems, splitRenderedDocument } from "./document";
 import {
   BLOG_LIST_PATH,
+  LEGAL_PATHS,
   BLOG_POST_PATH,
   findPrerenderedRoute,
   prerenderedRouteElements,
 } from "./routes";
 
+export { buildSitemap } from "./sitemap";
+
 /** One URL to write out as static HTML. */
 export interface PrerenderTarget {
   readonly path: string;
   /** Language of the content, which is also the language the page chrome is rendered in. */
-  readonly lang: BlogPost["lang"];
+  readonly lang: LanguageCode;
 }
 
 export const prerenderTargets: readonly PrerenderTarget[] = [
+  ...LANDING_TARGETS,
+  ...LEGAL_PATHS.map((path) => ({ path, lang: "en" as const })),
   { path: BLOG_LIST_PATH, lang: "en" },
   ...blogPosts.map((post) => ({
     path: generatePath(BLOG_POST_PATH, { slug: post.slug }),
@@ -75,7 +83,9 @@ export async function renderToDocument(
           <ThemeContext.Provider value={LIGHT_THEME}>
             <AuthContext.Provider value={SIGNED_OUT}>
               <StaticRouter location={path}>
-                <Routes>{prerenderedRouteElements}</Routes>
+                <BillingProvider>
+                  <Routes>{prerenderedRouteElements}</Routes>
+                </BillingProvider>
               </StaticRouter>
             </AuthContext.Provider>
           </ThemeContext.Provider>

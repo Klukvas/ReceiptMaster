@@ -3,6 +3,7 @@ import { useParams, Link } from "react-router-dom";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { ArrowLeft } from "lucide-react";
+import { BlogPostCta } from "../components/blog/BlogPostCta";
 import { BlogLayout } from "../components/blog/BlogLayout";
 import { formatPostDate } from "../components/blog/format-post-date";
 import { getPostBySlug } from "../../content/blog";
@@ -100,6 +101,7 @@ export const BlogPostPage: React.FC = () => {
           </ReactMarkdown>
         </div>
       </article>
+      <BlogPostCta lang={post.lang} />
     </BlogLayout>
   );
 };
