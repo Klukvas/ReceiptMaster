@@ -1,4 +1,5 @@
 import { useState, useEffect } from "react";
+import { invalidateOrderDependentQueries } from "../lib/order-queries";
 import { formatOrderNumber } from "../lib/order-number";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
@@ -9,7 +10,7 @@ import {
   TrendingUp,
   DollarSign,
 } from "lucide-react";
-import { Link } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import {
   productsApi,
   recipientsApi,
@@ -37,6 +38,7 @@ import { ProfitStatus } from "../components/dashboard/ProfitStatus";
 import { formatProfit } from "../lib/profit";
 import { OrderStatusSummary } from "../components/dashboard/OrderStatusSummary";
 import { LowStockWidget } from "../components/dashboard/LowStockWidget";
+import { FirstStepsChecklist } from "../components/dashboard/FirstStepsChecklist";
 import { OnboardingModal } from "../components/onboarding/OnboardingModal";
 import { useTranslation } from "../hooks/useTranslation";
 import { useAuth } from "../hooks/useAuth";
@@ -79,18 +81,24 @@ export const DashboardHomePage = () => {
     }
   }, [onboardingStatus]);
 
-  const handleOnboardingComplete = () => {
+  const navigate = useNavigate();
+  const handleOnboardingComplete = ({ draftOrderId }: { draftOrderId?: string }) => {
     setShowOnboarding(false);
     // The wizard created data behind the dashboard's back; without this the cards
     // keep showing the zeros fetched before it ran until a full reload.
     for (const queryKey of [
       ["onboarding-status"],
+      ["companyInfo"],
       ["products"],
       ["recipients"],
       ["subscription", "status"],
       ["settings"],
     ]) {
       queryClient.invalidateQueries({ queryKey });
+    }
+    if (draftOrderId) {
+      void invalidateOrderDependentQueries(queryClient);
+      navigate("/orders?view=" + draftOrderId);
     }
   };
 
@@ -190,6 +198,7 @@ export const DashboardHomePage = () => {
         <p className="text-white/80 text-lg">{t("home.subtitle")}</p>
       </div>
 
+      {user && <FirstStepsChecklist key={user.id} userId={user.id} orders={ordersData?.data.total} />}
       {hasLoadError && (
         <div
           role="alert"

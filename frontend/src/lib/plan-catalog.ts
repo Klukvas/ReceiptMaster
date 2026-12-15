@@ -8,7 +8,7 @@ import type { PlanFeature, PlanName } from "./subscriptionApi";
  * bars, limit rows and locks read `limits` of `GET /subscription/status`.
  *
  * The stored plan names predate the public ones: `pro` is sold as "Start" and `business`
- * as "Pro". `planDisplayName` is the only place that maps one to the other.
+ * as "Pro". This catalog maps display names and incoming marketing slugs.
  */
 export interface PlanCatalogEntry {
   nameKey: string;
@@ -31,8 +31,17 @@ export interface PlanCatalogEntry {
 }
 
 export type PaidPlan = Exclude<PlanName, "free">;
+export function parsePlanSlug(slug: string | null): PaidPlan | null {
+  if (slug === "start") return "pro";
+  if (slug === "pro" || slug === "business") return "business";
+  return null;
+}
+
 /** Cheapest first. Every "is there a higher plan" question is answered from this order. */
 const PAID_PLANS = ["pro", "business"] as const satisfies readonly PaidPlan[];
+export const isPaidPlan = (value: unknown): value is PaidPlan =>
+  PAID_PLANS.some(plan => plan === value);
+
 export const PLAN_ORDER: readonly PlanName[] = ["free", ...PAID_PLANS];
 const TOP_PLAN: PaidPlan = PAID_PLANS[PAID_PLANS.length - 1];
 
@@ -299,3 +308,9 @@ export const planFeatureLines = (t: TFunction, plan: PlanName): string[] => {
 /** The two limits that sum a plan up on an upgrade button. */
 export const planHeadline = (t: TFunction, plan: PlanName): string =>
   planFeatureLines(t, plan).slice(0, 2).join(" · ");
+
+// Approximate exchange rate as of 2026-12. Round display estimates to the nearest five hryvnias.
+export const UAH_PER_USD_APPROX = 41.7;
+const UAH_ROUND_STEP = 5;
+export const approxUahMonthly = (plan: PaidPlan): number =>
+  UAH_ROUND_STEP * Math.round(PLAN_CATALOG[plan].monthlyPriceUsd * UAH_PER_USD_APPROX / UAH_ROUND_STEP);

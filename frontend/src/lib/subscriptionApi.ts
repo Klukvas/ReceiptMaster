@@ -290,6 +290,12 @@ export const hasLiveSubscription = (
 ): boolean =>
   !!status?.hasBillingSubscription && status.billingStatus !== "canceled";
 
+export const canSellPlan = (
+  status: MaybeStatus,
+  billingEnabled: boolean,
+): status is SubscriptionStatus & { plan: "free" } =>
+  billingEnabled && status?.plan === "free" && !hasLiveSubscription(status);
+
 /** The plan can be switched or the subscription cancelled only while it renews normally. */
 export const canChangePlan = (
   status: SubscriptionStatus | null | undefined,

@@ -58,6 +58,7 @@ export const FirstProductStep = ({ data, onChange }: FirstProductStepProps) => {
  value={data.quantity}
  onChange={(e) => handleChange('quantity', e.target.value)}
  />
+ <p className="text-sm text-content-secondary">{t('onboarding.step3.sampleStock')}</p>
  </div>
  );
 };

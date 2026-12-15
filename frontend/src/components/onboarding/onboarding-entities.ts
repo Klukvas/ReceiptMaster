@@ -11,6 +11,8 @@ import {
   toProductFields,
   type ProductFormValues,
 } from "../products/product-update";
+import { inferTaxIdKind, normalizeIban } from "../../lib/ua-requisites";
+import type { CompanyData } from "./steps/CompanyInfoStep";
 import type { ProductData } from "./steps/FirstProductStep";
 import type { RecipientData } from "./steps/FirstRecipientStep";
 
@@ -50,8 +52,6 @@ export const isBlank = (value: string): boolean => value.trim() === "";
 export const hasChanges = (update: object): boolean =>
   Object.keys(update).length > 0;
 
-export { newIdempotencyKey };
-
 // A gateway answered for a backend it could not hear from: the create may
 // have been committed, exactly as when no response arrived at all.
 const GATEWAY_STATUSES: ReadonlySet<number> = new Set([502, 503, 504]);
@@ -61,6 +61,23 @@ export const isUnconfirmedFailure = (error: unknown): boolean =>
   axios.isAxiosError(error) &&
   (error.response === undefined ||
     GATEWAY_STATUSES.has(error.response.status));
+
+export function companyStepUpdate(
+  { companyTaxId, companyIban, ...company }: CompanyData,
+  sent: { taxId: boolean; iban: boolean },
+) {
+  const hasName = !!company.companyName.trim();
+  const taxId = companyTaxId.trim();
+  const iban = normalizeIban(companyIban.trim());
+  return {
+    ...(hasName && company),
+    ...((taxId ? hasName : sent.taxId) && {
+      companyTaxId: taxId,
+      companyTaxIdKind: inferTaxIdKind(taxId),
+    }),
+    ...((iban ? hasName : sent.iban) && { companyIban: iban }),
+  };
+}
 
 const toProductValues = (data: ProductData): ProductFormValues => ({
   name: data.name,
@@ -83,6 +100,78 @@ export const productUpdate = (
   data: ProductData,
 ): UpdateProductRequest =>
   buildProductUpdate(saved, toProductValues(data), saved.quantity);
+
+export const orderCreateBody = (
+  product: Product | undefined,
+  recipient: Recipient | undefined,
+) =>
+  product && product.quantity >= 1 && recipient
+    ? { recipientId: recipient.id, items: [{ productId: product.id, qty: 1 }] }
+    : undefined;
+
+export type DraftOrderAttempt = PendingCreate<
+  NonNullable<ReturnType<typeof orderCreateBody>>
+> & {
+  readonly id?: string;
+  readonly refused?: boolean;
+};
+
+function readDraftOrderAttempt(key: string): DraftOrderAttempt | null {
+  try {
+    const saved = JSON.parse(sessionStorage.getItem(key) ?? "null");
+    if (
+      typeof saved?.key === "string" &&
+      typeof saved.body?.recipientId === "string" &&
+      Array.isArray(saved.body.items) &&
+      saved.body.items.length === 1 &&
+      typeof saved.body.items[0]?.productId === "string" &&
+      saved.body.items[0].qty === 1 &&
+      (saved.id === undefined || typeof saved.id === "string") &&
+      (saved.refused === undefined || typeof saved.refused === "boolean")
+    )
+      return saved;
+  } catch {
+    /* Continue with the in-memory attempt when storage is unavailable. */
+  }
+  return null;
+}
+
+export function storeDraftOrderAttempt(
+  key: string,
+  attempt: DraftOrderAttempt | null,
+) {
+  try {
+    if (attempt) sessionStorage.setItem(key, JSON.stringify(attempt));
+    else sessionStorage.removeItem(key);
+  } catch {
+    /* The ref still covers retries in this mount. */
+  }
+}
+
+/** Keep the same body and key until an uncertain create gets a definitive response. */
+export async function ensureDraftOrder(
+  session: string | null,
+  previous: DraftOrderAttempt | null,
+  body: ReturnType<typeof orderCreateBody>,
+  create: (attempt: DraftOrderAttempt) => Promise<string>,
+  onRefused: () => void,
+): Promise<DraftOrderAttempt | null> {
+  if (!session) return null;
+  const attempt: DraftOrderAttempt | null = previous ?? readDraftOrderAttempt(session) ??
+    (body ? { key: newIdempotencyKey(), body } : null);
+  if (!attempt || attempt.id || attempt.refused) return attempt;
+  storeDraftOrderAttempt(session, attempt);
+  let result: DraftOrderAttempt;
+  try {
+    result = { ...attempt, id: await create(attempt) };
+  } catch (error) {
+    if (isUnconfirmedFailure(error)) return attempt;
+    result = { ...attempt, refused: true };
+    onRefused();
+  }
+  storeDraftOrderAttempt(session, result);
+  return result;
+}
 
 export const recipientCreateBody = (
   data: RecipientData,

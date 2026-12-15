@@ -8,16 +8,22 @@ describe("document attribution line", () => {
     const html = withAttribution(page, "en");
 
     expect(html).toMatch(
-      /doc<\/div><div class="rm-attribution"[^>]*>Made with ReceiptMaster · receiptmaster\.org<\/div><\/body><\/html>$/,
+      /doc<\/div><div class="rm-attribution"[^>]*><a [^>]+>Made with ReceiptMaster · receiptmaster\.org<\/a><\/div><\/body><\/html>$/,
     );
   });
 
   it.each([
+    ["en", "Made with ReceiptMaster"],
     ["uk", "Створено в ReceiptMaster"],
     ["ru", "Создано в ReceiptMaster"],
     ["de", "Made with ReceiptMaster"],
   ])("uses the document language (%s)", (language, text) => {
-    expect(withAttribution(page, language)).toContain(text);
+    const html = withAttribution(page, language);
+    expect(html).toContain(text);
+    expect(html).toContain(
+      `href="https://receiptmaster.org/${language === "uk" || language === "ru" ? language : ""}?utm_source=receiptmaster&amp;utm_medium=pdf&amp;utm_campaign=made_with"`,
+    );
+    expect(html).not.toContain("src=");
   });
 
   it("is appended when the markup has no closing body tag", () => {

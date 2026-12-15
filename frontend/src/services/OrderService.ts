@@ -20,8 +20,8 @@ export class OrderService {
     return response.data.data || [];
   }
 
-  async confirmOrder(orderId: string): Promise<void> {
-    await ordersApi.confirm(orderId);
+  async confirmOrder(orderId: string): Promise<Order> {
+    return (await ordersApi.confirm(orderId)).data;
   }
 
   async cancelOrder(orderId: string): Promise<void> {

@@ -845,6 +845,8 @@ export class ReceiptsService {
 
     if (query.type)
       qb.andWhere("r.document_type = :type", { type: query.type });
+    if (query.shared !== undefined)
+      qb.andWhere(query.shared ? "r.public_token IS NOT NULL" : "r.public_token IS NULL");
     if (query.status)
       qb.andWhere("r.status = :status", { status: query.status });
     // Calendar days in the account's document time zone, both ends included. The bounds go
@@ -1304,6 +1306,7 @@ export class ReceiptsService {
       .getOne();
     if (!receipt) throw ApiErrors.NOT_FOUND("Receipt");
     const projection = receipt.active_snapshot?.publicProjection;
+    const limits = await this.documents.planLimits(receipt.user_id);
     return {
       receipt: {
         id: receipt.id,
@@ -1319,6 +1322,7 @@ export class ReceiptsService {
       documentLanguage: projection?.documentLanguage,
       money: projection?.money,
       metadataUnavailable: !projection,
+      hasAttribution: planBranding(limits).hasAttribution,
     };
   }
 

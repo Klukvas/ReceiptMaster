@@ -31,6 +31,9 @@ export async function run() {
       const { PLAN_PRICES_USD } = await vite.ssrLoadModule(
         "/src/components/seo/constants.ts",
       );
+      const { UAH_PER_USD_APPROX } = await vite.ssrLoadModule(
+        "/src/lib/plan-catalog.ts",
+      );
       const expected = [
         ...Object.keys(landings),
         ...legal,
@@ -128,10 +131,27 @@ export async function run() {
                 ([key, item]) =>
                   html.includes(item.question) === (key !== "paid" || enabled),
               ) &&
-            (html.match(/<summary\b/g) ?? []).length === (enabled ? 6 : 5) &&
+            (html.match(/<summary\b/g) ?? []).length === (enabled ? 7 : 6) &&
             html.includes('class="landing-pricing-grid"') === enabled,
           "FAQ or pricing mismatch",
         );
+        results.check(`${path}: UAH estimates follow billing and locale`,
+          html.includes("≈ 375 ₴") === (enabled && path !== "/") &&
+          html.includes("≈ 790 ₴") === (enabled && path !== "/") &&
+          (path !== "/" || !/≈ [\d ]+ ₴/.test(html)));
+        if (enabled && path !== "/") {
+          const note = locale.pricing.uahNote.replace(
+            "{{rate}}",
+            String(UAH_PER_USD_APPROX),
+          );
+          const estimates = (html.match(/≈ [\d ]+ ₴/g) ?? []).length;
+          const notes = html.split(note).length - 1;
+          results.check(
+            `${path}: every UAH estimate carries the USD-charge note`,
+            estimates > 0 && estimates <= notes,
+            JSON.stringify({ estimates, notes }),
+          );
+        }
         const plans = enabled ? ["free", "pro", "business"] : ["free"];
         results.check(
           `${path}: offers and visible prices, billing=${enabled}`,

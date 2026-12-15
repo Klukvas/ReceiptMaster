@@ -11,7 +11,7 @@ import {
   installApiMocks,
   withPage,
 } from "./support/harness.mjs";
-import { paginated } from "./support/fixtures.mjs";
+import { makeOrder, paginated } from "./support/fixtures.mjs";
 import { Results, waitFor } from "./support/runner.mjs";
 
 const LOCALES_DIR = resolve(
@@ -56,6 +56,8 @@ const installBackend = async (page, plan = {}) => {
   let completed = false;
   const stored = { products: new Map(), recipients: new Map() };
   const entities = { products: [], recipients: [] };
+  const orderId = "00000000-0000-4000-8000-000000000001";
+  const orders = new Map();
   const queues = {
     products: [...(plan.products ?? [])],
     recipients: [...(plan.recipients ?? [])],
@@ -83,6 +85,30 @@ const installBackend = async (page, plan = {}) => {
       return status === 200
         ? send({ completed: true })
         : send({ error: "Internal server error", errorCode: "INTERNAL_SERVER_ERROR" }, status);
+    }
+
+    if (path === "/settings/company-info" && method === "POST") {
+      log.push({ method, path, body: request.postDataJSON() });
+      return send({});
+    }
+    if (path === "/orders" && method === "POST") {
+      const key = request.headers()["idempotency-key"];
+      const body = request.postDataJSON();
+      log.push({ method, path, key, body });
+      if (orders.has(key)) return send(orders.get(key), 201);
+      if (plan.order === "stock") return send({ error: "Stock changed", errorCode: "PRODUCT_QUANTITY_CONFLICT" }, 409);
+      if (plan.order === "refuse") return send({ errorCode: "ORDER_MONTHLY_LIMIT_EXCEEDED" }, 402);
+      const product = entities.products.find(p => p.id === body.items[0].productId);
+      if (!product || product.quantity < body.items[0].qty) return send({}, 409);
+      product.quantity -= body.items[0].qty;
+      const order = { ...makeOrder({ id: orderId, recipientName: "Example" }), status: "draft" };
+      orders.set(key, order);
+      if (plan.order === "lose") return route.abort("failed");
+      return send(order, 201);
+    }
+    if (path === "/orders/" + orderId && method === "GET") {
+      log.push({ method, path });
+      return send([...orders.values()][0]);
     }
 
     const [, collection, id] = path.split("/");
@@ -554,8 +580,80 @@ const focusIsNotStolen = async (results) => {
   });
 };
 
+const activation = async results => {
+  for (const mode of ["success", "lose", "refuse", "skip", "zero"]) {
+    await withPage({ viewport: VIEWPORT }, async page => {
+      const backend = await installBackend(page, { order: mode });
+      await page.goto(BASE_URL + "/dashboard");
+      await page.getByLabel("Company Name", { exact: true }).fill("Acme");
+      await page.getByLabel("EDRPOU / RNOKPP", { exact: true }).fill("12345678");
+      await page.getByLabel("IBAN", { exact: true }).fill("ua21 3223130000026007233566001");
+      await button(page, "Continue").click();
+      await heading(page, 1).waitFor();
+      const company = backend.calls("POST", "/settings/company-info")[0]?.body;
+      results.check(mode + " normalized requisites", company?.companyTaxId === "12345678" &&
+        company.companyTaxIdKind === "edrpou" && company.companyIban === "UA213223130000026007233566001");
+      if (mode === "success") {
+        await button(page, "Back").click();
+        await page.getByLabel("EDRPOU / RNOKPP", { exact: true }).fill("");
+        await page.getByLabel("IBAN", { exact: true }).fill("");
+        await button(page, "Continue").click();
+        await heading(page, 1).waitFor();
+        const cleared = backend.calls("POST", "/settings/company-info").at(-1)?.body;
+        results.check("revisiting company details clears both requisites and the tax ID kind",
+          cleared?.companyTaxId === "" && cleared.companyTaxIdKind === null && cleared.companyIban === "");
+      }
+      await button(page, "Continue").click();
+      await heading(page, 2).waitFor();
+      if (mode !== "skip") {
+        await fillProduct(page, "Coffee");
+        if (mode === "zero") await page.getByLabel("Quantity").fill("0");
+      }
+      await button(page, "Continue").click();
+      await heading(page, 3).waitFor();
+      await page.getByLabel("Name", { exact: true }).fill("Example");
+      const views = [];
+      page.on("framenavigated", frame => views.push(frame.url()));
+      await button(page, "Get started").click();
+      if (mode === "lose") await page.getByTestId("onboarding-notice").getByRole("button", { name: "Retry" }).click();
+      await heading(page, 3).waitFor({ state: "detached" });
+      const calls = backend.calls("POST", "/orders");
+      const expected = mode === "lose" ? 2 : ["skip", "zero"].includes(mode) ? 0 : 1;
+      results.check(mode + " draft POST and key", calls.length === expected &&
+        (!expected || (calls[0].key && new Set(calls.map(c => c.key)).size === 1 && calls.every(c => c.body.items.length === 1 && c.body.items[0].qty === 1))));
+      if (mode === "success" || mode === "lose") {
+        await page.getByRole("button", { name: "Confirm Order", exact: true }).waitFor();
+        results.check(mode + " navigates to draft and deducts once", views.some(url => url.includes("/orders?view=")) &&
+          backend.entities.products[0].quantity === 9 && !page.url().includes("view="));
+      } else results.check(mode + " finishes on dashboard", backend.calls("POST", "/settings/onboarding-complete").length === 1 && page.url().endsWith("/dashboard"));
+    });
+  }
+};
+
+// A stock conflict on the sample order is not worth blocking setup: the wizard finishes and says so.
+const draftOrderStockConflict = async results => {
+  await withPage({ viewport: VIEWPORT }, async page => {
+    const backend = await installBackend(page, { order: "stock" });
+    await openAtProductStep(page);
+    await fillProduct(page, "Coffee");
+    await button(page, "Continue").click();
+    await heading(page, 3).waitFor();
+    await page.getByLabel("Name", { exact: true }).fill("Example");
+    await button(page, "Get started").click();
+    await heading(page, 3).waitFor({ state: "detached" });
+    const toast = page.getByText("Setup can finish, but the sample order could not be created.");
+    results.check("a 409 on the sample order shows the draftOrderFailed toast", (await toast.count()) > 0);
+    results.check("a 409 on the sample order still completes onboarding and stays on the dashboard",
+      backend.calls("POST", "/orders").length === 1 &&
+        backend.calls("POST", "/settings/onboarding-complete").length === 1 &&
+        page.url().endsWith("/dashboard"), page.url());
+  });
+};
+
 export const run = async () => {
   const results = new Results("onboarding");
+  await scenario(results, "activation", activation);
+  await scenario(results, "sample order stock conflict", draftOrderStockConflict);
   await focusIsNotStolen(results);
   await footerStaysVisible(results);
   finishCopyInEveryLocale(results);

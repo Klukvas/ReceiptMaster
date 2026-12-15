@@ -679,6 +679,10 @@
       "paid": {
         "question": "How much are the paid plans?",
         "answer": "Start costs ${{startPrice}} per month for up to {{startOrders}} orders per month. Pro costs ${{proPrice}} per month for up to {{proOrders}} orders per month."
+      },
+      "fiscal": {
+        "question": "Can I use a sales receipt in place of an RRO or PRRO document?",
+        "answer": "ReceiptMaster creates a non-fiscal sales document. Sellers required to use an RRO or PRRO must still issue the settlement document through that system."
       }
     },
     "welcome": "Welcome",
@@ -1033,7 +1037,8 @@
     "skipFailed": "Couldn't save that you skipped setup. It will be offered again next time.",
     "step1": {
       "title": "Company Information",
-      "subtitle": "Tell us about your business"
+      "subtitle": "Tell us about your business",
+      "requisitesHint": "Add your tax ID and IBAN to issue invoices."
     },
     "step2": {
       "title": "Document Design",
@@ -1041,7 +1046,8 @@
     },
     "step3": {
       "title": "First Product",
-      "subtitle": "Add your first product to the catalog"
+      "subtitle": "Add your first product to the catalog",
+      "sampleStock": "Your first sample order uses 1 unit. Delete the order to return that unit to stock."
     },
     "step4": {
       "title": "First Customer",
@@ -1052,7 +1058,8 @@
       "creative": "Creative",
       "minimal": "Minimal",
       "premium": "Premium"
-    }
+    },
+    "draftOrderFailed": "Setup can finish, but the sample order could not be created."
   },
   "subscription": {
     "currentPlan": "Current Plan",
@@ -1219,7 +1226,13 @@
     "changePlanError": "Could not change the plan",
     "cancelError": "Could not cancel the subscription",
     "resumeError": "Could not resume the subscription",
-    "openPlans": "Open plans"
+    "openPlans": "Open plans",
+    "confirmCheckout": "Continue to {{plan}} checkout — {{price}}/mo?",
+    "payForPlan": "Pay {{price}} — {{plan}}",
+    "planIntent": {
+      "title": "Your chosen plan: {{plan}}",
+      "description": "Review your plan and continue to checkout."
+    }
   },
   "appError": {
     "title": "Something went wrong",
@@ -1242,7 +1255,9 @@
     "subtotal": "Subtotal",
     "billTo": "Bill To",
     "contact": "Contact",
-    "poweredBy": "Powered by receiptmaster.org"
+    "poweredBy": "Powered by receiptmaster.org",
+    "createYoursCta": "Create yours free",
+    "createYoursSub": "Make a PDF in ReceiptMaster."
   },
   "errors": {
     "userAlreadyExists": "User with this email already exists",
@@ -1786,5 +1801,22 @@
     },
     "notOnPlan": "Your plan does not include the signature and stamp. Images stored earlier are kept and can be deleted, but they are not printed on documents.",
     "openDesign": "Change the design"
+  },
+  "pricing": {
+    "uahApprox": "≈ {{amount}} ₴/month",
+    "uahNote": "Creem charges in USD. The estimate uses {{rate}} UAH per USD."
+  },
+  "planIntent": {
+    "banner": "View your chosen {{plan}} plan"
+  },
+  "firstSteps": {
+    "title": "First steps",
+    "dismiss": "Dismiss checklist",
+    "company": "Add company details",
+    "order": "Create an order",
+    "pdf": "Generate a PDF",
+    "link": "Share a document link",
+    "done": "Completed",
+    "pending": "To do"
   }
 }

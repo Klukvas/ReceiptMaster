@@ -15,9 +15,11 @@
 //    that has that template, the carousel ignores keys under the upgrade dialog, and an
 //    unknown plan status sells nothing.
 
+import { readFile } from "node:fs/promises";
 import {
   BASE_URL,
   createState,
+  enableBilling,
   installApiMocks,
   withPage,
 } from "./support/harness.mjs";
@@ -49,14 +51,6 @@ const SUPPLIER = {
 
 // The dev server is built with billing off. A spec that needs the purchase surface swaps the
 // module that reads the build flag and lets the capability check answer "enabled".
-const enableBilling = (page) =>
-  page.route("**/src/providers/billing-enabled.ts*", (route) =>
-    route.fulfill({
-      contentType: "application/javascript",
-      body: "export function resolveBillingEnabled() { return true; }",
-    }),
-  );
-
 const PURCHASE_BUTTONS = /upgrade to|switch to|open plans|manage subscription/i;
 
 const withPlan = async (plan, usage, run, orders = [], { billing = false } = {}) =>
@@ -646,6 +640,124 @@ const checkSubscriptionManagedInApp = (results) =>
     { billing: true },
   );
 
+async function checkOrderRefusalPay(results) {
+  for (const [plan, billing] of [["free", true], ["free", false], ["pro", true]]) {
+    await withPlan(plan, {}, async (page, state) => {
+      state.handlers.unshift(async (route, { method, path }, json) => {
+        if (method !== "POST" || path !== "/orders") return false;
+        await json(route, { error: "Order limit", errorCode: "ORDER_MONTHLY_LIMIT_EXCEEDED" }, 402);
+        return true;
+      });
+      await open(page, "/orders?create=1");
+      const form = page.getByRole("dialog");
+      await form.getByText("Select recipient", { exact: true }).click();
+      await form.getByRole("listbox").getByRole("option").first().click();
+      await form.getByPlaceholder("Search product...").click();
+      await page.getByRole("listbox").getByRole("option").first().click();
+      await form.getByRole("button", { name: "Create Order", exact: true }).click();
+      await form.getByTestId("plan-refusal").waitFor();
+      const pay = form.getByTestId("plan-refusal-pay");
+      results.check(plan + " order refusal with billing=" + billing,
+        plan === "free" && billing ? await pay.getAttribute("href") === "/settings?tab=subscription&checkout=pro" &&
+          await pay.getAttribute("target") === "_blank" && (await pay.innerText()).includes("$9") : await pay.count() === 0);
+      if (billing && plan === "free") {
+        const destination = await pay.getAttribute("href");
+        const attempts = [];
+        state.handlers.unshift(async (route, { method, path, body }, json) => {
+          if (method !== "POST" || path !== "/subscription/checkout") return false;
+          attempts.push(JSON.parse(body));
+          await json(route, { checkoutUrl: BASE_URL + "/checkout-fixture" });
+          return true;
+        });
+        const checkoutTab = await page.context().newPage();
+        await enableBilling(checkoutTab);
+        await installApiMocks(checkoutTab, state);
+        await checkoutTab.route("**/checkout-fixture", route => route.fulfill({ contentType: "text/plain", body: "Checkout" }));
+        await checkoutTab.goto(BASE_URL + destination);
+        const prompt = checkoutTab.getByRole("dialog", { name: "Checkout" });
+        await prompt.getByText("Continue to Start checkout — $9/mo?").waitFor();
+        await checkoutTab.waitForURL(url => !url.searchParams.has("checkout"));
+        results.check("opening the checkout intent waits for user confirmation", attempts.length === 0);
+        await prompt.getByRole("button", { name: "Checkout" }).click();
+        await checkoutTab.waitForURL("**/checkout-fixture");
+        results.check("one checkout in separate settings tab keeps refused order intact", attempts.length === 1 &&
+          attempts[0].plan === "pro" && await form.isVisible());
+        await checkoutTab.close();
+      }
+    }, [], { billing });
+  }
+}
+
+// The checkout intent in the Settings URL: only a free account with billing on is asked, and the
+// parameter never survives the visit, so a reload cannot ask again.
+async function checkSettingsCheckoutParam(results) {
+  const cases = [
+    ["free, billing off", "free", false, "pro"],
+    ["paid account", "pro", true, "pro"],
+    ["unknown plan slug", "free", true, "xyz"],
+  ];
+  for (const [label, plan, billing, slug] of cases) {
+    await withPlan(plan, {}, async (page) => {
+      await open(page, `/settings?tab=subscription&checkout=${slug}`);
+      await page.waitForURL((url) => !url.searchParams.has("checkout"));
+      await settle(async () => (await page.getByRole("dialog").count()) > 0, { timeoutMs: 1500 });
+      results.check(label + ": checkout param opens no dialog", (await page.getByRole("dialog").count()) === 0);
+      results.check(
+        label + ": checkout param is stripped and the tab is kept",
+        new URL(page.url()).searchParams.get("tab") === "subscription" &&
+          !new URL(page.url()).searchParams.has("checkout"),
+        page.url(),
+      );
+    }, [], { billing });
+  }
+  await withPlan("free", {}, async (page) => {
+    await open(page, "/settings?tab=subscription&checkout=pro");
+    const prompt = page.getByRole("dialog", { name: "Checkout" });
+    await prompt.waitFor();
+    await prompt.getByRole("button", { name: "Cancel", exact: true }).click();
+    await prompt.waitFor({ state: "hidden" });
+    await page.reload({ waitUntil: "domcontentloaded" });
+    await page.waitForLoadState("networkidle");
+    await settle(async () => (await page.getByRole("dialog").count()) > 0, { timeoutMs: 1500 });
+    results.check(
+      "a dismissed checkout prompt does not return after a reload",
+      (await page.getByRole("dialog").count()) === 0 && !page.url().includes("checkout"),
+      page.url(),
+    );
+  }, [], { billing: true });
+}
+
+// The UAH estimate is shown only next to the plan prices; the pay button of a refusal is
+// the USD charge itself and must not carry it.
+async function checkUkRefusalPayHasNoUah(results) {
+  const uk = JSON.parse(
+    await readFile(new URL("../src/locales/uk/translation.json", import.meta.url), "utf8"),
+  );
+  await withPlan("free", {}, async (page, state) => {
+    await page.addInitScript(() => localStorage.setItem("i18nextLng", "uk"));
+    state.handlers.unshift(async (route, { method, path }, json) => {
+      if (method !== "POST" || path !== "/orders") return false;
+      await json(route, { error: "Order limit", errorCode: "ORDER_MONTHLY_LIMIT_EXCEEDED" }, 402);
+      return true;
+    });
+    await open(page, "/orders?create=1");
+    const form = page.getByRole("dialog");
+    await form.getByText(uk.orders.selectRecipient, { exact: true }).click();
+    await form.getByRole("listbox").getByRole("option").first().click();
+    await form.getByPlaceholder(uk.orders.searchProduct).click();
+    await page.getByRole("listbox").getByRole("option").first().click();
+    await form.getByRole("button", { name: uk.orders.createOrder, exact: true }).click();
+    const pay = form.getByTestId("plan-refusal-pay");
+    await pay.waitFor();
+    const text = await pay.innerText();
+    results.check(
+      "uk: the refusal pay button names the USD price and no hryvnia estimate",
+      text.includes("$9") && !text.includes("₴"),
+      text,
+    );
+  }, [], { billing: true });
+}
+
 export const run = async () => {
   const results = new Results("plan gating");
   await checkFreeAnalytics(results);
@@ -655,6 +767,9 @@ export const run = async () => {
   await checkFreeDocumentTypes(results);
   await checkStart(results);
   await checkRefusedCreateKeepsForm(results);
+  await checkOrderRefusalPay(results);
+  await checkSettingsCheckoutParam(results);
+  await checkUkRefusalPayHasNoUah(results);
   await checkPurgedDocument(results);
   await checkAutoReceiptLeftOn(results);
   await checkBillingOffLocks(results);

@@ -118,7 +118,8 @@ export const useOrders = () => {
       if (evictionLimit !== null) showReceiptEvictionNotice(evictionLimit);
       return confirmed;
     },
-    onSuccess: () => {
+    onSuccess: (confirmed) => {
+      setSelectedOrder(current => current?.id === confirmed.id ? confirmed : current);
       toast.success(t("orders.orderConfirmed"));
       void invalidateOrderDependentQueries(queryClient);
       // Confirm may auto-create a receipt when the account setting is on.

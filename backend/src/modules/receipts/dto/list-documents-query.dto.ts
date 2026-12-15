@@ -2,6 +2,7 @@ import { ApiPropertyOptional, IntersectionType } from "@nestjs/swagger";
 import { Transform } from "class-transformer";
 import {
   IsEnum,
+  IsBoolean,
   IsInt,
   IsOptional,
   IsString,
@@ -74,6 +75,17 @@ export class ListDocumentsQueryDto extends IntersectionType(
   @IsEnum(DocumentType)
   type?: DocumentType;
 
+  @ApiPropertyOptional({
+    type: Boolean,
+    description: "Filter by active share link: true for shared documents, false for unshared documents",
+  })
+  @Transform(({ value }) =>
+    value === "true" ? true : value === "false" ? false : value,
+  )
+  @IsOptional()
+  @IsBoolean()
+  shared?: boolean;
+
   @ApiPropertyOptional({ enum: ReceiptStatus })
   @emptyToUndefined()
   @IsOptional()
@@ -127,6 +139,7 @@ export type DocumentListQuery = Partial<
     | "offset"
     | "limit"
     | "type"
+    | "shared"
     | "status"
     | "search"
     | "sortBy"

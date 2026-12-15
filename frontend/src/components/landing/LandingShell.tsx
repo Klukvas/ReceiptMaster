@@ -1,3 +1,5 @@
+import { isPaidPlan, parsePlanSlug, type PaidPlan } from "../../lib/plan-catalog";
+import { clearPlanIntent, savePlanIntent } from "../../lib/plan-intent";
 import { landingPathFor, landingLangFromPath } from "../../lib/landing-locale";
 import { useBilling } from "../../providers/BillingProvider";
 import React, { useState, useEffect, useCallback, useRef } from "react";
@@ -15,14 +17,15 @@ import { FooterSection } from "./FooterSection";
 interface LandingShellProps {
   children:
     | React.ReactNode
-    | ((props: { onOpenRegister: () => void }) => React.ReactNode);
+    | ((props: { onOpenRegister: (plan?: PaidPlan) => void }) => React.ReactNode);
 }
 
 export const LandingShell: React.FC<LandingShellProps> = ({ children }) => {
   const { t, currentLanguage, changeLanguage } = useTranslation();
   const landingPath = landingPathFor(currentLanguage);
   const { billingEnabled } = useBilling();
-  const { isAuthenticated } = useAuth();
+  const { isAuthenticated, isLoading: checkingSession } = useAuth();
+  const planFromUrl = useRef(false);
   const { theme, toggleTheme } = useTheme();
   const [searchParams] = useSearchParams();
   const { pathname, search, hash } = useLocation();
@@ -121,14 +124,29 @@ export const LandingShell: React.FC<LandingShellProps> = ({ children }) => {
   // Deep links such as the login screen's "Sign up here" open the modal directly.
   useEffect(() => {
     const authIntent = searchParams.get("auth");
+    const plan = parsePlanSlug(searchParams.get("plan"));
+    // A signed-in visitor keeps the intent too; the dashboard banner offers it.
+    if (plan) {
+      savePlanIntent(plan);
+      planFromUrl.current = true;
+    } else if (searchParams.has("plan")) clearPlanIntent();
     if (authIntent === "register") openRegisterModal();
     if (authIntent === "login") openLoginModal();
-    if (authIntent) {
+    if (authIntent || searchParams.has("plan")) {
       const remaining = new URLSearchParams(searchParams);
       remaining.delete("auth");
+      remaining.delete("plan");
       navigate({ pathname, search: remaining.toString(), hash }, { replace: true });
     }
   }, [searchParams, navigate, pathname, hash, openRegisterModal, openLoginModal]);
+
+  // A signed-in visitor arriving from a plan link goes to the dashboard, where the
+  // banner offers the plan. Waits for the session check without delaying ?auth= modals.
+  useEffect(() => {
+    if (checkingSession || !isAuthenticated || !planFromUrl.current) return;
+    planFromUrl.current = false;
+    navigate("/dashboard", { replace: true });
+  }, [checkingSession, isAuthenticated, navigate]);
   const closeMobileMenu = useCallback(() => setMobileMenuOpen(false), []);
 
   return (
@@ -274,7 +292,11 @@ export const LandingShell: React.FC<LandingShellProps> = ({ children }) => {
       )}
 
       {typeof children === "function"
-        ? children({ onOpenRegister: openRegisterModal })
+        ? children({ onOpenRegister: (plan) => {
+          if (isPaidPlan(plan)) savePlanIntent(plan);
+          if (isAuthenticated) navigate("/dashboard");
+          else openRegisterModal();
+        } })
         : children}
 
       <FooterSection />

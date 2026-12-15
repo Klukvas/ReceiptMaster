@@ -2,6 +2,13 @@ import { forwardRef } from "react";
 import { ExternalLink, Lock } from "lucide-react";
 import { useTranslation } from "../../hooks/useTranslation";
 import { useBilling } from "../../providers/BillingProvider";
+import { useSubscription } from "../../hooks/useSubscription";
+import { canSellPlan } from "../../lib/subscriptionApi";
+import {
+  planDisplayName,
+  planMonthlyPrice,
+  planUnlocking,
+} from "../../lib/plan-catalog";
 import type { PlanRefusal } from "../../lib/plan-refusal";
 
 const SUBSCRIPTION_SETTINGS_PATH = "/settings?tab=subscription";
@@ -16,7 +23,12 @@ export const PlanRefusalNotice = forwardRef<
   { refusal: PlanRefusal }
 >(({ refusal: { reason } }, ref) => {
   const { t } = useTranslation();
-  const { billingEnabled } = useBilling();
+  const { status } = useSubscription();
+  const { billingEnabled, isLoading } = useBilling();
+  const offer =
+    canSellPlan(status, billingEnabled && !isLoading) && reason
+      ? planUnlocking(reason, status.plan)
+      : null;
   return (
     <div
       ref={ref}
@@ -37,6 +49,22 @@ export const PlanRefusalNotice = forwardRef<
           </>
         ) : (
           <p className="font-medium">{t("errors.planFeatureRestricted")}</p>
+        )}
+        {offer && (
+          <div>
+            <a
+              className="inline-flex items-center rounded-md bg-accent-base px-3 py-2 font-semibold text-white"
+              href={SUBSCRIPTION_SETTINGS_PATH + "&checkout=" + offer}
+              target="_blank"
+              rel="noopener noreferrer"
+              data-testid="plan-refusal-pay"
+            >
+              {t("subscription.payForPlan", {
+                price: planMonthlyPrice(offer),
+                plan: planDisplayName(t, offer),
+              })}
+            </a>
+          </div>
         )}
         {billingEnabled && (
           <a

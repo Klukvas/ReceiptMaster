@@ -1,3 +1,4 @@
+import { readFile } from "node:fs/promises";
 // Public pages: hash links from /blog and the legal pages land below the sticky nav, footer
 // text is AA contrast in both themes and links the refund and cookie policies, reduced
 // motion switches smooth scrolling off, and the language select / legal header are usable.
@@ -164,6 +165,29 @@ const touchTargets = async (results) => {
 
 export const run = async () => {
   const results = new Results("uiq-public");
+  await withPage({ viewport: { width: 1100, height: 800 } }, async page => {
+    for (const language of ["en", "uk", "ru"]) {
+      for (const hasAttribution of [true, false]) {
+        const token = language + String(hasAttribution);
+        await page.route("**/public/receipts/" + token, route => route.fulfill({ json: {
+          hasAttribution, documentLanguage: language, companyInfo: { companyName: "Example" },
+          receipt: { number: "1", created_at: "2026-12-01", order: { currency: "USD", subtotal_cents: 0, total_cents: 0, items: [] } },
+        } }));
+        await page.goto(BASE_URL + "/r/" + token);
+        await page.getByRole("heading", { name: "Example" }).waitFor();
+        const cta = page.locator('a[href*="utm_medium=share_page"]');
+        const href = (language === "en" ? "/" : "/" + language) + "?auth=register&utm_source=receiptmaster&utm_medium=share_page&utm_campaign=made_with";
+        results.check(language + " share page, attribution=" + hasAttribution,
+          hasAttribution ? (await cta.getAttribute("href")) === href && (await cta.getAttribute("rel")) === "noreferrer" : (await cta.count()) === 0);
+        if (!hasAttribution) {
+          const { publicReceipt } = JSON.parse(await readFile(new URL(`../src/locales/${language}/translation.json`, import.meta.url), "utf8"));
+          results.check(language + " share page without attribution shows the neutral powered-by text and no CTA",
+            (await page.getByText(publicReceipt.poweredBy, { exact: true }).count()) === 1 &&
+              (await page.getByText(publicReceipt.createYoursCta).count()) === 0);
+        }
+      }
+    }
+  });
   for (const width of [375, 1280]) {
     await hashScroll(results, width);
     await accessibleControls(results, width);

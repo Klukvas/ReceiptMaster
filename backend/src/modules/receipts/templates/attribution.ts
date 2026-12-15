@@ -34,10 +34,24 @@ const ATTRIBUTION_STYLE =
   "margin:12px 0 0;text-align:center;font:9px/1.4 Arial,Helvetica,sans-serif;" +
   "color:#8a8a8a;break-inside:avoid;page-break-inside:avoid";
 
+export const PUBLIC_SITE_URL = "https://receiptmaster.org";
+
+export function attributionUrl(language: string): string {
+  const path = language !== "en" && Object.prototype.hasOwnProperty.call(ATTRIBUTION_TEXT, language)
+    ? "/" + language
+    : "/";
+  // The URL goes directly into an HTML attribute, so its separators are pre-escaped.
+  return (
+    PUBLIC_SITE_URL +
+    path +
+    "?utm_source=receiptmaster&amp;utm_medium=pdf&amp;utm_campaign=made_with"
+  );
+}
+
 /** Adds the line as the last thing in the document body. */
 export function withAttribution(html: string, language: string): string {
   const text = ATTRIBUTION_TEXT[language] ?? ATTRIBUTION_TEXT.en;
-  const line = `<div class="rm-attribution" style="${ATTRIBUTION_STYLE}">${text}</div>`;
+  const line = `<div class="rm-attribution" style="${ATTRIBUTION_STYLE}"><a href="${attributionUrl(language)}" style="color:inherit;text-decoration:none">${text}</a></div>`;
   const bodyEnd = html.lastIndexOf("</body>");
   return bodyEnd === -1
     ? `${html}${line}`

@@ -1,6 +1,6 @@
 # ReceiptMaster Frontend — Agent Onboarding
 
-**Last Updated:** 2026-12-13
+**Last Updated:** 2026-12-15
 **Stack:** React 19.1, TypeScript ~5.8, Vite 7.1, Tailwind CSS v4, TanStack React Query 5.86
 
 This document teaches an AI coding agent how the ReceiptMaster frontend works and how to build features here.
@@ -906,12 +906,20 @@ A blank name never creates and never changes an existing entity.
   request (the next attempt sends the current form with a new key); for no response or a 502/503/504,
   `onboarding.saveUnconfirmed` with Retry, which resends the same body with the **same** key (the
   server replays the create if it happened) and then PATCHes any edits made meanwhile.
-- **Completion:** Finish calls `onComplete()` only after `POST /settings/onboarding-complete`
+- **Completion:** Finish calls `onComplete({ draftOrderId })` only after `POST /settings/onboarding-complete`
   succeeds; on failure the modal stays open with `onboarding.finishFailed` and Retry (saved steps are
   not re-sent). A failed Skip closes the wizard for this visit with the `onboarding.skipFailed` toast
   (offered again next time). The Finish button stays "Get started"; nothing here mentions a PDF.
-- **Limits:** the key lives only in memory — a reload or another tab during an unconfirmed save can
+- **Limits:** product and recipient keys live only in memory — a reload or another tab during an unconfirmed save can
   still create a duplicate.
+
+Onboarding accepts optional tax ID and IBAN. With a saved customer and at least one unit of the saved product, Finish creates a draft for one unit before completing setup. The order request and key survive a same-tab remount in user-scoped session storage. A definitive order refusal allows setup to finish. A successful draft opens through `/orders?view=<uuid>`. The order drawer highlights Confirm, then Generate, for the user to click.
+
+The dashboard checklist reads company details, order count, generated documents and active share links. It disappears when all four are present. Dismissal is local to the account and browser.
+
+Landing plan links accept `start` (Start), `pro` and `business` (Pro). A paid pricing CTA stores the internal plan for 14 days. An eligible free account sees the chosen plan first after document completion or by clicking the dashboard banner. Showing the offer, logout or a paid/live subscription clears the stored intent. A known 402 on Free offers checkout in a separate subscription-settings tab so the form stays open. The tab removes the checkout parameter and asks the user to confirm the displayed plan and monthly price before contacting checkout.
+
+Ukrainian and Russian pricing cards show approximate hryvnia amounts alongside USD. Review the rate in `plan-catalog.ts` (41.7 UAH per USD as of 2026-12) when updating the estimate. Creem charges in USD. Public share pages link to localized registration when the owner's current plan includes attribution.
 
 ### UI Primitives: `components/ui/`
 

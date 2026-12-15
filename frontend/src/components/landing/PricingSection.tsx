@@ -1,13 +1,14 @@
+import { PLAN_ORDER, type PaidPlan } from "../../lib/plan-catalog";
 import React from "react";
 import { useBilling } from "../../providers/BillingProvider";
 import { Check } from "lucide-react";
+import { clearPlanIntent } from "../../lib/plan-intent";
+import { UahPrice } from "../subscription/UahPrice";
 import { useTranslation } from "../../hooks/useTranslation";
 
 interface PricingSectionProps {
-  onOpenRegister: () => void;
+  onOpenRegister: (plan?: PaidPlan) => void;
 }
-
-const PLANS = ["free", "pro", "business"] as const;
 
 export const PricingSection: React.FC<PricingSectionProps> = React.memo(
   ({ onOpenRegister }) => {
@@ -22,7 +23,7 @@ export const PricingSection: React.FC<PricingSectionProps> = React.memo(
         <p className="landing-section-sub">{t("landing.pricing.subtitle")}</p>
 
         <div className="landing-pricing-grid">
-          {PLANS.map((plan) => {
+          {PLAN_ORDER.map((plan) => {
             const isPro = plan === "pro";
             const isBusiness = plan === "business";
 
@@ -51,6 +52,7 @@ export const PricingSection: React.FC<PricingSectionProps> = React.memo(
                       </span>
                     )}
                   </div>
+                  {plan !== "free" && <UahPrice plan={plan} />}
                   <p className="landing-pricing-desc">
                     {t(`landing.pricing.${plan}.description`)}
                   </p>
@@ -88,7 +90,10 @@ export const PricingSection: React.FC<PricingSectionProps> = React.memo(
                       ? "landing-btn-primary landing-pricing-cta"
                       : "landing-btn-secondary landing-pricing-cta"
                   }
-                  onClick={onOpenRegister}
+                  onClick={() => {
+                    if (plan === "free") clearPlanIntent();
+                    onOpenRegister(plan === "free" ? undefined : plan);
+                  }}
                 >
                   {t(`landing.pricing.${plan}.cta`)}
                 </button>

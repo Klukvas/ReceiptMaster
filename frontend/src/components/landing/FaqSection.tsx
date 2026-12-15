@@ -6,6 +6,7 @@ const topics = [
   "documents",
   "free",
   "receipt",
+  "fiscal",
   "language",
   "share",
   "paid",

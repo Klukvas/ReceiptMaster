@@ -1,6 +1,7 @@
 import { useRef, useState } from "react";
 import { Building2, Palette, Package, Users } from "lucide-react";
 import toast from "react-hot-toast";
+import { useAuth } from "../../hooks/useAuth";
 import { Modal } from "../ui/Modal";
 import { Button } from "../ui/Button";
 import { useFocusFirstField } from "../../hooks/useFocusFirstField";
@@ -8,6 +9,7 @@ import { useTranslation } from "../../hooks/useTranslation";
 import {
   settingsApi,
   productsApi,
+  ordersApi,
   recipientsApi,
   type Product,
   type Recipient,
@@ -24,6 +26,11 @@ import {
 import {
   EMPTY_STEP,
   hasChanges,
+  companyStepUpdate,
+  ensureDraftOrder,
+  orderCreateBody,
+  type DraftOrderAttempt,
+  storeDraftOrderAttempt,
   isBlank,
   isUnconfirmedFailure,
   productCreateBody,
@@ -72,11 +79,15 @@ class StockConflict extends Error {
 
 interface OnboardingModalProps {
   open: boolean;
-  onComplete: () => void;
+  onComplete: (result: { draftOrderId?: string }) => void;
 }
 
 export const OnboardingModal = ({ open, onComplete }: OnboardingModalProps) => {
   const { t } = useTranslation();
+  const { user } = useAuth();
+  const orderSession = user?.id ? "rm.onboarding.order." + user.id : null;
+  const sentRequisites = useRef({ taxId: false, iban: false });
+  const orderAttempt = useRef<DraftOrderAttempt | null>(null);
   const [currentStep, setCurrentStep] = useState(0);
   const [saving, setSaving] = useState(false);
   const [notice, setNotice] = useState<Notice | null>(null);
@@ -96,6 +107,8 @@ export const OnboardingModal = ({ open, onComplete }: OnboardingModalProps) => {
     companyEmail: "",
     companyPhone: "",
     companyAddress: "",
+    companyTaxId: "",
+    companyIban: "",
   });
 
   const [templateData, setTemplateData] = useState<TemplateData>({
@@ -164,13 +177,13 @@ export const OnboardingModal = ({ open, onComplete }: OnboardingModalProps) => {
   };
 
   const saveStep = async (step: number): Promise<void> => {
-    if (step === 0 && companyData.companyName.trim()) {
-      await settingsApi.updateCompanyInfo({
-        companyName: companyData.companyName,
-        companyEmail: companyData.companyEmail,
-        companyPhone: companyData.companyPhone,
-        companyAddress: companyData.companyAddress,
-      });
+    if (step === 0) {
+      const update = companyStepUpdate(companyData, sentRequisites.current);
+      if (!hasChanges(update)) return;
+      // Remember even an unanswered write: the server may have applied it.
+      if (update.companyTaxId) sentRequisites.current.taxId = true;
+      if (update.companyIban) sentRequisites.current.iban = true;
+      await settingsApi.updateCompanyInfo(update);
     }
 
     if (step === 1) {
@@ -232,6 +245,20 @@ export const OnboardingModal = ({ open, onComplete }: OnboardingModalProps) => {
         return;
       }
 
+      const body = orderCreateBody(
+        productData.name.trim() ? productStore.get().saved : undefined,
+        recipientData.name.trim() ? recipientStore.get().saved : undefined,
+      );
+      const attempt = await ensureDraftOrder(
+        orderSession, orderAttempt.current, body,
+        async ({ body, key }) => (await ordersApi.create(body, { idempotencyKey: key })).data.id,
+        () => toast.error(t("onboarding.draftOrderFailed")),
+      );
+      orderAttempt.current = attempt;
+      if (attempt && !attempt.id && !attempt.refused) {
+        setNotice({ kind: "unconfirmed" });
+        return;
+      }
       try {
         await settingsApi.completeOnboarding();
       } catch (error) {
@@ -239,7 +266,8 @@ export const OnboardingModal = ({ open, onComplete }: OnboardingModalProps) => {
         setNotice({ kind: "finishFailed" });
         return;
       }
-      onComplete();
+      if (orderSession) storeDraftOrderAttempt(orderSession, null);
+      onComplete({ draftOrderId: attempt?.id });
     });
 
   const handleBack = () => {
@@ -258,7 +286,8 @@ export const OnboardingModal = ({ open, onComplete }: OnboardingModalProps) => {
         toast.error(t("onboarding.skipFailed"));
         return;
       }
-      onComplete();
+      if (orderSession) storeDraftOrderAttempt(orderSession, null);
+      onComplete({});
     });
 
   // Closing is not a decision: only the explicit "Skip for now" writes the completion.

@@ -22,13 +22,16 @@ import { Button } from "../components/ui/Button";
 import { UsageBar } from "../components/subscription/UsageBar";
 import { useTranslation } from "../hooks/useTranslation";
 import { useSubscription } from "../hooks/useSubscription";
+import { useBilling } from "../providers/BillingProvider";
 import { useCheckout } from "../hooks/useCheckout";
 import { useSubscriptionRefreshOnOpen } from "../hooks/useSubscriptionRefresh";
 import {
   canCancelSubscription,
   canResumeSubscription,
+  canSellPlan,
 } from "../lib/subscriptionApi";
-import { isHigherPlan, planDisplayName } from "../lib/plan-catalog";
+import { ConfirmModal } from "../components/ui/ConfirmModal";
+import { isHigherPlan, isPaidPlan, planDisplayName, planMonthlyPrice, type PaidPlan } from "../lib/plan-catalog";
 import { useSubscriptionActions } from "../hooks/useSubscriptionActions";
 import { PlanCards } from "../components/subscription/PlanCards";
 import { PLAN_COLORS } from "../components/subscription/plan-colors";
@@ -70,6 +73,17 @@ const SubscriptionTab = ({ isLandingTab }: { isLandingTab: boolean }) => {
     handleManage,
     billingEnabled,
   } = useCheckout();
+  const [params, setParams] = useSearchParams();
+  const { isLoading: checkingBilling } = useBilling();
+  const [checkoutPlan, setCheckoutPlan] = useState<PaidPlan | null>(null);
+  useEffect(() => {
+    const plan = params.get("checkout");
+    if (plan === null) return;
+    setCheckoutPlan(isPaidPlan(plan) ? plan : null);
+    const remaining = new URLSearchParams(params);
+    remaining.delete("checkout");
+    setParams(remaining, { replace: true });
+  }, [params, setParams]);
   // Without billing there is no checkout or portal to come back from.
   useSubscriptionRefreshOnOpen(isLandingTab && billingEnabled);
 
@@ -258,6 +272,21 @@ const SubscriptionTab = ({ isLandingTab }: { isLandingTab: boolean }) => {
           onCheckout={(plan) => void handleUpgrade(plan)}
           onSwitch={setIntent}
           onCancel={() => setIntent("cancel")}
+        />
+      )}
+      {checkoutPlan && canSellPlan(status, billingEnabled && !checkingBilling) && (
+        <ConfirmModal
+          isOpen
+          variant="default"
+          title={t("subscription.checkout")}
+          message={t("subscription.confirmCheckout", {
+            plan: planDisplayName(t, checkoutPlan),
+            price: planMonthlyPrice(checkoutPlan),
+          })}
+          confirmLabel={t("subscription.checkout")}
+          isLoading={!!upgrading}
+          onConfirm={() => void handleUpgrade(checkoutPlan)}
+          onClose={() => setCheckoutPlan(null)}
         />
       )}
       <SubscriptionChangeConfirm

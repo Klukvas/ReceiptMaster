@@ -358,6 +358,15 @@ describe("ReceiptsService", () => {
       expect(listQuery.withDeleted).toHaveBeenCalled();
     });
 
+    it.each([
+      [true, "r.public_token IS NOT NULL"],
+      [false, "r.public_token IS NULL"],
+    ] as const)("scopes shared=%s to the requesting tenant", async (shared, condition) => {
+      await service.findAll(mockUser, { shared });
+      expect(listQuery.where).toHaveBeenCalledWith("r.user_id = :userId", { userId: mockUser.id });
+      expect(conditions()).toContain(condition);
+    });
+
     it("sorts newest first with the id as tie-break by default", async () => {
       await service.findAll(mockUser);
       expect(listQuery.orderBy).toHaveBeenCalledWith("r.created_at", "DESC");
@@ -1554,7 +1563,8 @@ describe("ReceiptsService", () => {
   });
 
   describe("getPublicReceipt", () => {
-    it("returns a frozen public projection without reading live settings", async () => {
+    it.each(["free", "business"] as const)("returns frozen details and current %s attribution", async plan => {
+      documents.planLimits.mockResolvedValue(PLAN_LIMITS[plan]);
       const query = {
         addSelect: jest.fn().mockReturnThis(),
         where: jest.fn().mockReturnThis(),
@@ -1571,6 +1581,8 @@ describe("ReceiptsService", () => {
       receiptsRepo.createQueryBuilder = jest.fn().mockReturnValue(query);
       const result = await service.getPublicReceipt("a".repeat(64));
       expect(result.companyInfo.companyName).toBe("Frozen Corp");
+      expect(result.hasAttribution).toBe(plan === "free");
+      expect(documents.planLimits).toHaveBeenCalledWith(mockReceipt.user_id);
     });
     it("rejects malformed public tokens", async () => {
       await expect(service.getPublicReceipt("bad-token")).rejects.toThrow(
