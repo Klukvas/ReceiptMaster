@@ -846,7 +846,9 @@ export class ReceiptsService {
     if (query.type)
       qb.andWhere("r.document_type = :type", { type: query.type });
     if (query.shared !== undefined)
-      qb.andWhere(query.shared ? "r.public_token IS NOT NULL" : "r.public_token IS NULL");
+      qb.andWhere(
+        query.shared ? "r.public_token IS NOT NULL" : "r.public_token IS NULL",
+      );
     if (query.status)
       qb.andWhere("r.status = :status", { status: query.status });
     // Calendar days in the account's document time zone, both ends included. The bounds go

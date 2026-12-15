@@ -77,7 +77,8 @@ export class ListDocumentsQueryDto extends IntersectionType(
 
   @ApiPropertyOptional({
     type: Boolean,
-    description: "Filter by active share link: true for shared documents, false for unshared documents",
+    description:
+      "Filter by active share link: true for shared documents, false for unshared documents",
   })
   @Transform(({ value }) =>
     value === "true" ? true : value === "false" ? false : value,

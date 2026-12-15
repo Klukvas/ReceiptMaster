@@ -37,9 +37,11 @@ const ATTRIBUTION_STYLE =
 export const PUBLIC_SITE_URL = "https://receiptmaster.org";
 
 export function attributionUrl(language: string): string {
-  const path = language !== "en" && Object.prototype.hasOwnProperty.call(ATTRIBUTION_TEXT, language)
-    ? "/" + language
-    : "/";
+  const path =
+    language !== "en" &&
+    Object.prototype.hasOwnProperty.call(ATTRIBUTION_TEXT, language)
+      ? "/" + language
+      : "/";
   // The URL goes directly into an HTML attribute, so its separators are pre-escaped.
   return (
     PUBLIC_SITE_URL +
