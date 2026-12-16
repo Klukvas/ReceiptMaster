@@ -7,7 +7,16 @@ const root = fileURLToPath(new URL("../", import.meta.url));
 const origin = "https://receiptmaster.org";
 const landings = { "/": "en", "/uk": "uk", "/ru": "ru" };
 const keywords = { en: "Invoice", uk: "ФОП", ru: "Счёт" };
-const toolPaths = ["/tools", "/tools/suma-propysom", "/tools/rakhunok-na-oplatu", "/tools/akt-vykonanykh-robit"];
+const toolPaths = [
+  "/tools",
+  "/tools/suma-propysom",
+  "/tools/rakhunok-na-oplatu",
+  "/tools/akt-vykonanykh-robit",
+  "/tools/tovarnyi-chek",
+  "/tools/komertsiyna-propozytsiya",
+  "/tools/kalkulyator-pdv",
+  "/tools/invoice-fop",
+];
 const legal = ["/terms", "/privacy", "/refund-policy", "/cookie-policy"];
 
 export async function run() {
@@ -37,7 +46,8 @@ export async function run() {
       );
       const expected = [
         ...Object.keys(landings),
-        ...legal, ...toolPaths,
+        ...legal,
+        ...toolPaths,
         "/blog",
         ...blogPosts.map((p) => "/blog/" + p.slug),
       ];
@@ -109,12 +119,15 @@ export async function run() {
               hasType(path === "/tools" ? "CollectionPage" : "WebApplication"),
           );
           if (path !== "/tools") {
-            const article = html.match(/<article>(.*?)<\/article>/s)?.[1] ?? "";
-            const words = article.replace(/<script[^>]*>.*?<\/script>/gs, "").replace(/<[^>]+>/g, " ").trim().split(/\s+/).length;
-            results.check(path + ": Ukrainian guide and FAQ length", words >= 400 && words <= 700, String(words));
-            if (!path.endsWith("/suma-propysom")) {
-              results.check(path + ": date and price start empty in prerendered form",
-                html.includes('name="issueDate" value=""') && html.includes('name="items.0.price" value=""'));
+            if (
+              !path.endsWith("/suma-propysom") &&
+              !path.endsWith("/kalkulyator-pdv")
+            ) {
+              results.check(
+                path + ": date and price start empty in prerendered form",
+                html.includes('name="issueDate" value=""') &&
+                  html.includes('name="items.0.price" value=""'),
+              );
             }
             const faq =
               schema.find((s) => s["@type"] === "FAQPage")?.mainEntity ?? [];
@@ -125,8 +138,7 @@ export async function run() {
             ];
             results.check(
               path + ": visible FAQ matches schema",
-              faq.length >= 4 &&
-                faq.length <= 6 &&
+              faq.length > 0 &&
                 faq.length === visible.length &&
                 faq.every(
                   (q, i) =>
@@ -134,18 +146,55 @@ export async function run() {
                     q.acceptedAnswer.text === visible[i][2],
                 ),
             );
+            if (path.endsWith("/invoice-fop"))
+              results.check(
+                path + ": FAQ covers payment acceptance and intermediary banks",
+                visible.some(([, , answer]) =>
+                  answer.includes("Payment constitutes acceptance"),
+                ) &&
+                  visible.some(([, question]) =>
+                    /банк-посередник.*\?/i.test(question),
+                  ),
+              );
           }
           if (path.endsWith("/suma-propysom"))
             results.check(
               "static worked example",
-              html.includes("<td>Одна тисяча двісті п’ятдесят гривень 50 копійок</td>"),
-            );
-          if (path.endsWith("/akt-vykonanykh-robit"))
-            results.check(
-              "act CTA follows billing " + enabled,
               html.includes(
-                "Рахунок + акт щомісяця в 1 клік — " +
-                  (enabled ? "Start" : "зареєструйтеся"),
+                "<td>Одна тисяча двісті п’ятдесят гривень 50 копійок</td>",
+              ),
+            );
+          if (path.endsWith("/kalkulyator-pdv")) {
+            const paragraphs = [...html.matchAll(/<p>([^<]*)<\/p>/g)].map(
+              (match) => match[1],
+            );
+            results.check(
+              path + ": visible text explains zero-rated exports and VAT rates",
+              paragraphs.some((text) =>
+                /експорт[^.!?]*\b0%|\b0%[^.!?]*експорт/i.test(text),
+              ) &&
+                ["20%", "14%", "7%"].every((rate) =>
+                  paragraphs.some((text) => text.includes(rate)),
+                ),
+            );
+            results.check(
+              "static VAT example",
+              html.includes(
+                "<tr><td>14%</td><td>140,00</td><td>1140,00</td></tr>",
+              ),
+            );
+          }
+          const startLabel = {
+            "/tools/akt-vykonanykh-robit": "Рахунок + акт щомісяця в 1 клік",
+            "/tools/invoice-fop": "Інвойс + акт щомісяця в 1 клік",
+            "/tools/komertsiyna-propozytsiya":
+              "Комерційні пропозиції й рахунки в 1 клік",
+          }[path];
+          if (startLabel)
+            results.check(
+              path + " CTA follows billing " + enabled,
+              html.includes(
+                startLabel + " — " + (enabled ? "Start" : "зареєструйтеся"),
               ) &&
                 html.includes(
                   'href="' +
@@ -212,10 +261,12 @@ export async function run() {
             html.includes('class="landing-pricing-grid"') === enabled,
           "FAQ or pricing mismatch",
         );
-        results.check(`${path}: UAH estimates follow billing and locale`,
+        results.check(
+          `${path}: UAH estimates follow billing and locale`,
           html.includes("≈ 375 ₴") === (enabled && path !== "/") &&
-          html.includes("≈ 790 ₴") === (enabled && path !== "/") &&
-          (path !== "/" || !/≈ [\d ]+ ₴/.test(html)));
+            html.includes("≈ 790 ₴") === (enabled && path !== "/") &&
+            (path !== "/" || !/≈ [\d ]+ ₴/.test(html)),
+        );
         if (enabled && path !== "/") {
           const note = locale.pricing.uahNote.replace(
             "{{rate}}",

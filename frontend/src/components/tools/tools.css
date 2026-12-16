@@ -52,7 +52,8 @@
   gap: 0.3rem;
   font-weight: 550;
 }
-.public-tool input:not([type="checkbox"]) {
+.public-tool input:not([type="checkbox"]),
+.public-tool select {
   width: 100%;
   min-width: 0;
   padding: 0.6rem 0.75rem;
@@ -106,4 +107,11 @@
 .public-tool :focus-visible {
   outline: 2px solid currentColor;
   outline-offset: 2px;
+}
+.public-tool table,
+.public-tool output {
+  font-variant-numeric: tabular-nums;
+}
+.public-tool .vat-result {
+  white-space: pre-line;
 }

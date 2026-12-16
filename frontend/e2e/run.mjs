@@ -13,6 +13,7 @@ import { dirname, resolve } from "node:path";
 import { BASE_URL, WS_PORT } from "./support/harness.mjs";
 
 const SPECS = [
+  { name: "tools-wave2", load: () => import("./tools-wave2.spec.mjs") },
   { name: "tools", load: () => import("./tools.spec.mjs") },
   { name: "design-audit-fixes", load: () => import("./design-audit-fixes.spec.mjs") },
   { name: "public-report-regressions", load: () => import("./public-report-regressions.spec.mjs") },

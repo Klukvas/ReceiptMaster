@@ -1,4 +1,5 @@
 import { useRef, type Dispatch, type SetStateAction } from "react";
+import type { FormProfile } from "../../lib/tools/tool-form-profiles";
 import {
   emptyRow,
   type Row,
@@ -7,7 +8,8 @@ import {
 import type { RenderField } from "./PartyFields";
 export function LineItemsEditor({
   busy,
-  isInvoice,
+  profile,
+  currency,
   input,
   items,
   setItems,
@@ -15,7 +17,8 @@ export function LineItemsEditor({
   clearFeedback,
 }: {
   busy: boolean;
-  isInvoice: boolean;
+  profile: FormProfile;
+  currency: string;
   input: RenderField;
   items: Row[];
   setItems: Dispatch<SetStateAction<Row[]>>;
@@ -25,7 +28,9 @@ export function LineItemsEditor({
   const nextId = useRef(1);
   return (
     <fieldset disabled={busy}>
-      <legend>{isInvoice ? "Товари та послуги" : "Виконані роботи"}</legend>
+      <legend>
+        {profile.hasActDetails ? "Виконані роботи" : "Товари та послуги"}
+      </legend>
       <p>Кількість — ціле число</p>
       {items.map((row, i) => {
         const edit = (key: keyof LineInput, value: string) =>
@@ -47,12 +52,16 @@ export function LineItemsEditor({
                 value: row.qty,
                 onChange: (v) => edit("qty", v),
               })}
-              {input("items." + i + ".price", "Ціна, грн", {
-                required: true,
-                mode: "decimal",
-                value: row.price,
-                onChange: (v) => edit("price", v),
-              })}
+              {input(
+                "items." + i + ".price",
+                profile.isForeign ? "Ціна, " + currency : "Ціна, грн",
+                {
+                  required: true,
+                  mode: "decimal",
+                  value: row.price,
+                  onChange: (v) => edit("price", v),
+                },
+              )}
             </div>
             {items.length > 1 && (
               <button

@@ -2,9 +2,19 @@ import { LANDING_PATHS } from "../lib/landing-locale";
 import { matchPath, Route } from "react-router-dom";
 import { preloadablePage, type PreloadablePage } from "../lib/preloadable-page";
 import { PrerenderedRoutePage } from "./PrerenderedRoutePage";
-import { hub, suma, invoice, act } from "../lib/tools/tool-registry";
+import {
+  hub,
+  suma,
+  invoice,
+  act,
+  fop,
+  receipt,
+  quote,
+  vat,
+  tools,
+} from "../lib/tools/tool-registry";
 
-export const TOOL_PATHS = [hub.path, suma.path, invoice.path, act.path];
+export const TOOL_PATHS = [hub.path, ...tools.map((tool) => tool.path)];
 
 export const BLOG_LIST_PATH = "/blog";
 export const BLOG_POST_PATH = "/blog/:slug";
@@ -74,6 +84,22 @@ const prerenderedRoutes: readonly PrerenderedRoute[] = [
     page: preloadablePage(() => import("../pages/tools/ActToolPage")),
   },
 
+  {
+    path: fop.path,
+    page: preloadablePage(() => import("../pages/tools/InvoiceFopToolPage")),
+  },
+  {
+    path: receipt.path,
+    page: preloadablePage(() => import("../pages/tools/SalesReceiptToolPage")),
+  },
+  {
+    path: quote.path,
+    page: preloadablePage(() => import("../pages/tools/QuoteToolPage")),
+  },
+  {
+    path: vat.path,
+    page: preloadablePage(() => import("../pages/tools/VatCalculatorToolPage")),
+  },
   {
     path: BLOG_LIST_PATH,
     page: preloadablePage(() =>

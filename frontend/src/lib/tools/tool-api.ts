@@ -1,3 +1,4 @@
+import { tools } from "./tool-registry";
 import axios from "axios";
 import { filenameFromDisposition } from "../document-filename";
 import type { buildToolDocumentRequest } from "./tool-document-form";
@@ -16,7 +17,10 @@ export async function renderDocument(request: Request) {
     response.status === 200 &&
     response.data.type.split(";")[0] === "application/pdf"
   ) {
-    const prefix = request.tool === "rakhunok-na-oplatu" ? "rakhunok" : "akt";
+    const documentTool = tools.find((tool) => tool.slug === request.tool);
+    if (!documentTool || !("filePrefix" in documentTool))
+      throw new Error("Unknown document tool");
+    const prefix = documentTool.filePrefix;
     const fallback =
       prefix +
       "-" +

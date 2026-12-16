@@ -15,24 +15,22 @@ import {
   type FieldErrors,
 } from "../../lib/tools/tool-document-form";
 import { renderDocument } from "../../lib/tools/tool-api";
-import { invoice, act } from "../../lib/tools/tool-registry";
+import { profiles, currencies } from "../../lib/tools/tool-form-profiles";
+import { invoice, type DocumentToolInfo } from "../../lib/tools/tool-registry";
 import { PartyFields, type FieldOptions } from "./PartyFields";
 import { LineItemsEditor } from "./LineItemsEditor";
 import { PdfResultPanel } from "./PdfResultPanel";
 
-export function DocumentToolForm({
-  tool,
-}: {
-  tool: typeof invoice | typeof act;
-}) {
-  const isInvoice = tool.slug === invoice.slug;
+export function DocumentToolForm({ tool }: { tool: DocumentToolInfo }) {
+  const profile = profiles[tool.slug];
   const [fields, setFields] = useReducer(
     (state: Record<string, string>, patch: Record<string, string>) => ({
       ...state,
       ...patch,
     }),
-    {},
+    { "buyer.name": profile.defaultBuyer, currency: currencies[0] },
   );
+  const currency = profile.isForeign ? fields.currency : "UAH";
   const [items, setItems] = useState([emptyRow]);
 
   const [vatPayer, setVat] = useState(false);
@@ -44,11 +42,12 @@ export function DocumentToolForm({
 
   useEffect(() => {
     setFields({ issueDate: documentToday(undefined) });
-    const price =
-      isInvoice &&
-      priceFromQuery(new URLSearchParams(window.location.search).get("amount"));
+    if (tool.slug !== invoice.slug) return;
+    const query = new URLSearchParams(window.location.search);
+    const price = priceFromQuery(query.get("amount"));
     if (price) setItems([{ ...emptyRow, price }]);
-  }, [isInvoice]);
+    if (query.get("vat") === "1") setVat(true);
+  }, [tool.slug]);
 
   const amounts = items.map(lineCents);
   const total = amounts.includes(null)
@@ -135,11 +134,42 @@ export function DocumentToolForm({
         <div className="tool-grid">
           {input("number", "Номер документа", { max: 30 })}
           {input("issueDate", "Дата складання", { type: "date" })}
-          {isInvoice ? (
+          {profile.isForeign && (
+            <label>
+              Валюта *
+              <select
+                required
+                name="currency"
+                value={currency}
+                onChange={(e) => setFields({ currency: e.target.value })}
+                aria-invalid={Boolean(errors.currency)}
+                aria-describedby={
+                  errors.currency ? "currency-error" : undefined
+                }
+              >
+                {currencies.map((code) => (
+                  <option key={code}>{code}</option>
+                ))}
+              </select>
+              {errors.currency && (
+                <small id="currency-error">{errors.currency}</small>
+              )}
+            </label>
+          )}
+          {profile.hasInvoiceTerms &&
             input("invoice.paymentTermDays", "Строк оплати, днів", {
               mode: "numeric",
-            })
-          ) : (
+            })}
+          {profile.hasQuote && (
+            <>
+              {input("quote.validUntil", "Пропозиція дійсна до", {
+                type: "date",
+              })}
+              {input("quote.paymentTerms", "Умови оплати", { max: 300 })}
+              {input("quote.deliveryTerms", "Умови доставки", { max: 300 })}
+            </>
+          )}
+          {profile.hasActDetails && (
             <>
               {input("act.contractRef", "Договір", { max: 200 })}
               {input("act.periodFrom", "Початок періоду", { type: "date" })}
@@ -150,14 +180,15 @@ export function DocumentToolForm({
       </fieldset>
       <PartyFields
         busy={busy}
-        isInvoice={isInvoice}
+        profile={profile}
         input={input}
         vatPayer={vatPayer}
         setVat={setVat}
       />
       <LineItemsEditor
         busy={busy}
-        isInvoice={isInvoice}
+        profile={profile}
+        currency={currency}
         items={items}
         setItems={setItems}
         input={input}
@@ -168,11 +199,11 @@ export function DocumentToolForm({
         {total !== null && total <= MAX_CENTS
           ? "Разом: " +
             formatHryvnia(total) +
-            " грн. " +
-            amountInWords(total, "UAH", "uk")
+            (profile.isForeign ? " " + currency + ". " : " грн. ") +
+            amountInWords(total, currency, profile.isForeign ? "en" : "uk")
           : "Заповніть кількість і ціну для розрахунку підсумку."}
       </output>
-      {!isInvoice && (
+      {profile.hasActDetails && (
         <p>
           Текст акта: «Роботи виконано в повному обсязі, сторони претензій одна
           до одної не мають.» Акт потребує підписів обох сторін.

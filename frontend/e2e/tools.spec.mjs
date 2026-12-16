@@ -44,6 +44,42 @@ export function checkHelpers(results) {
   results.pass(
     "amount-in-words matches the backend across currencies, languages, seeded amounts and invalid inputs",
   );
+  const calculate = load("../src/lib/vat.ts").calculateVatBreakdown;
+  const reference = load(
+    "../../backend/src/common/utils/vat.util.ts",
+  ).calculateVatBreakdown;
+  for (const amount of cases) {
+    for (const mode of ["none", "added", "included"]) {
+      for (const rate of [0, 7, 14, 20, 7.5]) {
+        const settings = { mode, rate };
+        if (
+          amount === Number.MAX_SAFE_INTEGER &&
+          mode === "added" &&
+          rate > 0
+        ) {
+          for (const fn of [calculate, reference])
+            assert.throws(() => fn(amount, settings), RangeError);
+        } else
+          assert.deepEqual(
+            calculate(amount, settings),
+            reference(amount, settings),
+          );
+      }
+    }
+  }
+  for (const [amount, rate, mode = "included"] of [
+    [-1, 20],
+    [1.1, 20],
+    [Number.MAX_SAFE_INTEGER + 1, 20],
+    [1, -1],
+    [1, 101],
+    [1, NaN],
+    [1, 7.123],
+    [1, 20, "invalid"],
+  ])
+    for (const fn of [calculate, reference])
+      assert.throws(() => fn(amount, { rate, mode }), RangeError);
+  results.pass("VAT modes, rounding and RangeErrors match the backend");
   const money = load("../src/lib/tools/money-input.ts");
   for (const [input, cents] of [
     ["0,29", 29],
@@ -77,6 +113,7 @@ export function checkHelpers(results) {
     "../src/lib/tools/tool-document-form.ts",
     {
       "./money-input": money,
+      "./tool-form-profiles": load("../src/lib/tools/tool-form-profiles.ts"),
       "../ua-requisites": load("../src/lib/ua-requisites.ts"),
     },
   );
@@ -90,6 +127,107 @@ export function checkHelpers(results) {
     vatPayer: false,
   };
   const build = (slug) => buildToolDocumentRequest(slug, form, "2026-12-16");
+  const { tools, receipt, quote } = load("../src/lib/tools/tool-registry.ts");
+  for (const tool of tools)
+    assert.equal(relatedToolFor(tool.relatedPosts[0])?.slug, tool.slug);
+  assert.deepEqual(
+    Object.fromEntries(
+      tools.filter((t) => "filePrefix" in t).map((t) => [t.slug, t.filePrefix]),
+    ),
+    {
+      "rakhunok-na-oplatu": "rakhunok",
+      "akt-vykonanykh-robit": "akt",
+      "invoice-fop": "invoice",
+      "tovarnyi-chek": "chek",
+      "komertsiyna-propozytsiya": "kp",
+    },
+  );
+  assert.deepEqual(build(receipt.slug).errors, {});
+  const checkQuote = (fields) =>
+    buildToolDocumentRequest(
+      quote.slug,
+      {
+        ...form,
+        fields: { ...form.fields, issueDate: "2026-12-10", ...fields },
+      },
+      "2026-12-16",
+    );
+  for (const date of ["2026-12-10", "2027-12-10"])
+    assert.deepEqual(checkQuote({ "quote.validUntil": date }).errors, {});
+  for (const date of ["2026-12-09", "2027-12-11", "2027-02-29"])
+    assert.ok(
+      checkQuote({ "quote.validUntil": date }).errors["quote.validUntil"],
+    );
+  for (const key of ["quote.paymentTerms", "quote.deliveryTerms"]) {
+    assert.deepEqual(checkQuote({ [key]: "x".repeat(300) }).errors, {});
+    for (const value of ["x".repeat(301), "x\u202ey", "x\u200by"])
+      assert.ok(checkQuote({ [key]: value }).errors[key]);
+  }
+  const foreign = (patch = {}) =>
+    buildToolDocumentRequest(
+      "invoice-fop",
+      {
+        ...form,
+        vatPayer: true,
+        fields: {
+          ...form.fields,
+          currency: "USD",
+          "seller.bankName": "Test Bank",
+          "seller.iban": VALID_IBAN,
+          "seller.address": "Kyiv",
+          "buyer.address": "Berlin",
+          "seller.swift": " pbanua2x ",
+          "buyer.taxId": "foreign",
+          "seller.vatId": "invalid",
+          ...patch,
+        },
+      },
+      "2026-12-16",
+    );
+  assert.deepEqual(foreign().errors, {});
+  const usd = JSON.parse(JSON.stringify(foreign().request));
+  assert.equal(usd.currency, "USD");
+  assert.equal(usd.seller.swift, "PBANUA2X");
+  assert.equal(usd.seller.vatPayer, false);
+  assert.ok(!("taxId" in usd.buyer) && !("vatId" in usd.seller));
+  assert.deepEqual(
+    foreign({ currency: "EUR", "seller.swift": "pbanua2xxxx" }).errors,
+    {},
+  );
+  for (const key of [
+    "seller.iban",
+    "seller.address",
+    "buyer.address",
+    "seller.swift",
+    "seller.bankName",
+    "currency",
+  ])
+    assert.ok(foreign({ [key]: "" }).errors[key]);
+  for (const value of ["GBP", "UAH"])
+    assert.ok(foreign({ currency: value }).errors.currency);
+  for (const value of [
+    "PBANPL2X",
+    "PBANUA2",
+    "PBANUA2X\u200b",
+    "PBANUA2X\u202e",
+  ])
+    assert.ok(foreign({ "seller.swift": value }).errors["seller.swift"]);
+  for (const value of [
+    "Bank: Test",
+    "A".repeat(121),
+    "Bank 12345678",
+    "GB12abcdefghij",
+    "UA21 3223 1300 0002 6007 2335 6600 1",
+    "1234 5678 9012",
+    "12.34.56-78",
+    "UA21 ABCD-EF.GHIJ",
+    "12a34b56",
+  ])
+    assert.ok(foreign({ "seller.bankName": value }).errors["seller.bankName"]);
+  for (const value of ["JSC CB PrivatBank", "Raiffeisen Bank, Kyiv 01011"])
+    assert.deepEqual(foreign({ "seller.bankName": value }).errors, {});
+  results.pass("foreign currency, bank, SWIFT, addresses and VAT exclusions");
+  results.pass("document prefixes, receipt and quote bounds");
   assert.ok(build(invoice.slug).errors["seller.iban"]);
   assert.ok(build(act.slug).errors["seller.signatoryName"]);
   assert.ok(build(act.slug).errors["seller.signatoryPosition"]);
