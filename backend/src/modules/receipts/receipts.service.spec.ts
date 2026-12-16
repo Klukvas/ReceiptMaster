@@ -166,6 +166,7 @@ describe("ReceiptsService", () => {
     };
     dataSource = {
       manager: {
+        findOne: jest.fn().mockResolvedValue(null),
         query: jest.fn().mockResolvedValue([{ value: 1 }]),
       },
       transaction: jest.fn(),
@@ -227,7 +228,7 @@ describe("ReceiptsService", () => {
       expect(receiptsRepo.findOne).not.toHaveBeenCalled();
     });
 
-    it("names the oldest generated receipt once the account is at the cap", async () => {
+    it("names the oldest receipt and defaults to delete if the waybill lookup misses", async () => {
       receiptsRepo.count = jest.fn().mockResolvedValue(10);
       receiptsRepo.findOne.mockResolvedValue({
         id: "rec-oldest",
@@ -304,7 +305,9 @@ describe("ReceiptsService", () => {
     it("reports a purge when the oldest waybill is primary", async () => {
       receiptsRepo.count.mockResolvedValue(10);
       receiptsRepo.findOne.mockResolvedValue({ id: "oldest" });
-      dataSource.manager.query.mockResolvedValue([{ document: true }]);
+      dataSource.manager.findOne.mockResolvedValue({
+        active_snapshot: { document: {} },
+      });
       await expect(service.getRetention(mockUser)).resolves.toMatchObject({
         action: "purge",
         replaces: { id: "oldest" },

@@ -16,6 +16,7 @@ import { ReceiptSnapshotService } from "./receipt-snapshot.service";
 const USER = "user-1";
 
 type OldRow = {
+  active_snapshot?: { document: object };
   order_id: string;
   id: string;
   user_id: string;
@@ -49,7 +50,6 @@ function setup(
         return oldest.find((row) => row.id === options.where.id) ?? null;
       },
     ),
-    query: jest.fn().mockResolvedValue([{ document: false }]),
     count: jest.fn().mockResolvedValue(generatedCount),
     // Like the database: never more rows than asked for.
     find: jest.fn(async (_entity: unknown, options: { take: number }) =>
@@ -161,10 +161,6 @@ describe("retention after a document is promoted", () => {
 
     const waybills = setup("free", 500, [oldRow("old-1"), oldRow("old-2")]);
     await waybills.enforce(DocumentType.WAYBILL);
-    expect(waybills.manager.find).toHaveBeenCalledWith(
-      Receipt,
-      expect.objectContaining({ take: 1 }),
-    );
     expect(waybills.manager.delete).toHaveBeenCalledTimes(1);
   });
 
@@ -191,8 +187,9 @@ describe("retention after a document is promoted", () => {
   });
 
   it("purges the first primary waybill on the eleventh free issue and keeps its order locked", async () => {
-    const { enforce, manager, receiptUpdates, leases } = setup("free", 11);
-    manager.query.mockResolvedValue([{ document: true }]);
+    const { enforce, manager, receiptUpdates, leases } = setup("free", 11, [
+      oldRow("old-1", { active_snapshot: { document: {} } }),
+    ]);
     await enforce(DocumentType.WAYBILL);
     for (const query of [manager.count, manager.find])
       expect(query).toHaveBeenCalledWith(
@@ -204,10 +201,15 @@ describe("retention after a document is promoted", () => {
           }),
         }),
       );
-    expect(manager.query).toHaveBeenCalledWith(
-      expect.stringContaining("active_snapshot ? $1"),
-      ["document", "old-1", USER, DocumentType.WAYBILL],
-    );
+    expect(manager.findOne).toHaveBeenCalledWith(Receipt, {
+      select: ["id", "active_snapshot"],
+      where: {
+        id: "old-1",
+        user_id: USER,
+        document_type: DocumentType.WAYBILL,
+        content_purged_at: IsNull(),
+      },
+    });
     expect(manager.delete).not.toHaveBeenCalled();
     expect(leases.retire).toHaveBeenCalledTimes(1);
     expect(receiptUpdates()[0][2]).toMatchObject({
@@ -226,13 +228,32 @@ describe("retention after a document is promoted", () => {
 
   it("leaves a primary waybill being replaced intact", async () => {
     const { enforce, manager, receiptUpdates, leases } = setup("free", 11, [
-      oldRow("old-1", { replacement_status: "processing" }),
+      oldRow("old-1", {
+        active_snapshot: { document: {} },
+        replacement_status: "processing",
+      }),
     ]);
-    manager.query.mockResolvedValue([{ document: true }]);
     await enforce(DocumentType.WAYBILL);
     expect(receiptUpdates()).toEqual([]);
     expect(manager.delete).not.toHaveBeenCalled();
     expect(leases.retire).not.toHaveBeenCalled();
+  });
+
+  it("skips a primary replacement and retires only the next oldest waybill at eleven", async () => {
+    const { enforce, manager, receiptUpdates, leases } = setup("free", 11, [
+      oldRow("c", {
+        active_snapshot: { document: {} },
+        replacement_status: "processing",
+      }),
+      oldRow("b", { active_snapshot: { document: {} } }),
+      oldRow("a"),
+    ]);
+
+    await enforce(DocumentType.WAYBILL);
+
+    expect(receiptUpdates().map(([, where]) => where.id)).toEqual(["b"]);
+    expect(manager.delete).not.toHaveBeenCalled();
+    expect(leases.retire).toHaveBeenCalledTimes(1);
   });
 
   it("deletes the oldest waybill over the limit, as before", async () => {

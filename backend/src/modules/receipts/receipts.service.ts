@@ -59,11 +59,8 @@ import {
   raiseCounterToIssued,
   releaseDocumentNumber,
 } from "./receipt-number";
-import {
-  RetentionAction,
-  retentionAction,
-  waybillRetentionAction,
-} from "./document-retention";
+import { RetentionAction, retentionAction } from "./document-retention";
+import { waybillRetentionAction } from "./waybill-retention";
 import { planBranding } from "./templates/attribution";
 import {
   isDocumentTypeAllowed,

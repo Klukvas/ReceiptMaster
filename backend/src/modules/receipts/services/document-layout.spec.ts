@@ -379,7 +379,8 @@ describe("invoice and act layout", () => {
     it("refuses every style outside the allowed list", () => {
       for (const style of Object.values(ReceiptTemplate))
         for (const type of ALL_TYPES) {
-          const check = () => assertTemplateSupportsDocument(type, style);
+          const check = () =>
+            assertTemplateSupportsDocument({ type, details: {} }, style);
           if (STYLES.includes(style)) expect(check).not.toThrow();
           else expect(check).toThrow(/cannot carry this document type/);
         }

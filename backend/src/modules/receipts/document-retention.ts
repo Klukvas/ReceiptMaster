@@ -1,5 +1,3 @@
-import type { EntityManager } from "typeorm";
-import { isPrimaryWaybill } from "./document-types";
 import { DocumentType } from "./entities/receipt.entity";
 
 /**
@@ -25,19 +23,4 @@ const RECORD_KEPT_TYPES: ReadonlySet<DocumentType> = new Set([
 
 export function retentionAction(type: DocumentType): RetentionAction {
   return RECORD_KEPT_TYPES.has(type) ? "purge" : "delete";
-}
-
-/** The two forms share a cap. Read only the presence bit, without loading the snapshot. */
-export async function waybillRetentionAction(
-  manager: EntityManager,
-  userId: string,
-  id: string,
-): Promise<RetentionAction | null> {
-  const [snapshot] = await manager.query(
-    `SELECT active_snapshot ? $1 AS document FROM receipts
-     WHERE id = $2 AND user_id = $3 AND document_type = $4 AND content_purged_at IS NULL`,
-    ["document", id, userId, DocumentType.WAYBILL],
-  );
-  if (!snapshot) return null;
-  return isPrimaryWaybill(snapshot) ? "purge" : "delete";
 }

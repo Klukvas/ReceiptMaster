@@ -16,7 +16,8 @@ import {
 import { updateReceiptOnFailure } from "../receipt-failure";
 import { ApiErrors } from "../../../common/errors/ApiError";
 import { readPlanLimits } from "../../subscription/plan-access";
-import { retentionAction, waybillRetentionAction } from "../document-retention";
+import { retentionAction } from "../document-retention";
+import { waybillRetentionAction } from "../waybill-retention";
 import { specFor } from "../document-types";
 import { isLockingDocumentType, syncOrderLock } from "../order-lock";
 import { Order } from "../../orders/entities/order.entity";
@@ -196,8 +197,8 @@ export class ReceiptArtifactService {
     else await this.evictOverCap(manager, userId, type, promotedId, cap);
   }
   /**
-   * The oldest generated documents of a type that are over the plan's cap, never the one
-   * just promoted, and at most `RETIRED_PER_PROMOTION` of them. An account that is far over
+   * Fetch the oldest candidates, excluding the new document. Extra candidates let us
+   * skip replacements, but only one document is retired. An account that is far over
    * the cap (it was downgraded, or the type had no cap before plans set one) therefore
    * stops growing instead of losing everything above the cap with its next document.
    */
@@ -221,7 +222,10 @@ export class ReceiptArtifactService {
         "pending_logo_asset_id",
       ],
       order: { created_at: "ASC", id: "ASC" },
-      take: Math.min(total - cap, candidates),
+      take:
+        where.document_type === DocumentType.WAYBILL
+          ? PURGE_CANDIDATES
+          : Math.min(total - cap, candidates),
     });
   }
   /**
@@ -274,6 +278,7 @@ export class ReceiptArtifactService {
       return;
     }
   }
+
   private async purge(row: Receipt, manager: EntityManager): Promise<void> {
     const userId = row.user_id;
     await this.retire(row, manager);
@@ -336,25 +341,30 @@ export class ReceiptArtifactService {
         lock: { mode: "pessimistic_write" },
       });
     const locked = await this.lockRetirements(oldest, userId, manager);
-    for (const old of locked) {
-      if (type === DocumentType.WAYBILL) {
-        const action = await waybillRetentionAction(manager, userId, old.id);
-        if (!action) continue;
-        if (action === "purge") {
-          if (old.replacement_status !== "processing")
-            await this.purge(old, manager);
-          continue;
-        }
+    // Lock by id, but retire in age order even when only one file is over the cap.
+    for (const candidate of oldest) {
+      const old = locked.find((row) => row.id === candidate.id);
+      if (!old) continue;
+      const action =
+        type === DocumentType.WAYBILL
+          ? await waybillRetentionAction(manager, userId, old.id)
+          : "delete";
+      if (!action) continue;
+      if (action === "purge") {
+        if (old.replacement_status === "processing") continue;
+        await this.purge(old, manager);
+      } else {
+        await this.retire(old, manager);
+        await manager.delete(Receipt, {
+          id: old.id,
+          user_id: userId,
+          status: ReceiptStatus.GENERATED,
+        });
       }
-      await this.retire(old, manager);
-      await manager.delete(Receipt, {
-        id: old.id,
-        user_id: userId,
-        status: ReceiptStatus.GENERATED,
-      });
+      if (isLockingDocumentType(type))
+        await syncOrderLock(manager, candidate.order_id, userId);
+      return;
     }
-    for (const orderId of orderIds)
-      await syncOrderLock(manager, orderId, userId);
   }
 
   private matches(receipt: Receipt, generationId: string): boolean {

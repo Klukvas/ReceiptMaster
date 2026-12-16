@@ -1,7 +1,6 @@
 import { ApiErrors } from "../../common/errors/ApiError";
 import type { DocumentRequest } from "./frozen-document";
-import { blockSpecFor, GeneratableDocumentType } from "./document-types";
-import { DocumentType } from "./entities/receipt.entity";
+import { blockSpecFor } from "./document-types";
 import { getTemplateCapabilities } from "./templates/metadata";
 
 /**
@@ -10,13 +9,9 @@ import { getTemplateCapabilities } from "./templates/metadata";
  * invoice needs a style that can show the seller's IBAN. Checked before a number is allocated.
  */
 export function assertTemplateSupportsDocument(
-  source:
-    | DocumentRequest
-    | Exclude<GeneratableDocumentType, DocumentType.WAYBILL>,
+  request: DocumentRequest,
   templateId: string,
 ): void {
-  const request =
-    typeof source === "string" ? { type: source, details: {} } : source;
   const { type } = request;
   const spec = blockSpecFor(request);
   if (spec.layout && !spec.layout.allowedStyles.includes(templateId))
