@@ -9,8 +9,8 @@ import {
   TaxIdKind,
 } from "../../common/utils/ua-requisites.util";
 import type { DocumentConfig } from "../settings/document-config";
-import { DocumentType } from "./entities/receipt.entity";
-import { RequisiteKey, specFor } from "./document-types";
+import type { DocumentRequest, FrozenDocument } from "./frozen-document";
+import { RequisiteKey, blockSpecFor } from "./document-types";
 
 /** Who issues the document. Not filtered by the style's visibility switches. */
 export type DocumentSeller = {
@@ -164,12 +164,12 @@ function isPresent(
  * requisites block prints them regardless.
  */
 export function evaluateRequisites(
-  type: DocumentType,
+  source: DocumentRequest | FrozenDocument,
   seller: DocumentSeller,
   buyer: DocumentBuyer,
   details: DocumentDetailsView,
 ): RequisiteCheck {
-  const spec = specFor(type);
+  const spec = blockSpecFor(source);
   const required: RequisiteKey[] = [
     ...spec.requiredSeller.map((f): RequisiteKey => `seller.${f}`),
     ...spec.requiredBuyer.map((f): RequisiteKey => `buyer.${f}`),

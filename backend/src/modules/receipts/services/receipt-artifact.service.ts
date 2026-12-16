@@ -16,7 +16,7 @@ import {
 import { updateReceiptOnFailure } from "../receipt-failure";
 import { ApiErrors } from "../../../common/errors/ApiError";
 import { readPlanLimits } from "../../subscription/plan-access";
-import { retentionAction } from "../document-retention";
+import { retentionAction, waybillRetentionAction } from "../document-retention";
 import { specFor } from "../document-types";
 import { isLockingDocumentType, syncOrderLock } from "../order-lock";
 import { Order } from "../../orders/entities/order.entity";
@@ -270,32 +270,37 @@ export class ReceiptArtifactService {
       // A replacement being rendered would write a fresh file onto the purged record; that
       // document waits for a later promotion and the next oldest is taken instead.
       if (!row || row.replacement_status === "processing") continue;
-      await this.retire(row, manager);
-      await manager.update(
-        Receipt,
-        { id: row.id, user_id: userId, status: ReceiptStatus.GENERATED },
-        {
-          content_purged_at: new Date(),
-          pdf_path: null,
-          pdf_url: null,
-          public_token: null,
-          html_snapshot: null,
-          active_logo_asset_id: null,
-          replacement_status: null,
-          replacement_error: null,
-          pending_id: null,
-          pending_snapshot: null,
-          pending_html: null,
-          pending_logo_asset_id: null,
-          pending_expected_revision: null,
-        },
-      );
+      await this.purge(row, manager);
       return;
     }
   }
+  private async purge(row: Receipt, manager: EntityManager): Promise<void> {
+    const userId = row.user_id;
+    await this.retire(row, manager);
+    await manager.update(
+      Receipt,
+      { id: row.id, user_id: userId, status: ReceiptStatus.GENERATED },
+      {
+        content_purged_at: new Date(),
+        pdf_path: null,
+        pdf_url: null,
+        public_token: null,
+        html_snapshot: null,
+        active_logo_asset_id: null,
+        replacement_status: null,
+        replacement_error: null,
+        pending_id: null,
+        pending_snapshot: null,
+        pending_html: null,
+        pending_logo_asset_id: null,
+        pending_expected_revision: null,
+      },
+    );
+  }
+
   /**
-   * For the types whose row may go: the oldest generated document over the cap is retired
-   * and deleted, rows locked in a stable order before any PDF or logo lease.
+   * Lock rows in a stable order before any PDF or logo lease. Primary waybills share
+   * the standard waybill cap but keep their records when their files are retired.
    */
   async evictOverCap(
     manager: EntityManager,
@@ -310,6 +315,9 @@ export class ReceiptArtifactService {
         user_id: userId,
         status: ReceiptStatus.GENERATED,
         document_type: type,
+        ...(type === DocumentType.WAYBILL
+          ? { content_purged_at: IsNull() }
+          : {}),
       },
       promotedId,
       cap,
@@ -328,13 +336,23 @@ export class ReceiptArtifactService {
         lock: { mode: "pessimistic_write" },
       });
     const locked = await this.lockRetirements(oldest, userId, manager);
-    for (const old of locked) await this.retire(old, manager);
-    for (const old of locked)
+    for (const old of locked) {
+      if (type === DocumentType.WAYBILL) {
+        const action = await waybillRetentionAction(manager, userId, old.id);
+        if (!action) continue;
+        if (action === "purge") {
+          if (old.replacement_status !== "processing")
+            await this.purge(old, manager);
+          continue;
+        }
+      }
+      await this.retire(old, manager);
       await manager.delete(Receipt, {
         id: old.id,
         user_id: userId,
         status: ReceiptStatus.GENERATED,
       });
+    }
     for (const orderId of orderIds)
       await syncOrderLock(manager, orderId, userId);
   }
@@ -423,6 +441,7 @@ export class ReceiptArtifactService {
           "id",
           "user_id",
           "pdf_path",
+          "replacement_status",
           "active_logo_asset_id",
           "pending_logo_asset_id",
         ],

@@ -34,6 +34,7 @@ const order: DocumentOrderInput = {
 
 const frozenFor = (
   type:
+    | DocumentType.WAYBILL
     | DocumentType.INVOICE
     | DocumentType.ACT
     | DocumentType.SALES_RECEIPT
@@ -829,5 +830,50 @@ describe("groupIban", () => {
     ["", ""],
   ])("%s prints as %s", (stored, printed) => {
     expect(groupIban(stored)).toBe(printed);
+  });
+});
+
+describe("primary waybill view", () => {
+  const primary = (payer: boolean | null) =>
+    buildDocumentRenderData(
+      frozenFor(DocumentType.WAYBILL, payer),
+      order,
+      "N",
+      {
+        ...config,
+        visibility: {
+          ...config.visibility,
+          companyTaxId: false,
+          companyAddress: false,
+        },
+      },
+    );
+  it("prints mandatory parties and goods, with two signature columns", () => {
+    const { view, translationOverrides } = primary(null);
+    expect(view).toMatchObject({
+      seller: {
+        role: "Постачальник",
+        code: "12345678",
+        address: "Київ, вул. Продавця 1",
+      },
+      buyer: { role: "Покупець" },
+      labels: { grandTotal: "Всього" },
+      itemUnit: "шт.",
+      hidesOriginalMark: true,
+      signatures: {
+        seller: { heading: "Відвантажив" },
+        buyer: { heading: "Отримав" },
+        caption: "Підпис / М.П.",
+      },
+      totals: { noVat: "Інформація про ПДВ не зазначена" },
+    });
+    expect(view.payment).toBeUndefined();
+    expect(translationOverrides.description).toBe("Найменування товару");
+  });
+  it("splits VAT for a payer", () => {
+    expect(primary(true).view.totals).toMatchObject({
+      net: { amount: money(100000) },
+      vat: { amount: money(20000) },
+    });
   });
 });

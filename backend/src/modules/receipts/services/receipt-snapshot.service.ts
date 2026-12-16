@@ -26,7 +26,7 @@ import { ApiErrors } from "../../../common/errors/ApiError";
 import { amountInWords } from "../../../common/utils/amount-in-words.util";
 import { formatDocumentMoney } from "../../../common/utils/document-formatting.util";
 import { legacyPdfOptions } from "./legacy-pdf-options";
-import { specFor } from "../document-types";
+import { blockSpecFor, specFor } from "../document-types";
 import {
   buildBuyer,
   buildSeller,
@@ -154,7 +154,7 @@ export class ReceiptSnapshotService {
     const order = await this.loadOrder(userId, orderId);
     this.assertOrderStatus(order, request.type);
     const { config } = await this.configs.resolve(userId, selection);
-    assertTemplateSupportsDocument(request.type, config.templateId);
+    assertTemplateSupportsDocument(request, config.templateId);
     await this.configs.assertTemplate(userId, config.templateId);
     buildFrozenDocument(
       await this.documentContext(userId, order, request, config),
@@ -162,7 +162,7 @@ export class ReceiptSnapshotService {
       new Date(),
     );
     // A document without money (the packing list) prints no amount, so a bad one cannot fail it.
-    if (!specFor(request.type).requiresMoney) return;
+    if (!blockSpecFor(request).requiresMoney) return;
     // A return note prints only the returned lines, so its quantities and amount are the ones judged.
     const printed = this.printedOrder(order, request);
     // The amount in words is drawn at render time; a bad currency or total must be refused now.
@@ -378,7 +378,7 @@ export class ReceiptSnapshotService {
     const columns = await manager.findOne(UserSettings, { where: { userId } });
     const seller = buildSeller(snapshot.config.company, columns ?? {});
     const { missing, warnings } = evaluateRequisites(
-      document.type,
+      document,
       seller,
       document.buyer,
       document.details,

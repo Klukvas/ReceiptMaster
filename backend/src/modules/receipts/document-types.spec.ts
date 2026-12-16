@@ -1,6 +1,8 @@
 import { OrderStatus } from "../orders/entities/order.entity";
 import {
   DOCUMENT_TYPE_SPECS,
+  PRIMARY_WAYBILL_SPEC,
+  blockSpecFor,
   GENERATABLE_TYPES,
   isGeneratableType,
   isMultiplePerOrder,
@@ -155,5 +157,47 @@ describe("document type specs", () => {
         "minimal",
         "corporate",
       ]);
+  });
+});
+
+describe("primary waybill spec", () => {
+  it.each(GENERATABLE_TYPES)("selects the block spec for %s", (type) => {
+    expect(blockSpecFor({ type, details: {} })).toBe(
+      type === DocumentType.WAYBILL
+        ? PRIMARY_WAYBILL_SPEC
+        : DOCUMENT_TYPE_SPECS[type],
+    );
+  });
+
+  it("uses the waybill slot and the same four styles as sales receipts", () => {
+    expect(PRIMARY_WAYBILL_SPEC).toMatchObject({
+      allowedOrderStatuses: [OrderStatus.CONFIRMED],
+      locking: true,
+      requiresMoney: true,
+      requiredSeller: ["name", "taxId"],
+      requiredBuyer: [],
+      requiresVatIdForPayer: true,
+      warnings: ["seller.vatPayer", "buyer.taxId"],
+      layout: {
+        money: true,
+        payment: false,
+        completionStatement: false,
+        notice: null,
+        buyerAddress: "legal",
+        mandatorySellerRequisites: true,
+        originalMark: false,
+      },
+    });
+    const { layout } = PRIMARY_WAYBILL_SPEC;
+    expect(layout.money).toBe(PRIMARY_WAYBILL_SPEC.requiresMoney);
+    expect(layout.allowedStyles).toEqual([
+      "standard",
+      "classic",
+      "minimal",
+      "corporate",
+    ]);
+    expect(layout.allowedStyles).toEqual(
+      DOCUMENT_TYPE_SPECS[DocumentType.SALES_RECEIPT].layout.allowedStyles,
+    );
   });
 });

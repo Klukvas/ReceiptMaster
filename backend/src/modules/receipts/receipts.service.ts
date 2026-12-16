@@ -41,7 +41,7 @@ import {
 } from "./dto/list-documents-query.dto";
 import {
   GeneratableDocumentType,
-  hasDocumentBlock,
+  isPrimaryWaybill,
   isGeneratableType,
   isMultiplePerOrder,
   isReissuableType,
@@ -59,7 +59,11 @@ import {
   raiseCounterToIssued,
   releaseDocumentNumber,
 } from "./receipt-number";
-import { RetentionAction, retentionAction } from "./document-retention";
+import {
+  RetentionAction,
+  retentionAction,
+  waybillRetentionAction,
+} from "./document-retention";
 import { planBranding } from "./templates/attribution";
 import {
   isDocumentTypeAllowed,
@@ -419,18 +423,20 @@ export class ReceiptsService {
     // and issue date (the number stays too, `allocateNumber`), so the date printed next to
     // the number never moves to the year of the retry.
     const frozenFirstAttempt = previous?.pending_snapshot?.document;
-    const request: DocumentRequest | undefined = hasDocumentBlock(type)
-      ? {
-          type,
-          details: details ?? {},
-          carryOver: frozenFirstAttempt
-            ? {
-                buyer: frozenFirstAttempt.buyer,
-                issueDate: frozenFirstAttempt.issueDate,
-              }
-            : undefined,
-        }
-      : undefined;
+    const request: DocumentRequest | undefined =
+      type !== DocumentType.WAYBILL ||
+      isPrimaryWaybill(previous?.pending_snapshot)
+        ? {
+            type,
+            details: details ?? {},
+            carryOver: frozenFirstAttempt
+              ? {
+                  buyer: frozenFirstAttempt.buyer,
+                  issueDate: frozenFirstAttempt.issueDate,
+                }
+              : undefined,
+          }
+        : undefined;
     // Every refusal that can be known without a number comes first, so it never burns one.
     if (request && !retryFrozen)
       await this.snapshots.preflight(user.id, orderId, selection, request);
@@ -935,7 +941,9 @@ export class ReceiptsService {
       status: ReceiptStatus.GENERATED,
       document_type: type,
       // Purged records no longer count towards the limit: they hold no file.
-      ...(action === "purge" ? { content_purged_at: IsNull() } : {}),
+      ...(action === "purge" || type === DocumentType.WAYBILL
+        ? { content_purged_at: IsNull() }
+        : {}),
     };
     const [{ documentsRetainedPerType: limit }, count] = await Promise.all([
       readPlanLimits(this.dataSource.manager, user.id),
@@ -952,7 +960,14 @@ export class ReceiptsService {
     return {
       limit,
       count,
-      action,
+      action:
+        oldest && type === DocumentType.WAYBILL
+          ? ((await waybillRetentionAction(
+              this.dataSource.manager,
+              user.id,
+              oldest.id,
+            )) ?? action)
+          : action,
       replaces: oldest
         ? { id: oldest.id, number: oldest.number, order_id: oldest.order_id }
         : null,
@@ -1178,7 +1193,12 @@ export class ReceiptsService {
    * resolved details and the VAT rate. Seller, configuration and heading are rebuilt from today's settings.
    */
   private replacementRequest(original: Receipt): DocumentRequest | undefined {
-    if (!hasDocumentBlock(original.document_type)) return undefined;
+    const snapshot = original.active_snapshot ?? original.pending_snapshot;
+    if (
+      original.document_type === DocumentType.WAYBILL &&
+      !isPrimaryWaybill(snapshot)
+    )
+      return undefined;
     if (!isGeneratableType(original.document_type))
       throw ApiErrors.DOCUMENT_TYPE_NOT_SUPPORTED(original.document_type);
     const frozen =

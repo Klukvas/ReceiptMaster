@@ -9,7 +9,7 @@ import {
 import {
   DocumentTypeSpec,
   GeneratableDocumentType,
-  specFor,
+  blockSpecFor,
   UA_VAT_RATE_PERCENT,
 } from "./document-types";
 import { DocumentType } from "./entities/receipt.entity";
@@ -67,7 +67,7 @@ export type FrozenDetails = {
   returnSource?: ReturnSource;
 };
 
-/** The non-waybill part of a snapshot. Never part of the public projection. */
+/** The typed block of a snapshot, absent on standard waybills. Never part of the public projection. */
 export type FrozenDocument = {
   type: DocumentType;
   title: string;
@@ -254,13 +254,13 @@ export function buildFrozenDocument(
   now: Date,
 ): FrozenDocument {
   const { request, seller, buyer } = context;
-  const spec = specFor(request.type);
+  const spec = blockSpecFor(request);
   const issueDate =
     request.carryOver?.issueDate ??
     issueDateIn(now, config.formatting.timeZone);
   const details = resolveDetails(request.type, context, issueDate);
   const { missing, warnings } = evaluateRequisites(
-    request.type,
+    request,
     seller,
     buyer,
     details,
