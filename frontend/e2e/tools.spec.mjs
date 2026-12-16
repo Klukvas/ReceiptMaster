@@ -1,0 +1,254 @@
+import assert from "node:assert/strict";
+import { fileURLToPath } from "node:url";
+import { loadTsModule } from "./support/transpile.mjs";
+import { Results } from "./support/runner.mjs";
+import { VALID_IBAN } from "./support/document-mocks.mjs";
+import {
+  BASE_URL,
+  createState,
+  installApiMocks,
+  launchBrowser,
+} from "./support/harness.mjs";
+
+const load = (path, stubs) =>
+  loadTsModule(fileURLToPath(new URL(path, import.meta.url)), stubs);
+export function checkHelpers(results) {
+  const front = load("../src/lib/amount-in-words.ts").amountInWords;
+  const back = load(
+    "../../backend/src/common/utils/amount-in-words.util.ts",
+  ).amountInWords;
+  const cases = [
+    0, 1, 2, 5, 11, 12, 13, 14, 21, 101, 1000, 2000, 1000001,
+  ].flatMap((n) => [n, n * 100]);
+  cases.push(Number.MAX_SAFE_INTEGER);
+  let seed = 913;
+  for (let i = 0; i < 2000; i++) {
+    seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+    cases.push(seed * 1048573);
+  }
+  for (const cents of cases)
+    for (const currency of ["UAH", "USD", "EUR", "PLN", "GBP", "CHF"])
+      for (const lang of ["uk", "ru", "en"]) {
+        assert.equal(front(cents, currency, lang), back(cents, currency, lang));
+      }
+  for (const args of [
+    [-1, "UAH", "uk"],
+    [1.2, "USD", "en"],
+    [Number.MAX_SAFE_INTEGER + 1, "EUR", "uk"],
+    [0, "x", "uk"],
+    [0, "UAH", "fr"],
+  ]) {
+    for (const fn of [front, back])
+      assert.throws(() => fn(...args), RangeError);
+  }
+  results.pass(
+    "amount-in-words matches the backend across currencies, languages, seeded amounts and invalid inputs",
+  );
+  const money = load("../src/lib/tools/money-input.ts");
+  for (const [input, cents] of [
+    ["0,29", 29],
+    ["4.35", 435],
+    ["1 250,50", 125050],
+    ["1\u00a0250,50", 125050],
+    ["1\u202f250,50", 125050],
+    ["0", 0],
+    ["1000000000", 1e11],
+  ])
+    assert.equal(money.parseHryvniaInput(input), cents);
+  for (const input of [
+    "",
+    "-1",
+    "1.250",
+    "1,250.50",
+    "1 25",
+    "foo",
+    "1e3",
+    "1000000000,01",
+  ])
+    assert.equal(money.parseHryvniaInput(input), null);
+  for (const raw of ["0", "000", "-1", "1.2", "1e3", "100000000001", null])
+    assert.equal(money.priceFromQuery(raw), "");
+  const { invoice, act, suma, relatedToolFor } = load(
+    "../src/lib/tools/tool-registry.ts",
+  );
+  for (const tool of [invoice, act, suma])
+    assert.equal(relatedToolFor(tool.relatedPosts[0]), tool);
+  const { buildToolDocumentRequest, serverFormField } = load(
+    "../src/lib/tools/tool-document-form.ts",
+    {
+      "./money-input": money,
+      "../ua-requisites": load("../src/lib/ua-requisites.ts"),
+    },
+  );
+  const form = {
+    fields: {
+      "seller.name": "  ФОП Тест  ",
+      "seller.taxId": "12345678",
+      "buyer.name": "Замовник",
+    },
+    items: [{ name: "Послуга", qty: "2", price: "4.35" }],
+    vatPayer: false,
+  };
+  const build = (slug) => buildToolDocumentRequest(slug, form, "2026-12-16");
+  assert.ok(build(invoice.slug).errors["seller.iban"]);
+  assert.ok(build(act.slug).errors["seller.signatoryName"]);
+  assert.ok(build(act.slug).errors["seller.signatoryPosition"]);
+  form.fields["seller.iban"] = VALID_IBAN;
+  const result = build(invoice.slug);
+  assert.deepEqual(result.errors, {});
+  assert.deepEqual(JSON.parse(JSON.stringify(result.request)), {
+    tool: invoice.slug,
+    seller: {
+      name: "ФОП Тест",
+      taxId: "12345678",
+      iban: VALID_IBAN,
+      vatPayer: false,
+    },
+    buyer: { name: "Замовник" },
+    items: [{ name: "Послуга", qty: 2, unitPriceCents: 435 }],
+  });
+  form.vatPayer = true;
+  assert.ok(build(invoice.slug).errors["seller.vatId"]);
+  form.vatPayer = false;
+  form.fields["seller.signatoryName"] = "Ірина";
+  form.fields["seller.signatoryPosition"] = "Директор";
+  form.fields["act.periodFrom"] = "2026-12-01";
+  assert.ok(build(act.slug).errors["act.periodTo"]);
+  form.fields["act.periodTo"] = "2026-11-30";
+  assert.ok(build(act.slug).errors["act.periodTo"]);
+  form.fields["act.periodTo"] = "2026-12-16";
+  assert.deepEqual(build(act.slug).errors, {});
+  for (const [key, value] of [
+    ["number", "x!"],
+    ["issueDate", "2026-02-30"],
+    ["issueDate", "2025-12-16"],
+    ["seller.iban", "UA12"],
+    ["invoice.paymentTermDays", "366"],
+    ["buyer.name", "xx\u202eyy"],
+  ]) {
+    const changed = { ...form, fields: { ...form.fields, [key]: value } };
+    assert.ok(
+      buildToolDocumentRequest(invoice.slug, changed, "2026-12-16").errors[key],
+      key,
+    );
+  }
+  for (const rows of [
+    [],
+    Array(31).fill(form.items[0]),
+    [{ name: "A", qty: "1", price: "0" }],
+    [{ name: "A", qty: "2", price: "1000000000" }],
+  ]) {
+    assert.ok(
+      buildToolDocumentRequest(
+        invoice.slug,
+        { ...form, items: rows },
+        "2026-12-16",
+      ).errors.items,
+    );
+  }
+  assert.equal(serverFormField("items.2.unitPriceCents"), "items.2.price");
+  results.pass("money parsing, handoff, blog mapping and document contract");
+}
+
+export async function run() {
+  const results = new Results("free tools");
+  checkHelpers(results);
+  const browser = await launchBrowser();
+  try {
+    const context = await browser.newContext({
+      viewport: { width: 375, height: 812 },
+      permissions: ["clipboard-read", "clipboard-write"],
+    });
+    const page = await context.newPage();
+    await installApiMocks(page, createState(), { signedIn: false });
+    const field = (name) => page.locator(`input[name="${name}"]`);
+    let status = 400;
+    const requests = [];
+    await page.route("**/public/tools/documents", async (route) => {
+      assert.equal(route.request().method(), "POST");
+      assert.equal(route.request().headers().authorization, undefined);
+      requests.push(route.request().postDataJSON());
+      if (status === 200)
+        return route.fulfill({
+          contentType: "application/pdf",
+          headers: {
+            "Content-Disposition": 'attachment; filename="tool-7.pdf"',
+            // The dev server calls the API cross-origin; production is same-origin.
+            "Access-Control-Expose-Headers": "Content-Disposition",
+          },
+          body: Buffer.from("%PDF-1.4\n%%EOF"),
+        });
+      return route.fulfill({
+        status,
+        json:
+          status === 400
+            ? { errorCode: "VALIDATION_ERROR", field: "seller.iban" }
+            : { errorCode: "RATE_LIMITED", retryAfterSeconds: 1 },
+      });
+    });
+    await page.goto(BASE_URL + "/tools/suma-propysom");
+    await page.getByLabel("Сума у гривнях").fill("2,50");
+    await page.getByRole("button", { name: "Копіювати" }).click();
+    await page.getByText("Скопійовано.", { exact: true }).waitFor();
+    assert.equal(
+      await page.evaluate(() => navigator.clipboard.readText()),
+      "Дві гривні 50 копійок",
+    );
+    await page.getByRole("link", { name: "Рахунок на цю суму" }).click();
+    await page.waitForFunction(
+      () => document.querySelector('[name="items.0.price"]')?.value === "2,50",
+    );
+    const populate = async () => {
+      await field("seller.name").fill("Продавець");
+      await field("seller.taxId").fill("12345678");
+      await field("buyer.name").fill("Замовник");
+      await field("items.0.name").fill("Послуга");
+    };
+    await populate();
+    await field("seller.iban").fill(VALID_IBAN);
+    const submit = page.getByRole("button", { name: "Завантажити PDF" });
+    await submit.click();
+    await page.locator('[name="seller.iban"][aria-invalid="true"]').waitFor();
+    status = 429;
+    await submit.click();
+    await page.getByText("Сервер зайнятий. Спробуйте через 1 с.").waitFor();
+    await page.waitForTimeout(1250);
+    assert.equal(requests.length, 2);
+    status = 200;
+    const download = () =>
+      Promise.all([page.waitForEvent("download"), submit.click()]).then(
+        ([file]) => file,
+      );
+    assert.equal((await download()).suggestedFilename(), "tool-7.pdf");
+    assert.deepEqual(requests.at(-1).items, [
+      { name: "Послуга", qty: 1, unitPriceCents: 250 },
+    ]);
+    assert.equal(requests.at(-1).tool, "rakhunok-na-oplatu");
+    await page.locator("form aside a").click();
+    await page.getByRole("dialog").waitFor();
+    results.pass(
+      "copy, invoice handoff, field error, manual rate-limit recovery, PDF and registration",
+    );
+    await page.goto(BASE_URL + "/tools/akt-vykonanykh-robit");
+    await populate();
+    await field("items.0.price").fill("15");
+    await field("seller.signatoryName").fill("Іван Коваль");
+    await field("seller.signatoryPosition").fill("Директор");
+    await field("act.contractRef").fill("Договір 4");
+    await download();
+    const body = requests.at(-1);
+    assert.equal(body.tool, "akt-vykonanykh-robit");
+    assert.deepEqual(body.act, { contractRef: "Договір 4" });
+    assert.equal(body.invoice, undefined);
+    assert.equal(
+      await page.evaluate(
+        () => document.documentElement.scrollWidth <= innerWidth,
+      ),
+      true,
+    );
+    results.pass("mobile act downloads with its own contract and fits 375px");
+  } finally {
+    await browser.close();
+  }
+  return results;
+}

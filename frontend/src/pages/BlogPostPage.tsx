@@ -101,7 +101,7 @@ export const BlogPostPage: React.FC = () => {
           </ReactMarkdown>
         </div>
       </article>
-      <BlogPostCta lang={post.lang} />
+      <BlogPostCta lang={post.lang} slug={post.slug} />
     </BlogLayout>
   );
 };

@@ -6,6 +6,19 @@ const read = (path) =>
   readFileSync(fileURLToPath(new URL(path, import.meta.url)), "utf8");
 export const run = async () => {
   const results = new Results("production configuration");
+  const ico = readFileSync(new URL("../public/favicon.ico", import.meta.url));
+  results.check(
+    "page links to a three-size ICO",
+    ico.subarray(0, 4).equals(Buffer.from([0, 0, 1, 0])) &&
+      ico.readUInt16LE(4) === 3 &&
+      [16, 32, 48].every(
+        (size, index) =>
+          ico[6 + index * 16] === size && ico[7 + index * 16] === size,
+      ) &&
+      read("../index.html").includes(
+        '<link rel="icon" href="/favicon.ico" sizes="32x32"',
+      ),
+  );
   const workflow = yaml.load(read("../../.github/workflows/ci.yml"));
   const compose = yaml.load(read("../../docker-compose.production.yml"));
   const publisher = workflow.jobs["build-and-deploy"];

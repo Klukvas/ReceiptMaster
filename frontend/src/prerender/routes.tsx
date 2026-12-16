@@ -2,6 +2,9 @@ import { LANDING_PATHS } from "../lib/landing-locale";
 import { matchPath, Route } from "react-router-dom";
 import { preloadablePage, type PreloadablePage } from "../lib/preloadable-page";
 import { PrerenderedRoutePage } from "./PrerenderedRoutePage";
+import { hub, suma, invoice, act } from "../lib/tools/tool-registry";
+
+export const TOOL_PATHS = [hub.path, suma.path, invoice.path, act.path];
 
 export const BLOG_LIST_PATH = "/blog";
 export const BLOG_POST_PATH = "/blog/:slug";
@@ -54,6 +57,23 @@ export const LEGAL_PATHS = legalRoutes.map(({ path }) => path);
 const prerenderedRoutes: readonly PrerenderedRoute[] = [
   ...LANDING_PATHS.map((path) => ({ path, page: home })),
   ...legalRoutes,
+  {
+    path: hub.path,
+    page: preloadablePage(() => import("../pages/tools/ToolsHubPage")),
+  },
+  {
+    path: suma.path,
+    page: preloadablePage(() => import("../pages/tools/AmountInWordsToolPage")),
+  },
+  {
+    path: invoice.path,
+    page: preloadablePage(() => import("../pages/tools/InvoiceToolPage")),
+  },
+  {
+    path: act.path,
+    page: preloadablePage(() => import("../pages/tools/ActToolPage")),
+  },
+
   {
     path: BLOG_LIST_PATH,
     page: preloadablePage(() =>

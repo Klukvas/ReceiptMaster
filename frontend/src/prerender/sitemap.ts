@@ -2,6 +2,7 @@ import { blogPosts } from "../../content/blog";
 import { SITE_URL } from "../components/seo/constants";
 import { LANDING_PATHS } from "../lib/landing-locale";
 import { BLOG_LIST_PATH, LEGAL_PATHS } from "./routes";
+import { hub, tools } from "../lib/tools/tool-registry";
 
 export function buildSitemap(): string {
   const entry = (path: string, date?: string) =>
@@ -10,6 +11,7 @@ export function buildSitemap(): string {
     '<?xml version="1.0" encoding="UTF-8"?>',
     '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">',
     ...LANDING_PATHS.map((path) => entry(path)),
+    ...[hub, ...tools].map(tool => entry(tool.path, tool.updated)),
     entry(BLOG_LIST_PATH),
     ...blogPosts.map(({ slug, date }) => entry(`${BLOG_LIST_PATH}/${slug}`, date)),
     ...LEGAL_PATHS.map((path) => entry(path)),

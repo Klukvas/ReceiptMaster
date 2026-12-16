@@ -14,6 +14,7 @@ import { composePage, findRenderProblems, splitRenderedDocument } from "./docume
 import {
   BLOG_LIST_PATH,
   LEGAL_PATHS,
+  TOOL_PATHS,
   BLOG_POST_PATH,
   findPrerenderedRoute,
   prerenderedRouteElements,
@@ -30,6 +31,7 @@ export interface PrerenderTarget {
 
 export const prerenderTargets: readonly PrerenderTarget[] = [
   ...LANDING_TARGETS,
+  ...TOOL_PATHS.map(path => ({ path, lang: "uk" as const })),
   ...LEGAL_PATHS.map((path) => ({ path, lang: "en" as const })),
   { path: BLOG_LIST_PATH, lang: "en" },
   ...blogPosts.map((post) => ({

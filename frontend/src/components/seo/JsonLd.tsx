@@ -160,3 +160,63 @@ export const BreadcrumbJsonLd: React.FC<BreadcrumbJsonLdProps> = ({
     }}
   />
 );
+
+export function WebApplicationJsonLd({
+  name,
+  path,
+}: {
+  name: string;
+  path: string;
+}) {
+  return (
+    <JsonLd
+      data={{
+        "@context": "https://schema.org",
+        "@type": "WebApplication",
+        name,
+        url: SITE_URL + path,
+        applicationCategory: "BusinessApplication",
+        operatingSystem: "Web",
+        inLanguage: "uk",
+        isAccessibleForFree: true,
+        offers: { "@type": "Offer", price: 0, priceCurrency: "UAH" },
+      }}
+    />
+  );
+}
+
+export function FaqPageJsonLd({ faq }: { faq: readonly string[][] }) {
+  return (
+    <JsonLd
+      data={{
+        "@context": "https://schema.org",
+        "@type": "FAQPage",
+        mainEntity: faq.map(([name, text]) => ({
+          "@type": "Question",
+          name,
+          acceptedAnswer: { "@type": "Answer", text },
+        })),
+      }}
+    />
+  );
+}
+
+export function CollectionPageJsonLd({
+  name,
+  path,
+}: {
+  name: string;
+  path: string;
+}) {
+  return (
+    <JsonLd
+      data={{
+        "@context": "https://schema.org",
+        "@type": "CollectionPage",
+        name,
+        url: SITE_URL + path,
+        inLanguage: "uk",
+      }}
+    />
+  );
+}

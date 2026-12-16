@@ -1,6 +1,6 @@
 # ReceiptMaster Frontend — Agent Onboarding
 
-**Last Updated:** 2026-12-15
+**Last Updated:** 2026-12-16
 **Stack:** React 19.1, TypeScript ~5.8, Vite 7.1, Tailwind CSS v4, TanStack React Query 5.86
 
 This document teaches an AI coding agent how the ReceiptMaster frontend works and how to build features here.
@@ -22,7 +22,7 @@ frontend/
 │   ├── contexts/             # React Context (AuthContext, ThemeContext)
 │   ├── providers/            # Context providers (BillingProvider for the billing capability)
 │   ├── lib/                  # Utilities (api.ts, api-errors.ts, chunk-load.ts, i18n.ts)
-│   ├── prerender/            # Static HTML for landing, legal and blog pages: routes, build-time renderer, document composition, browser takeover
+│   ├── prerender/            # Static HTML for landing, legal, blog and tool pages: routes, build-time renderer, document composition, browser takeover
 │   └── locales/              # i18next translations (en, ru, uk)
 ├── package.json
 ├── prerender.mjs             # Second half of `yarn build`: writes the prerendered pages into dist/
@@ -83,6 +83,9 @@ and a reload is the way out. Errors in event handlers and queries never reach it
 | `/settings` | `SettingsPage` | Yes | Layout | One **Documents** tab, Subscription and Advanced. Documents has three sub-tabs (`components/settings/DocumentsTab.tsx`, `?section=company|design|numbering`, default `company`): **Company details** (the editor's business card, `CompanyRequisitesCard` «Tax, bank and signatory» right under it, customer details, then signature/stamp), **Design** (template, colour and logo, texts, language and formats, saved sets) and **Numbering**. One `useDocumentDraft` serves the first two, so an unsaved design change and the preview carry across them; `DocumentEditor`'s `visibleGroups` picks the groups (`DOCUMENT_GROUPS` in `document-layout.ts`). Old links keep working: `?tab=company` → Company details, `?tab=receipt|language` → Design. The last sub-tab is remembered while another tab is open. Tabs follow the ARIA tabs pattern (arrow keys, Home/End, roving tabindex) with a fade on the right while tabs are scrolled out of view. The sticky save bar of `DocumentEditor` appears only when there is a draft, a save in progress or an error (always in the "Customize document" modal); a successful save shows a toast. On the settings page it saves the design draft and the requisites together (`hooks/useDocumentsSave.ts`); while a sticky bar is on screen, `html` gets `scroll-padding-bottom` (`[data-sticky-save-bar]` in `index.css`) so a focused field is not hidden under it. `--color-ring` is opaque so the focus indicator stays above 3:1 |
 | `/profile` | `ProfilePage` | Yes | Layout | User profile. There is no self-service account deletion yet: "Request deletion" opens a `mailto:` to the support address from the privacy policy |
 | `/r/:token` | `PublicReceiptPage` | No | None | Public receipt share link; rendered with `<SEO noindex />` (a capability URL, kept out of search results; `public/robots.txt` must not disallow `/r/`, or crawlers never see the noindex) |
+| `/tools` | `ToolsHubPage` | No | None | Ukrainian tool directory |
+| `/tools/suma-propysom` | `AmountInWordsToolPage` | No | None | Offline UAH conversion |
+| `/tools/rakhunok-na-oplatu`, `/tools/akt-vykonanykh-robit` | `InvoiceToolPage`, `ActToolPage` | No | None | Public PDF forms |
 | `/blog` | `BlogListPage` | No | None | Blog listing; prerendered at build time |
 | `/blog/:slug` | `BlogPostPage` | No | None | Blog post (markdown); prerendered at build time |
 | `/terms`, `/privacy`, `/refund-policy`, `/cookie-policy` | Legal pages | No | None | Prerender in English and follow the interface language (en/ru/uk; any other language shows English) — see "Legal pages" |
@@ -128,8 +131,9 @@ and a bare `vite build` produce no prerendered pages and behave as before.
 | `prerender.mjs` | Bundles `render.tsx` for Node, renders each target, writes `dist/landing.html` for `/`, `dist/<path>/index.html` for other targets and `dist/sitemap.xml` |
 | `src/prerender/takeover.ts`, `PrerenderedRoutePage.tsx`, `head.ts` | The browser side: handing the static page over to the live app |
 
-- **Which URLs:** The three landing URLs, four English legal pages, `/blog` in English, plus one page per post in `content/blog` in the post's
+- **Which URLs:** The four Ukrainian tool URLs, three landing URLs, four English legal pages, `/blog` in English, plus one page per post in `content/blog` in the post's
   language (`BlogPost.lang`, `en` or `uk`). The build automatically includes each post in the sitemap with its publication date. Its registration link uses the language of the article.
+- **Free tools (`/tools`):** `src/lib/tools/tool-registry.ts` supplies canonical paths, metadata, sitemap dates and related articles. Ukrainian guides and FAQ live in `pages/tools/content`. Each tool uses its visible FAQ for structured data. The amount-in-words port is checked against the backend by `e2e/tools.spec.mjs`. The invoice handoff accepts integer cents after mount. The invoice and act submit to `POST /api/v1/public/tools/documents` through a separate anonymous client, download the returned PDF, and display field errors or a manual retry message. All form data stays in component state between edits. The act registration link includes the Start intent when billing is enabled.
 - **Rendering:** `prerender.mjs` builds `render.tsx` with Vite's SSR build into
   `node_modules/.prerender` (as `.mjs`, with `react-helmet-async` bundled in, so loading it does
   not depend on Node guessing the module type; removed afterwards). `renderToDocument` renders
@@ -675,7 +679,7 @@ event actually arriving — it can be blocked, dropped, or missed across a recon
   publish/deploy credentials are confined to main-push jobs (`infra-audit` checks both).
 - Nginx serves the internal `landing.html` at `/`. Under `/blog/`, missing posts return the SPA shell with HTTP 404 and `X-Robots-Tag: noindex`. Other client routes retain the shell fallback.
 - The image runs `yarn build`, which includes the prerender step. `location /` is
-  `try_files $uri $uri/index.html /index.html`: a file, then a prerendered page
+  `try_files $uri $uri/index.html /index.html`: a file, then a prerendered page (including the tool directory and generators)
   (`dist/blog/<slug>/index.html` answers `/blog/<slug>` with no trailing-slash redirect, which
   `$uri/` would cause), then the app. `infra-audit` checks the build script, the Dockerfile and
   this rule together.
@@ -1076,7 +1080,7 @@ Reusable, framework-agnostic components. `Button`, `Card`, `Input`, `Modal`, `Sk
 | `src/hooks/useReceiptSocket.ts` | WebSocket connection for receipt progress |
 | `src/services/OrderService.ts` | Business logic, error handling, notifications |
 | `src/lib/i18n.ts` | i18next config + language detection |
-| `src/prerender/routes.tsx` | Routes that are also built as static HTML (landing, legal and blog pages) |
+| `src/prerender/routes.tsx` | Routes that are also built as static HTML (landing, legal, blog and tool pages) |
 | `prerender.mjs` + `src/prerender/render.tsx` | Build step that writes those pages into `dist/` |
 | `src/prerender/document.ts` | Composition of a prerendered HTML file from the built index.html |
 | `src/components/layout/Layout.tsx` | Sidebar, header, receipt progress panel |

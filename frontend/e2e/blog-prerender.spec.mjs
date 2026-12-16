@@ -228,6 +228,19 @@ export const run = async () => {
     await page.goto(`${BASE_URL}/blog`, { waitUntil: "domcontentloaded" });
     checkDocumentFunctions(results, await page.evaluate(exerciseDocumentFunctions));
 
+    for (const [post, tool] of [
+      ["amount-in-words-invoice", "suma-propysom"],
+      ["invoice-numbering-rules", "rakhunok-na-oplatu"],
+      ["act-of-completed-work", "akt-vykonanykh-robit"],
+    ]) {
+      await page.goto(BASE_URL + "/blog/" + post + "-uk");
+      const link = 'a[href="/tools/' + tool + '"]';
+      await page.locator("article " + link).waitFor();
+      results.check(
+        post + " links to the tool in the article and CTA",
+        (await page.locator("aside " + link).count()) === 1,
+      );
+    }
     const template = await (await page.request.get(`${BASE_URL}/index.html`)).text();
     const prerenderedHtml = await page.evaluate(
       async ({ html, parts }) => {

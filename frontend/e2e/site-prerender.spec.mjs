@@ -7,6 +7,7 @@ const root = fileURLToPath(new URL("../", import.meta.url));
 const origin = "https://receiptmaster.org";
 const landings = { "/": "en", "/uk": "uk", "/ru": "ru" };
 const keywords = { en: "Invoice", uk: "ФОП", ru: "Счёт" };
+const toolPaths = ["/tools", "/tools/suma-propysom", "/tools/rakhunok-na-oplatu", "/tools/akt-vykonanykh-robit"];
 const legal = ["/terms", "/privacy", "/refund-policy", "/cookie-policy"];
 
 export async function run() {
@@ -36,7 +37,7 @@ export async function run() {
       );
       const expected = [
         ...Object.keys(landings),
-        ...legal,
+        ...legal, ...toolPaths,
         "/blog",
         ...blogPosts.map((p) => "/blog/" + p.slug),
       ];
@@ -67,7 +68,7 @@ export async function run() {
 
       for (const target of prerenderTargets) {
         const { path, lang } = target;
-        if (!enabled && !landings[path]) continue;
+        if (!enabled && !landings[path] && !toolPaths.includes(path)) continue;
         const html = await renderToDocument(template, target);
         const title = html.match(/<title[^>]*>(.*?)<\/title>/)?.[1];
         results.check(
@@ -79,6 +80,82 @@ export async function run() {
           JSON.stringify({ lang, title }),
         );
 
+        if (!legal.includes(path))
+          results.check(
+            path + ": footer links to tools",
+            /<footer[\s\S]*?href="\/tools"/.test(html),
+          );
+        if (toolPaths.includes(path)) {
+          const schema = [
+            ...html.matchAll(
+              /<script type="application\/ld\+json">(.*?)<\/script>/gs,
+            ),
+          ].map((m) => JSON.parse(m[1]));
+          const hasType = (type) => schema.some((s) => s["@type"] === type);
+          const alternates = [
+            ...html.matchAll(
+              /rel="alternate" hreflang="([^"]+)" href="([^"]+)"/gi,
+            ),
+          ];
+          results.check(
+            path + ": Ukrainian metadata and breadcrumbs",
+            lang === "uk" &&
+              alternates.length === 2 &&
+              ["uk", "x-default"].every((code) =>
+                alternates.some((m) => m[1] === code && m[2] === origin + path),
+              ) &&
+              (html.match(/<h1\b/g) ?? []).length === 1 &&
+              hasType("BreadcrumbList") &&
+              hasType(path === "/tools" ? "CollectionPage" : "WebApplication"),
+          );
+          if (path !== "/tools") {
+            const article = html.match(/<article>(.*?)<\/article>/s)?.[1] ?? "";
+            const words = article.replace(/<script[^>]*>.*?<\/script>/gs, "").replace(/<[^>]+>/g, " ").trim().split(/\s+/).length;
+            results.check(path + ": Ukrainian guide and FAQ length", words >= 400 && words <= 700, String(words));
+            if (!path.endsWith("/suma-propysom")) {
+              results.check(path + ": date and price start empty in prerendered form",
+                html.includes('name="issueDate" value=""') && html.includes('name="items.0.price" value=""'));
+            }
+            const faq =
+              schema.find((s) => s["@type"] === "FAQPage")?.mainEntity ?? [];
+            const visible = [
+              ...html.matchAll(
+                /<details><summary>(.*?)<\/summary><p>(.*?)<\/p><\/details>/gs,
+              ),
+            ];
+            results.check(
+              path + ": visible FAQ matches schema",
+              faq.length >= 4 &&
+                faq.length <= 6 &&
+                faq.length === visible.length &&
+                faq.every(
+                  (q, i) =>
+                    q.name === visible[i][1] &&
+                    q.acceptedAnswer.text === visible[i][2],
+                ),
+            );
+          }
+          if (path.endsWith("/suma-propysom"))
+            results.check(
+              "static worked example",
+              html.includes("<td>Одна тисяча двісті п’ятдесят гривень 50 копійок</td>"),
+            );
+          if (path.endsWith("/akt-vykonanykh-robit"))
+            results.check(
+              "act CTA follows billing " + enabled,
+              html.includes(
+                "Рахунок + акт щомісяця в 1 клік — " +
+                  (enabled ? "Start" : "зареєструйтеся"),
+              ) &&
+                html.includes(
+                  'href="' +
+                    path +
+                    "?auth=register" +
+                    (enabled ? "&amp;plan=start" : "") +
+                    '"',
+                ),
+            );
+        }
         if (path.startsWith("/blog/")) {
           const landing = lang === "en" ? "/" : "/" + lang;
           results.check(
