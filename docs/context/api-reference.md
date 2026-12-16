@@ -1,6 +1,6 @@
 # API Reference
 
-**Last Updated:** 2026-11-20
+**Last Updated:** 2026-12-15
 
 **Total Endpoints:** 112 HTTP operations across 17 controllers; 111 operations on 83 paths are in the OpenAPI contract (the signed Creem webhook is excluded from Swagger). This reference covers all controllers exhaustively.
 
@@ -1257,6 +1257,7 @@ Paginated list of the account's documents for the Documents page: filters, searc
 | offset | integer | 0 | 0 to 1,000,000 (anything else, including `1.5` or `1e30`, is `400`) |
 | limit | integer | 20 | 1 to 100 |
 | type | `DocumentType` | all | A cleared (empty) value means no filter; an unknown value is `400` |
+| shared | boolean | all | `true` selects documents with an active public token. `false` selects documents without one. Only literal `true` and `false` are accepted. |
 | status | `processing` \| `generated` \| `failed` \| `void` | all | Same rules as `type` |
 | startDate, endDate | `YYYY-MM-DD` | none | Calendar days **in the account's document time zone** (`document_config.formatting.timeZone`, `Europe/Kyiv` by default; the same zone that dates the documents), both ends included: from the start of `startDate` to the end of `endDate` in that zone, independent of the server's own time zone and daylight saving. Must be real dates. 00:00 to 03:00 Kyiv time belongs to its own day, not to the previous UTC day |
 | search | string, at most 100 after trimming | none | Matches the document number (`ILIKE`), the recipient's name and legal name (`ILIKE`; `%`, `_` and `\` are literal). A value of digits, with an optional leading `#` (up to 9 digits), also matches the order number exactly |
@@ -1943,6 +1944,8 @@ Returns all company/business information.
 
 **POST** `/settings/company-info`
 
+Onboarding includes a nonblank tax ID with its inferred kind and normalizes a nonblank IBAN before saving. Clearing a previously entered value sends an empty string and clearing the tax ID also sends a null kind.
+
 Updates only supplied company fields. At least one recognized field is required; optional blank strings clear values. Every supplied value must be a string. Name: 200 chars; address/tagline/website: 500; email: 254; phone/tax ID/IBAN/SWIFT: 100. Nonblank email and website receive format validation (HTTP(S), with or without explicit protocol).
 
 **Request Body:**
@@ -2209,7 +2212,7 @@ other data from the owner. Malformed, revoked and void tokens return 404. Both p
 **Path Params:**
 - `token` (string) — Public share token from `/receipts/:id/share`
 
-**Response** (200): Receipt metadata. `receipt` carries `id`, `number`, `document_type` (since
+**Response** (200): Receipt metadata. The top-level boolean `hasAttribution` reflects the owner’s current plan at request time and controls the registration link on the share page. `receipt` carries `id`, `number`, `document_type` (since
 2026-11-10; the share page names the downloaded PDF `<type>-<number>.pdf`, a waybill `receipt-<number>.pdf`,
 as `GET /receipts/:id/pdf` does), `status`, `created_at` and the projected `order`.
 

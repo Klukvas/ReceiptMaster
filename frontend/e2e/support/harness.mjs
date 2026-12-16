@@ -30,7 +30,7 @@ const json = (route, body, status = 200) =>
  * Installs API mocks. `state.orders` is read on every request so a test can
  * change what the backend "returns" mid-run (e.g. after a receipt completes).
  */
-export const installApiMocks = async (page, state) => {
+export const installApiMocks = async (page, state, { signedIn = true } = {}) => {
   await page.route("**/api/v1/**", async (route) => {
     const url = new URL(route.request().url());
     const path = url.pathname.replace("/api/v1", "");
@@ -73,11 +73,13 @@ export const installApiMocks = async (page, state) => {
   });
 
   // The app boots i18n from localStorage; pin it so assertions are language-stable.
-  await page.addInitScript(() => {
-    localStorage.setItem("auth_token", "e2e-token");
-    localStorage.setItem("refresh_token", "e2e-refresh");
+  await page.addInitScript((seedSession) => {
+    if (seedSession) {
+      localStorage.setItem("auth_token", "e2e-token");
+      localStorage.setItem("refresh_token", "e2e-refresh");
+    }
     localStorage.setItem("i18nextLng", "en");
-  });
+  }, signedIn);
 };
 
 /** Real socket.io server on the namespace `useReceiptSocket` connects to. */
@@ -149,3 +151,11 @@ export const createState = (orders = []) => ({
   generateRequests: [],
   handlers: [],
 });
+
+export const enableBilling = (page) =>
+  page.route("**/src/providers/billing-enabled.ts*", (route) =>
+    route.fulfill({
+      contentType: "application/javascript",
+      body: "export function resolveBillingEnabled() { return true; }",
+    }),
+  );

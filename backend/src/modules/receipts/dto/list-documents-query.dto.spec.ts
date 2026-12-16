@@ -82,6 +82,19 @@ describe("ListDocumentsQueryDto through the production ValidationPipe", () => {
     },
   );
 
+  it("leaves the share filter unset when omitted", async () => {
+    expect((await run({})).shared).toBeUndefined();
+  });
+
+  it.each(["true", "false"])("parses shared=%s", async (shared) => {
+    await expect(run({ shared })).resolves.toMatchObject({
+      shared: shared === "true",
+    });
+  });
+  it.each(["yes", "1", ""])("rejects shared=%s", async (shared) => {
+    await expect(run({ shared })).rejects.toBeInstanceOf(BadRequestException);
+  });
+
   it("accepts the largest offset and limit", async () => {
     await expect(
       run({ offset: "1000000", limit: "100" }),

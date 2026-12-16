@@ -7,6 +7,7 @@ import {
   installApiMocks,
   withPage,
 } from "./support/harness.mjs";
+import { subscriptionStatusFor } from "./support/fixtures.mjs";
 import { Results } from "./support/runner.mjs";
 const read = (path) => readFileSync(new URL(path, import.meta.url), "utf8");
 const load = (path, mocks, replace = (value) => value) => {
@@ -134,13 +135,27 @@ export const run = async () => {
     await installApiMocks(page, state);
     const requests = [];
     page.on("request", (request) => requests.push(request.url()));
-    await page.goto(BASE_URL);
+    await page.goto(BASE_URL + "/uk");
     await page.waitForLoadState("networkidle");
     results.check(
       "public pricing purchase surface hidden",
       (await page.locator('a[href="#pricing"]').count()) === 0 &&
         (await page.locator(".landing-pricing-card").count()) === 0,
     );
+    const fiscal = JSON.parse(read("../src/locales/uk/translation.json")).landing.faq.fiscal;
+    const topic = page.locator("details").filter({ has: page.getByText(fiscal.question, { exact: true }) });
+    await topic.locator("summary").click();
+    results.check("Ukrainian fiscal FAQ remains visible", await topic.getByText(fiscal.answer, { exact: true }).isVisible(), fiscal.answer);
+    // The sample receipt also uses hryvnias. Only subscription estimates depend on billing.
+    const monthlyEstimates = await page.getByText(/≈\s*[\d\s]+₴/).allTextContents();
+    results.check("billing off hides UAH subscription estimates", monthlyEstimates.length === 0, monthlyEstimates.join(", "));
+    await page.evaluate(() => localStorage.setItem("rm.planIntent", JSON.stringify({ plan: "pro", at: Date.now() })));
+    await page.route("**/api/v1/subscription/status", route => route.fulfill({ json: subscriptionStatusFor("free") }));
+    await page.goto(BASE_URL + "/dashboard");
+    await page.getByTestId("first-steps").waitFor();
+    results.check("billing off hides chosen-plan offers", !(await page.getByRole("dialog", { name: /chosen plan/i }).count()) &&
+      !(await page.getByRole("button", { name: /view your chosen/i }).count()));
+    await page.unroute("**/api/v1/subscription/status");
     await page.goto(BASE_URL + "/settings?tab=subscription");
     await page
       .getByText("Payments are currently unavailable.", { exact: false })

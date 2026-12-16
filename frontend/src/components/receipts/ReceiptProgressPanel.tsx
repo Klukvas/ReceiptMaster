@@ -208,7 +208,7 @@ const useDocumentTypes = (receipts: ReceiptMap) => {
   return types;
 };
 
-export const ReceiptProgressPanel = () => {
+export const ReceiptProgressPanel = ({ onDocumentCompleted }: { onDocumentCompleted?: () => void }) => {
   const { t } = useTranslation();
   const [receipts, setReceipts] = useState<Map<string, ReceiptProgress>>(
     new Map(),
@@ -278,9 +278,10 @@ export const ReceiptProgressPanel = () => {
         });
         return next;
       });
+      onDocumentCompleted?.();
       dismissLater(receiptId, revision, COMPLETED_DISMISS_MS);
     },
-    [dismissLater, nextRevision],
+    [dismissLater, nextRevision, onDocumentCompleted],
   );
 
   const markFailed = useCallback(

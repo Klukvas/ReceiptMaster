@@ -1,3 +1,6 @@
+import { PLAN_LIMITS } from "../../subscription/config/plans.config";
+import { planBranding } from "../templates/attribution";
+import { PlaywrightPdfGenerator } from "./playwright-pdf-generator.service";
 import { createHash } from "crypto";
 import { SignoffSource } from "../../../common/services/signoff-image";
 import { legacyConfig } from "../../settings/document-config";
@@ -196,6 +199,35 @@ describe("signature and stamp in rendered documents", () => {
       undefined,
       images,
     );
+
+  it.each(["free", "pro", "business"] as const)(
+    "checks the hash of a freshly prepared %s document",
+    async (plan) => {
+      const pdf = Buffer.from("%PDF-test");
+      const renderer = { generatePdf: jest.fn().mockResolvedValue(pdf) };
+      const service = new DocumentRenderService(
+        templates,
+        renderer as unknown as PlaywrightPdfGenerator,
+        undefined,
+      );
+      const { html, snapshot } = await service.prepare(
+        "u1",
+        configFor("standard"),
+        order,
+        "1",
+        undefined,
+        undefined,
+        {},
+        NOW,
+        planBranding(PLAN_LIMITS[plan]),
+      );
+      expect(html.includes("utm_medium=pdf")).toBe(plan === "free");
+      await expect(service.render(html, snapshot)).resolves.toBe(pdf);
+      await expect(service.render(html + " ", snapshot)).rejects.toThrow(
+        "integrity",
+      );
+    },
+  );
 
   describe("typed documents", () => {
     it.each(

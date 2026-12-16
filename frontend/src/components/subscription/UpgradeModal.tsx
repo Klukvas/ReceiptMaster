@@ -42,13 +42,15 @@ import {
 
 export type { UpgradeReason };
 
-interface UpgradeModalProps {
+type UpgradeModalProps = {
   isOpen: boolean;
   onClose: () => void;
-  reason: UpgradeReason;
   /** The locked template, for the "templates" reason: it decides which plans are offered. */
   templateId?: string;
-}
+} & (
+  | { reason: UpgradeReason; preferredPlan?: never }
+  | { preferredPlan: PaidPlan; reason?: never }
+);
 
 const REASON_ICONS: Record<UpgradeReason, LucideIcon> = {
   products: Package,
@@ -83,10 +85,12 @@ const PLAN_BUTTON_STYLES: Record<PaidPlan, { card: string; icon: string }> = {
 
 const PlanOfferButton = ({
   plan,
+  preferredPlan,
   loading,
   onUpgrade,
 }: {
   plan: PaidPlan;
+  preferredPlan?: PaidPlan;
   loading: string | null;
   onUpgrade: (plan: PaidPlan) => void;
 }) => {
@@ -100,6 +104,7 @@ const PlanOfferButton = ({
       className={clsx(
         "w-full flex items-center justify-between gap-3 p-4 pointer-coarse:min-h-11 rounded-lg border-2 transition-colors",
         styles.card,
+        preferredPlan === plan && "ring-2 ring-accent-base",
       )}
     >
       <div className="flex items-center gap-3">
@@ -132,6 +137,7 @@ export const UpgradeModal: React.FC<UpgradeModalProps> = ({
   isOpen,
   onClose,
   reason,
+  preferredPlan,
   templateId,
 }) => {
   const { t } = useTranslation();
@@ -139,14 +145,26 @@ export const UpgradeModal: React.FC<UpgradeModalProps> = ({
   const { loading, handleUpgrade, billingEnabled } = useCheckout();
   const navigate = useNavigate();
 
-  const Icon = REASON_ICONS[reason];
-  const title = t(`subscription.reasons.${reason}.title`);
-  const description = t(`subscription.reasons.${reason}.description`);
+  const Icon = reason ? REASON_ICONS[reason] : Crown;
+  const title = t(
+    preferredPlan
+      ? "subscription.planIntent.title"
+      : `subscription.reasons.${reason}.title`,
+    { plan: preferredPlan && planDisplayName(t, preferredPlan) },
+  );
+  const description = t(
+    preferredPlan
+      ? "subscription.planIntent.description"
+      : `subscription.reasons.${reason}.description`,
+    { plan: preferredPlan && planDisplayName(t, preferredPlan) },
+  );
   // Nothing is sold on a guess: an unknown status (loading or failed) could belong to a
   // paying account, so it gets the explanation only, as with billing switched off.
-  const offeredPlans = status
-    ? plansOfferedFor(reason, status.plan, templateId)
-    : [];
+  const offeredPlans: PaidPlan[] = preferredPlan
+    ? [preferredPlan, preferredPlan === "pro" ? "business" : "pro"]
+    : status && reason
+      ? plansOfferedFor(reason, status.plan, templateId)
+      : [];
 
   if (!billingEnabled || !status)
     return (
@@ -206,6 +224,7 @@ export const UpgradeModal: React.FC<UpgradeModalProps> = ({
               <PlanOfferButton
                 key={plan}
                 plan={plan}
+                preferredPlan={preferredPlan}
                 loading={loading}
                 onUpgrade={handleUpgrade}
               />

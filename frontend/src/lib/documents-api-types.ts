@@ -26,6 +26,7 @@ export type DocumentListParams = {
   limit?: number;
   type?: DocumentType;
   status?: DocumentStatus;
+  shared?: boolean;
   /** YYYY-MM-DD, read by the API as whole UTC days. */
   startDate?: string;
   endDate?: string;

@@ -1,3 +1,4 @@
+import { clearPlanIntent } from "../lib/plan-intent";
 import { isProtectedPath, postLoginPath } from '../lib/session-expiry';
 import { navigateOutOfDialogs } from '../hooks/useBackClosesDialog';
 import { clearTablePreferences } from '../lib/table-preferences';
@@ -128,6 +129,7 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
  };
 
  const logout = async () => {
+ clearPlanIntent();
  const { refreshToken } = readStoredSession();
  if (refreshToken) {
  try {

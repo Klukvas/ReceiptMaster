@@ -1,4 +1,5 @@
 import { Check, CreditCard, Crown, Loader2 } from "lucide-react";
+import { UahPrice } from "../subscription/UahPrice";
 import { useTranslation } from "../../hooks/useTranslation";
 import {
   PLAN_ORDER,
@@ -104,6 +105,7 @@ export const PlanCards = ({
               </span>
             </div>
 
+            {plan !== "free" && <UahPrice plan={plan} />}
             <ul className="space-y-2 mb-4">
               {planFeatureLines(t, plan).map((feature) => (
                 <li

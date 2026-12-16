@@ -1,6 +1,6 @@
 # Business Logic & Domain Model
 
-**Last Updated:** 2026-11-20
+**Last Updated:** 2026-12-15
 
 This document describes the core business flows, entities, and rules that govern ReceiptMaster.
 
@@ -360,7 +360,7 @@ subscription row is the free plan and no row is created by a check. Refusals are
   document; already stored images are kept but not
   printed on a plan without it (`templates/attribution.ts::planBranding`, applied in
   `DocumentRenderService.prepare`). The same place appends the service line on a plan with
-  `hasAttribution`. Issued documents are frozen and never change.
+  `hasAttribution`. New free documents include the localized receiptmaster.org link with PDF campaign parameters in their hashed HTML. The legacy reconstruction guard rejects external `href="https:` in unverified HTML. Modern snapshots verify their stored hash. Issued documents are frozen and never change.
 - *Numbering, auto-receipt, suppliers.* Changing a numbering format, turning auto-receipt on, and
   creating or editing a supplier or linking a new one to a product need the feature. Existing
   formats and suppliers stay and can be read and removed; auto-receipt is silently skipped on a
@@ -726,6 +726,7 @@ File: `backend/src/modules/products/products.service.ts::create()`
   a create that rolls back after its insert releases the slot
 - The audit log entry is written by `AuditLogInterceptor` only after the handler succeeds, so a
   rolled-back or rejected create is never logged
+- The onboarding sample order uses one unit only when the product has stock and both product and recipient were saved. Deleting the draft restores the unit. An ambiguous create replays its key and body. A definitive refusal lets onboarding finish without an order.
 - With an `Idempotency-Key` (the onboarding wizard sends one) the transaction first takes the key's
   advisory lock and replays a stored response from the last 24 hours, so a retried or concurrent
   repeat creates nothing — even at the plan limit, because the quota lock comes after the key. Only

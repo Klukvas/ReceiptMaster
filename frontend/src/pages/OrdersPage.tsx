@@ -32,7 +32,7 @@ import { isOrderLimitReached } from "../lib/subscriptionApi";
 import { UsageBar } from "../components/subscription/UsageBar";
 import { Button } from "../components/ui/Button";
 import { Link, useSearchParams } from "react-router-dom";
-import { useCreateIntent } from "../hooks/useCreateIntent";
+import { useCreateIntent, useViewIntent } from "../hooks/useCreateIntent";
 import { formatOrderNumber } from "../lib/order-number";
 import { useUpgradePrompt } from "../hooks/usePlanLock";
 
@@ -108,6 +108,7 @@ export const OrdersPage = () => {
     handleConfirmAction,
     handleCloseConfirm,
     handleConfirm,
+    isConfirming,
     handleCancel,
     handleDeleteOrder,
     handleGenerateReceipt,
@@ -141,6 +142,15 @@ export const OrdersPage = () => {
     ({ recipientId }) => openCreateOrder(recipientId),
     subscriptionStatus !== undefined,
   );
+
+  const [highlightId, setHighlightId] = useState<string>();
+  const onView = useCallback((id: string) => {
+    void ordersApi.getById(id).then(({ data }) => {
+      setSelectedOrder(data);
+      setHighlightId(id);
+    }).catch(error => toast.error(parseApiError(error).message));
+  }, [setSelectedOrder]);
+  useViewIntent(onView);
 
   const extraParams = useMemo(() => {
     const params: Record<string, string> = {};
@@ -728,7 +738,9 @@ export const OrdersPage = () => {
       {selectedOrder && (
         <OrderDetails
           order={selectedOrder}
-          onClose={() => setSelectedOrder(null)}
+          confirming={isConfirming}
+          highlightNext={highlightId === selectedOrder.id}
+          onClose={() => { setSelectedOrder(null); setHighlightId(undefined); }}
           onEdit={setEditingOrder}
           onConfirm={handleConfirm}
           onCancel={handleCancel}

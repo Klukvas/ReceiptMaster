@@ -1,5 +1,5 @@
-// Verbatim copy of backend/src/common/utils/ua-requisites.util.ts: the frontend
-// Docker context (./frontend) cannot import from backend. Keep the two identical;
+// Mirrors backend/src/common/utils/ua-requisites.util.ts because the frontend
+// Docker context (./frontend) cannot import from backend. Keep their behaviour identical;
 // e2e/requisites-parity.spec.mjs compares their behaviour.
 export const TAX_ID_KINDS = ["edrpou", "rnokpp"] as const;
 
@@ -12,6 +12,8 @@ const UA_IBAN_PATTERN = /^UA\d{27}$/;
 const ASCII_LETTER_OFFSET = 55; // "A" (65) becomes 10
 
 /** Strips every whitespace character (NBSP included) and upper-cases; non-strings pass through. */
+export function normalizeIban(raw: string): string;
+export function normalizeIban(raw: unknown): unknown;
 export function normalizeIban(raw: unknown): unknown {
   if (typeof raw !== "string" || raw.length > MAX_RAW_IBAN_LENGTH) return raw;
   return raw.replace(/\s+/gu, "").toUpperCase();

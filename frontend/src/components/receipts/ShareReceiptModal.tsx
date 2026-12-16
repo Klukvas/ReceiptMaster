@@ -1,3 +1,4 @@
+import { useQueryClient } from "@tanstack/react-query";
 import { useState, useEffect, useRef } from"react";
 import { Copy, Check, Unlink, Link2, Loader2 } from"lucide-react";
 import { Modal } from"../ui/Modal";
@@ -19,6 +20,7 @@ export const ShareReceiptModal = ({
  receiptId,
 }: ShareReceiptModalProps) => {
  const { t } = useTranslation();
+ const queryClient = useQueryClient();
  const signoff = useSignoff();
  // The link opens the PDF to anyone, so say so when a signature or stamp is stored.
  const hasSignoff = Boolean(signoff.data?.signature || signoff.data?.stamp);
@@ -52,6 +54,7 @@ export const ShareReceiptModal = ({
  setError(null);
  try {
  const { data } = await receiptsApi.share(receiptId);
+ void queryClient.invalidateQueries({ queryKey: ["receipts"] });
  setShareUrl(data.url);
  } catch {
  setError(t("receipts.shareError","Failed to generate share link"));
@@ -79,6 +82,7 @@ export const ShareReceiptModal = ({
  setRevokeError(null);
  try {
  await receiptsApi.revokeShare(receiptId);
+ void queryClient.invalidateQueries({ queryKey: ["receipts"] });
  setShareUrl(null);
  setConfirmingRevoke(false);
  toast.success(t("receipts.linkRevoked"));

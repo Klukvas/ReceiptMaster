@@ -21,7 +21,32 @@ export class PublicReceiptsController {
   @Header("X-Robots-Tag", ROBOTS_NOINDEX)
   @Header("Cache-Control", NO_STORE)
   @ApiOperation({ summary: "Get public receipt data by token (no auth)" })
-  @ApiResponse({ status: 200, description: "Receipt data returned" })
+  @ApiResponse({
+    status: 200,
+    description:
+      "Frozen public receipt details with the owner's current attribution preference",
+    schema: {
+      type: "object",
+      required: [
+        "receipt",
+        "companyInfo",
+        "hasAttribution",
+        "metadataUnavailable",
+      ],
+      properties: {
+        receipt: { type: "object", additionalProperties: true },
+        companyInfo: { type: "object", additionalProperties: true },
+        formatting: { type: "object", additionalProperties: true },
+        documentLanguage: { type: "string" },
+        money: { type: "boolean" },
+        metadataUnavailable: { type: "boolean" },
+        hasAttribution: {
+          type: "boolean",
+          description: "Show the localized registration link",
+        },
+      },
+    },
+  })
   @ApiResponse({ status: 404, description: "Receipt not found or revoked" })
   async getPublicReceipt(@Param("token") token: string) {
     return this.receiptsService.getPublicReceipt(token);

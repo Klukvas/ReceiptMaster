@@ -17,6 +17,7 @@ import i18n from "../lib/i18n";
 import { useTranslation } from "../hooks/useTranslation";
 import { SEO } from "../components/seo/SEO";
 import { useAfterDelay } from "../hooks/useAfterDelay";
+import { shareAttributionLink } from "../lib/landing-locale";
 
 const SUPPORTED_LANGUAGES = ["en", "ru", "uk"];
 
@@ -33,6 +34,7 @@ const publicApi = axios.create({ baseURL: API_BASE_URL });
 
 interface PublicReceiptData {
   money?: boolean;
+  hasAttribution?: boolean;
   metadataUnavailable?: boolean;
   formatting?: DocumentConfig["formatting"];
   documentLanguage?: string;
@@ -267,6 +269,18 @@ const PublicReceiptContent = () => {
     typeTitle ||
     t("publicReceipt.defaultTitle");
   const documentNumber = displayDocumentNumber(receipt.number);
+  const attribution = (
+    <p className="mt-2 text-xs text-content-tertiary">
+      {data.hasAttribution ? (
+        <>
+          <a className="font-semibold text-accent-base underline" href={shareAttributionLink(language)} rel="noreferrer">
+            {t("publicReceipt.createYoursCta")}
+          </a>
+          <span className="block">{t("publicReceipt.createYoursSub")}</span>
+        </>
+      ) : t("publicReceipt.poweredBy")}
+    </p>
+  );
   if (!order)
     return (
       <div className="mx-auto max-w-2xl p-8 text-content">
@@ -281,6 +295,7 @@ const PublicReceiptContent = () => {
           isBusy={downloading}
           onClick={handleDownload}
         />
+        {attribution}
         {downloadError && (
           <p role="alert" className="mt-2 text-sm text-danger-base">
             {t("publicReceipt.downloadFailed")}
@@ -454,9 +469,7 @@ const PublicReceiptContent = () => {
               {companyInfo.companyTagline}
             </p>
           )}
-          <p className="text-xs text-content-tertiary mt-2">
-            {t("publicReceipt.poweredBy")}
-          </p>
+          {attribution}
         </div>
       </div>
     </div>

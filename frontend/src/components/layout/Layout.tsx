@@ -8,6 +8,7 @@ import { useSubscriptionRefreshOnReturn } from "../../hooks/useSubscriptionRefre
 import { Sidebar } from "./Sidebar";
 import { SUPPORT_EMAIL } from "../../lib/support";
 import { OfflineBanner } from "./OfflineBanner";
+import { usePlanIntentOffer } from "../../hooks/usePlanIntentOffer";
 import { ReceiptProgressPanel } from "../receipts/ReceiptProgressPanel";
 
 // 16 px of text wraps to two rows on a phone; 44 px rows keep the links apart for a thumb.
@@ -62,6 +63,7 @@ export const Layout = ({ children }: LayoutProps) => {
   const mainRef = useRef<HTMLElement>(null);
   const { pathname } = useLocation();
   useSubscriptionRefreshOnReturn();
+  const planOffer = usePlanIntentOffer();
 
   useEffect(() => {
     const previous = lastShownPathname;
@@ -141,6 +143,7 @@ export const Layout = ({ children }: LayoutProps) => {
         >
           <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
             <OfflineBanner />
+            {pathname === "/dashboard" && planOffer.banner}
             {children}
           </div>
         </main>
@@ -187,7 +190,8 @@ export const Layout = ({ children }: LayoutProps) => {
           </div>
         </footer>
 
-        <ReceiptProgressPanel />
+        {planOffer.modal}
+        <ReceiptProgressPanel onDocumentCompleted={planOffer.show} />
       </div>
     </div>
   );

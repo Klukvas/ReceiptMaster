@@ -21,6 +21,8 @@ import { canCreate } from"../../lib/document-types";
 import { OrderDocuments } from"./OrderDocuments";
 
 interface OrderDetailsProps {
+ highlightNext?: boolean;
+ confirming?: boolean;
  order: Order;
  onClose: () => void;
  onEdit?: (order: Order) => void;
@@ -42,6 +44,8 @@ export const OrderDetails = ({
  order,
  onClose,
  onEdit,
+ highlightNext,
+ confirming,
  onConfirm,
  onCancel,
  onGenerateReceipt,
@@ -285,8 +289,11 @@ export const OrderDetails = ({
  <Button
  size="sm"
  variant="success"
+ disabled={confirming}
+ className={highlightNext ? "ring-2 ring-accent-base ring-offset-2" : undefined}
  onClick={() => {
- onClose();
+ // Keep the onboarding order open so Generate is reachable after confirmation.
+ if (!highlightNext) onClose();
  onConfirm(order.id);
  }}
  >
@@ -304,6 +311,7 @@ export const OrderDetails = ({
  <Button
  size="sm"
  variant="primary"
+ className={highlightNext ? "ring-2 ring-accent-base ring-offset-2" : undefined}
  onClick={() => {
  onClose();
  onGenerateReceipt(order.id);

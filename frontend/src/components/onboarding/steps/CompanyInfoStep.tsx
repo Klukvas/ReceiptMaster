@@ -1,11 +1,14 @@
 import { Input } from '../../ui/Input';
 import { useTranslation } from '../../../hooks/useTranslation';
+import { CompanyFieldNote } from "../../settings/CompanyFieldNote";
 
 export interface CompanyData {
  companyName: string;
  companyEmail: string;
  companyPhone: string;
  companyAddress: string;
+ companyTaxId: string;
+ companyIban: string;
 }
 
 interface CompanyInfoStepProps {
@@ -52,6 +55,23 @@ export const CompanyInfoStep = ({ data, onChange }: CompanyInfoStepProps) => {
  value={data.companyAddress}
  onChange={(e) => handleChange('companyAddress', e.target.value)}
  />
+ <p className="text-sm text-content-secondary">{t("onboarding.step1.requisitesHint")}</p>
+ <div>
+ <Input
+ label={t('settings.companyTaxId')}
+ value={data.companyTaxId}
+ onChange={(e) => handleChange('companyTaxId', e.target.value)}
+ />
+ <CompanyFieldNote field="companyTaxId" value={data.companyTaxId} />
+ </div>
+ <div>
+ <Input
+ label={t('settings.companyIban')}
+ value={data.companyIban}
+ onChange={(e) => handleChange('companyIban', e.target.value)}
+ />
+ <CompanyFieldNote field="companyIban" value={data.companyIban} />
+ </div>
  </div>
  );
 };

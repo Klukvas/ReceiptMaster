@@ -2523,6 +2523,15 @@
             }
           },
           {
+            "name": "shared",
+            "required": false,
+            "in": "query",
+            "description": "Filter by active share link: true for shared documents, false for unshared documents",
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
             "name": "status",
             "required": false,
             "in": "query",
@@ -3127,7 +3136,47 @@
         ],
         "responses": {
           "200": {
-            "description": "Receipt data returned"
+            "description": "Frozen public receipt details with the owner's current attribution preference",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "receipt",
+                    "companyInfo",
+                    "hasAttribution",
+                    "metadataUnavailable"
+                  ],
+                  "properties": {
+                    "receipt": {
+                      "type": "object",
+                      "additionalProperties": true
+                    },
+                    "companyInfo": {
+                      "type": "object",
+                      "additionalProperties": true
+                    },
+                    "formatting": {
+                      "type": "object",
+                      "additionalProperties": true
+                    },
+                    "documentLanguage": {
+                      "type": "string"
+                    },
+                    "money": {
+                      "type": "boolean"
+                    },
+                    "metadataUnavailable": {
+                      "type": "boolean"
+                    },
+                    "hasAttribution": {
+                      "type": "boolean",
+                      "description": "Show the localized registration link"
+                    }
+                  }
+                }
+              }
+            }
           },
           "404": {
             "description": "Receipt not found or revoked"
