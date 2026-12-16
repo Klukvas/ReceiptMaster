@@ -635,64 +635,217 @@ describe("ReceiptsService", () => {
       },
     );
 
-    it("rebuilds a failed primary when retried without details, keeping buyer and issue date", async () => {
-      const existing = {
-        ...mockReceipt,
-        document_type: DocumentType.WAYBILL,
-        status: ReceiptStatus.FAILED,
-        generation_id: "old",
-      };
-      transaction(existing);
-      const { order } = useWaybillSnapshots(true);
-      receiptsRepo.findOne.mockResolvedValue(existing);
-      snapshots.internal.mockResolvedValue({
-        ...existing,
-        pending_snapshot: {
-          order: captureOrder(order),
-          document: firstAttempt,
-        },
-        pending_html: "old",
-      });
-      await service.generateReceipt("order-1", mockUser, {
-        logoAction: "remove",
-      });
-      expect(snapshots.prepare.mock.calls[0][6]).toEqual({
+    it("creates a primary waybill through the generic controller without freezing the selector", async () => {
+      transaction();
+      useWaybillSnapshots(true);
+      await new ReceiptsController(service).createDocument(
+        "order-1",
+        { user: mockUser },
+        { type: "waybill", details: { form: "primary" } },
+      );
+      expect(snapshots.prepare.mock.calls[0][6]).toMatchObject({
         type: DocumentType.WAYBILL,
         details: {},
-        carryOver: {
-          buyer: firstAttempt.buyer,
-          issueDate: firstAttempt.issueDate,
-        },
       });
       expect(
         snapshots.candidate.mock.calls[0][0].snapshot.document,
-      ).toMatchObject({
-        buyer: firstAttempt.buyer,
-        issueDate: firstAttempt.issueDate,
-        details: {},
-      });
+      ).toMatchObject({ type: DocumentType.WAYBILL, details: {} });
+      expect(receiptQueue.dispatch).toHaveBeenCalled();
     });
 
-    it("reuses the frozen HTML on a plain retry of a failed primary", async () => {
-      const existing = {
+    describe.each([true, false])(
+      "when the original waybill is primary = %s",
+      (primary) => {
+        it.each([
+          ReceiptStatus.FAILED,
+          ReceiptStatus.PROCESSING,
+          ReceiptStatus.GENERATED,
+        ])("rejects a form change before preflight for %s", async (status) => {
+          const prior = {
+            ...mockReceipt,
+            status,
+            generation_id: "old",
+            document_type: DocumentType.WAYBILL,
+          };
+          receiptsRepo.findOne.mockResolvedValue(prior);
+          const snapshot = primary ? { document: firstAttempt } : {};
+          snapshots.internal.mockResolvedValue({
+            ...prior,
+            ...([ReceiptStatus.FAILED, ReceiptStatus.PROCESSING].includes(
+              status,
+            )
+              ? { pending_snapshot: snapshot }
+              : { active_snapshot: snapshot }),
+          });
+          await expect(
+            service.generateDocument(
+              "order-1",
+              mockUser,
+              DocumentType.WAYBILL,
+              undefined,
+              primary ? undefined : { form: "primary" },
+            ),
+          ).rejects.toMatchObject({
+            statusCode: 409,
+            errorCode: "WAYBILL_FORM_CONFLICT",
+          });
+          expect(snapshots.preflight).not.toHaveBeenCalled();
+          expect(snapshots.prepare).not.toHaveBeenCalled();
+          expect(dataSource.transaction).not.toHaveBeenCalled();
+        });
+      },
+    );
+
+    it.each(["generic", "legacy"])(
+      "keeps the buyer and issue date on a %s retry of a failed primary waybill",
+      async (path) => {
+        const existing = {
+          ...mockReceipt,
+          document_type: DocumentType.WAYBILL,
+          status: ReceiptStatus.FAILED,
+          generation_id: "old",
+        };
+        transaction(existing);
+        const { order } = useWaybillSnapshots(true);
+        receiptsRepo.findOne.mockResolvedValue(existing);
+        snapshots.internal.mockResolvedValue({
+          ...existing,
+          pending_snapshot: {
+            order: captureOrder(order),
+            document: firstAttempt,
+          },
+          pending_html: "old",
+        });
+        if (path === "generic") {
+          await service.generateDocument(
+            "order-1",
+            mockUser,
+            DocumentType.WAYBILL,
+            { logoAction: "remove" },
+            { form: "primary" },
+          );
+        } else {
+          await service.generateReceipt("order-1", mockUser, {
+            logoAction: "remove",
+          });
+        }
+        expect(snapshots.prepare.mock.calls[0][6]).toEqual({
+          type: DocumentType.WAYBILL,
+          details: {},
+          carryOver: {
+            buyer: firstAttempt.buyer,
+            issueDate: firstAttempt.issueDate,
+          },
+        });
+        expect(
+          snapshots.candidate.mock.calls[0][0].snapshot.document,
+        ).toMatchObject({
+          buyer: firstAttempt.buyer,
+          issueDate: firstAttempt.issueDate,
+          details: {},
+        });
+      },
+    );
+
+    function competingWaybill(stage: string, status: ReceiptStatus) {
+      const prior = {
         ...mockReceipt,
+        status,
+        generation_id: "winner",
         document_type: DocumentType.WAYBILL,
-        status: ReceiptStatus.FAILED,
-        generation_id: "old",
       };
-      const manager = transaction(existing);
-      receiptsRepo.findOne.mockResolvedValue(existing);
-      snapshots.internal.mockResolvedValue({
-        ...existing,
-        pending_snapshot: { document: firstAttempt },
-        pending_html: "frozen",
-      });
-      await service.generateReceipt("order-1", mockUser);
-      expect(snapshots.prepare).not.toHaveBeenCalled();
-      expect(manager.update.mock.calls[0][2]).not.toHaveProperty(
-        "pending_snapshot",
+      const manager = transaction(stage === "order lock" ? prior : null);
+      receiptsRepo.findOne.mockResolvedValueOnce(
+        stage === "initial lookup" ? prior : null,
       );
-    });
+      if (stage === "insert race") {
+        receiptsRepo.findOne.mockResolvedValueOnce(prior);
+        manager.save.mockRejectedValueOnce(
+          new QueryFailedError("insert", [], {
+            code: "23505",
+            constraint: "IDX_receipts_order_document_type",
+          } as any),
+        );
+      }
+      return prior;
+    }
+
+    it.each(["order lock", "insert race"])(
+      "rejects a competing standard waybill at %s instead of returning its processing job",
+      async (stage) => {
+        const winner = competingWaybill(stage, ReceiptStatus.PROCESSING);
+        snapshots.internal.mockResolvedValue({
+          ...winner,
+          pending_snapshot: {},
+        });
+        await expect(
+          service.generateDocument(
+            "order-1",
+            mockUser,
+            DocumentType.WAYBILL,
+            undefined,
+            { form: "primary" },
+          ),
+        ).rejects.toMatchObject({
+          statusCode: 409,
+          errorCode: "WAYBILL_FORM_CONFLICT",
+        });
+        expect(receiptQueue.dispatch).not.toHaveBeenCalled();
+      },
+    );
+
+    it.each(["initial lookup", "order lock", "insert race"])(
+      "refuses a void waybill before checking its form at %s",
+      async (stage) => {
+        competingWaybill(stage, ReceiptStatus.VOID);
+        await expect(
+          service.generateDocument(
+            "order-1",
+            mockUser,
+            DocumentType.WAYBILL,
+            undefined,
+            { form: "primary" },
+          ),
+        ).rejects.toMatchObject({
+          statusCode: 409,
+          errorCode: "RECEIPT_ALREADY_EXISTS",
+        });
+        expect(snapshots.internal).not.toHaveBeenCalled();
+      },
+    );
+
+    it.each(["generic", "legacy"])(
+      "reuses frozen HTML on a %s retry of a failed primary without customization",
+      async (path) => {
+        const existing = {
+          ...mockReceipt,
+          document_type: DocumentType.WAYBILL,
+          status: ReceiptStatus.FAILED,
+          generation_id: "old",
+        };
+        const manager = transaction(existing);
+        receiptsRepo.findOne.mockResolvedValue(existing);
+        snapshots.internal.mockResolvedValue({
+          ...existing,
+          pending_snapshot: { document: firstAttempt },
+          pending_html: "frozen",
+        });
+        if (path === "generic")
+          await service.generateDocument(
+            "order-1",
+            mockUser,
+            DocumentType.WAYBILL,
+            undefined,
+            { form: "primary" },
+          );
+        else await service.generateReceipt("order-1", mockUser);
+        expect(snapshots.preflight).not.toHaveBeenCalled();
+        expect(snapshots.prepare).not.toHaveBeenCalled();
+        expect(manager.update.mock.calls[0][2]).not.toHaveProperty(
+          "pending_snapshot",
+        );
+      },
+    );
 
     it("refuses an invalid primary waybill amount before numbering", async () => {
       const { real, order } = useWaybillSnapshots(true);
@@ -1061,6 +1214,7 @@ describe("ReceiptsService", () => {
       };
       // The first request sees no row; by the time the second one starts, the first
       // has committed its PROCESSING row, so the second must return it without preparing.
+      snapshots.internal.mockResolvedValue(pending);
       let firstFinished = false;
       receiptsRepo.findOne.mockImplementation(async () =>
         firstFinished ? pending : null,

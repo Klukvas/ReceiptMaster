@@ -98,7 +98,7 @@ describe("documentGenerationSchema", () => {
     expect("details" in act && act.details).toEqual({});
     expect(invoice.logoAction).toBe("keep");
   });
-  it("takes no details for a waybill", () => {
+  it("accepts only the optional primary form selector for a waybill", () => {
     expect(
       documentGenerationSchema.safeParse({ type: "waybill" }).success,
     ).toBe(true);
@@ -107,11 +107,16 @@ describe("documentGenerationSchema", () => {
         type: "waybill",
         details: { form: "primary" },
       }).success,
-    ).toBe(false);
-    expect(
-      documentGenerationSchema.safeParse({ type: "waybill", details: {} })
-        .success,
-    ).toBe(false);
+    ).toBe(true);
+    for (const details of [
+      {},
+      { form: "standard" },
+      { form: "primary", extra: true },
+    ])
+      expect(
+        documentGenerationSchema.safeParse({ type: "waybill", details })
+          .success,
+      ).toBe(false);
   });
   it("keeps the config-or-preset rule", () => {
     const result = documentGenerationSchema.safeParse({

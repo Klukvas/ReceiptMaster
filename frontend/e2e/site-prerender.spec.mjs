@@ -12,6 +12,7 @@ const toolPaths = [
   "/tools/suma-propysom",
   "/tools/rakhunok-na-oplatu",
   "/tools/akt-vykonanykh-robit",
+  "/tools/vydatkova-nakladna",
   "/tools/tovarnyi-chek",
   "/tools/komertsiyna-propozytsiya",
   "/tools/kalkulyator-pdv",
@@ -184,6 +185,17 @@ export async function run() {
               ),
             );
           }
+          const registerLabel = {
+            "/tools/vydatkova-nakladna":
+              "Видаткові накладні із замовлень з автонумерацією — безкоштовно",
+          }[path];
+          if (registerLabel)
+            results.check(
+              path + " registration CTA with billing " + enabled,
+              html.includes(`href="${path}?auth=register"`) &&
+                html.includes(registerLabel) &&
+                !html.includes(`${path}?auth=register&amp;plan=start`),
+            );
           const startLabel = {
             "/tools/akt-vykonanykh-robit": "Рахунок + акт щомісяця в 1 клік",
             "/tools/invoice-fop": "Інвойс + акт щомісяця в 1 клік",

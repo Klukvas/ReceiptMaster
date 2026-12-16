@@ -122,7 +122,12 @@ const generationBase = (type: DocumentType) =>
  */
 export const documentGenerationSchema = z
   .discriminatedUnion("type", [
-    generationBase(DocumentType.WAYBILL),
+    generationBase(DocumentType.WAYBILL).extend({
+      details: z
+        .object({ form: z.literal("primary") })
+        .strict()
+        .optional(),
+    }),
     generationBase(DocumentType.INVOICE).extend({
       details: invoiceDetailsSchema.default({}),
     }),

@@ -13,6 +13,12 @@ export const PUBLIC_TOOLS = {
     language: "uk",
     filePrefix: "akt",
   },
+  "vydatkova-nakladna": {
+    type: DocumentType.WAYBILL,
+    foreign: false,
+    language: "uk",
+    filePrefix: "nakladna",
+  },
   "tovarnyi-chek": {
     type: DocumentType.SALES_RECEIPT,
     foreign: false,

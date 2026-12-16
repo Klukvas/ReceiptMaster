@@ -74,6 +74,25 @@ export async function run() {
     results.pass(
       "receipt default buyer, strict request and mobile PDF download",
     );
+    await openForm("vydatkova-nakladna");
+    for (const key of ["seller.iban", "seller.bankName", "seller.swift", "currency",
+      "invoice.paymentTermDays", "quote.validUntil", "act.contractRef"])
+      assert.equal(await field(key).count(), 0);
+    await field("buyer.name").fill("Крамниця");
+    await field("items.0.name").fill("Лампа");
+    await download("nakladna");
+    assert.deepEqual(body, {
+      tool: "vydatkova-nakladna",
+      issueDate: await field("issueDate").inputValue(),
+      seller: { name: "FOP Test", taxId: "1234567890", vatPayer: false },
+      buyer: { name: "Крамниця" },
+      items: [{ name: "Лампа", qty: 1, unitPriceCents: 125050 }],
+    });
+    assert.equal(
+      await page.getByRole("link", { name: /Видаткові накладні із замовлень/ }).first().getAttribute("href"),
+      "/tools/vydatkova-nakladna?auth=register",
+    );
+    results.pass("waybill base fields, PDF download and registration link");
     await openForm("komertsiyna-propozytsiya");
     await field("buyer.name").fill("Клієнт");
     const quote = {

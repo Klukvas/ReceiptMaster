@@ -91,6 +91,16 @@ describe("heavy document routes are limited per user", () => {
     expect((await previewAs("user-d", "198.51.100.77")).status).toBe(429);
   });
 
+  it("accepts only the primary selector when waybill details are present", async () => {
+    const post = (details: object) =>
+      request(app.getHttpServer())
+        .post(`/receipts/orders/${RECEIPT_ID}/documents`)
+        .set("x-test-user", "primary-waybill")
+        .send({ type: "waybill", details });
+    await post({ form: "primary" }).expect(201);
+    await post({}).expect(400);
+  });
+
   it("counts every issue route in one budget of 20 a minute, not 20 per route", async () => {
     const as = (user: string, path: string, body: object = {}) =>
       request(app.getHttpServer())

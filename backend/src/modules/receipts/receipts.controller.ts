@@ -186,15 +186,15 @@ export class ReceiptsController {
   @IssueThrottle()
   @ApiOperation({
     summary:
-      "Generate a document of the given type (waybill, invoice, act, sales receipt, packing list, quotation or goods return note) for an order",
+      "Generate a document of the given type (standard or primary waybill, invoice, act, sales receipt, packing list, quotation or goods return note) for an order",
   })
   @ApiDocumentDraftBody("DocumentGenerationRequest")
   @ApiDataResponse(201, "ReceiptIssueResult", "Document generation started")
   @ApiFailureResponses({
-    400: "Invalid body or details, unsupported document type (DOCUMENT_TYPE_NOT_SUPPORTED), order status not allowed for the type (ORDER_CANNOT_BE_MODIFIED: a quotation takes a draft or confirmed order, every other type a confirmed one; a goods return note needs `details.lines`), or a style that cannot carry the document (DOCUMENT_TEMPLATE_UNSUPPORTED)",
+    400: "Invalid body or details (for a waybill omit details or supply only details.form = primary), unsupported document type (DOCUMENT_TYPE_NOT_SUPPORTED), order status not allowed for the type (ORDER_CANNOT_BE_MODIFIED: a quotation takes a draft or confirmed order, every other type a confirmed one; a goods return note needs `details.lines`), or a style that cannot carry the document (DOCUMENT_TEMPLATE_UNSUPPORTED)",
     402: "Template not available on the current plan (TEMPLATE_PLAN_RESTRICTED)",
     404: "Order not found",
-    409: "A live document of this type already exists, or a voided one of a type that cannot be reissued (DOCUMENT_ALREADY_EXISTS, or RECEIPT_ALREADY_EXISTS for a waybill); a voided invoice, act or quotation can be issued again under a new number. Also returned when the order/defaults changed while preparing, and when the type's number counter has reached the largest possible number (DOCUMENT_NUMBERS_EXHAUSTED)",
+    409: "The requested waybill form differs from the first attempt (WAYBILL_FORM_CONFLICT). A live document of this type already exists, or a voided one of a type that cannot be reissued (DOCUMENT_ALREADY_EXISTS, or RECEIPT_ALREADY_EXISTS for a waybill); a voided invoice, act or quotation can be issued again under a new number. Also returned when the order/defaults changed while preparing, and when the type's number counter has reached the largest possible number (DOCUMENT_NUMBERS_EXHAUSTED)",
     413: "Request above 6 MiB or logo above 5 MiB",
     429: RATE_LIMITED,
     422: "Required requisites are missing (DOCUMENT_REQUISITES_MISSING); `fields` lists them. A goods return note asking for more than is left to return is refused with RETURN_QUANTITY_EXCEEDED; `items` lists each line with the requested and remaining quantity",

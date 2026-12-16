@@ -166,6 +166,12 @@ export const ApiErrors = {
       "RECEIPT_ALREADY_EXISTS",
       409,
     ),
+  WAYBILL_FORM_CONFLICT: (orderId: string) =>
+    new ApiErrorResponse(
+      `The waybill for order ${orderId} already exists in another form. Retry it in its original form.`,
+      "WAYBILL_FORM_CONFLICT",
+      409,
+    ),
   DOCUMENT_ALREADY_EXISTS: (orderId: string, type: string) =>
     new ApiErrorResponse(
       `A ${type} for order ${orderId} already exists`,

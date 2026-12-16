@@ -3,12 +3,11 @@ import { useQueryClient } from "@tanstack/react-query";
 import { Plus } from "lucide-react";
 import type { Order, Receipt } from "../../lib/api";
 import {
-  canCreate,
-  CREATABLE_TYPES,
-  DOCUMENT_TYPE_META,
+  createTargets,
+  metaFor,
   currentDocumentsOf,
   voidedDocumentsOf,
-  type CreatableType,
+  type CreateTarget,
 } from "../../lib/document-types";
 import { useInFlightIds } from "../../hooks/useInFlightIds";
 import { useTranslation } from "../../hooks/useTranslation";
@@ -33,7 +32,7 @@ type OrderDocumentsProps = {
 /** Every document of the order with its own actions, plus entries to create the missing ones. */
 export function OrderDocuments({ order, onDownload, onPrint, onShare }: OrderDocumentsProps) {
   const { t } = useTranslation();
-  const [creating, setCreating] = useState<CreatableType | null>(null);
+  const [creating, setCreating] = useState<CreateTarget | null>(null);
   const [replacing, setReplacing] = useState<Receipt | null>(null);
   const [voiding, setVoiding] = useState<Receipt | null>(null);
   const queryClient = useQueryClient();
@@ -50,7 +49,7 @@ export function OrderDocuments({ order, onDownload, onPrint, onShare }: OrderDoc
     });
 
   const documents = currentDocumentsOf(order);
-  const creatable = CREATABLE_TYPES.filter((type) => canCreate(order, type));
+  const creatable = createTargets(order);
   if (documents.length === 0 && creatable.length === 0) return null;
 
   return (
@@ -64,7 +63,7 @@ export function OrderDocuments({ order, onDownload, onPrint, onShare }: OrderDoc
             isDocumentTypeAllowed(subscriptionStatus, type) ? (
             <Button key={type} size="sm" variant="outline" onClick={() => setCreating(type)}>
               <Plus className="mr-1.5 h-3.5 w-3.5" aria-hidden />
-              {t("documents.addButton", { type: t(DOCUMENT_TYPE_META[type].labelKey) })}
+              {t("documents.addButton", { type: t(metaFor(type).labelKey) })}
             </Button>
             ) : (
               // Not in the plan: the type stays listed, locked, instead of vanishing.
@@ -73,8 +72,8 @@ export function OrderDocuments({ order, onDownload, onPrint, onShare }: OrderDoc
                 reason="documentTypes"
                 size="sm"
                 testId={`document-type-lock-${type}`}
-                subject={t("documents.addButton", { type: t(DOCUMENT_TYPE_META[type].labelKey) })}
-                label={t(DOCUMENT_TYPE_META[type].labelKey)}
+                subject={t("documents.addButton", { type: t(metaFor(type).labelKey) })}
+                label={t(metaFor(type).labelKey)}
               />
             ),
           )}

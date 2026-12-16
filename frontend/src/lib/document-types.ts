@@ -20,11 +20,12 @@ export type GeneratableType =
   | "quote"
   | "return_note";
 
-/** Types created through the create-document dialog (the waybill is one click). */
+/** Types whose only creation flow is the dialog. */
 export type CreatableType = Exclude<GeneratableType, "waybill">;
+export type CreateTarget = CreatableType | "waybill";
 
 /** Which `details` form a type asks for when it is created. */
-export type DocumentDetailsKind = "invoice" | "act" | "quote" | "return_note";
+export type DocumentDetailsKind = "waybill" | "invoice" | "act" | "quote" | "return_note";
 
 export type DocumentTypeMeta = {
   labelKey: string;
@@ -131,7 +132,44 @@ export const GENERATABLE_TYPES = Object.keys(
   DOCUMENT_TYPE_META,
 ) as GeneratableType[];
 
-/** Types that open the create dialog, in the order their buttons appear. */
+export const PRIMARY_WAYBILL_META = {
+  labelKey: "documentTypes.waybill_primary",
+  icon: FileText,
+  allowedOrderStatuses: ["confirmed"],
+  details: "waybill",
+  requiredSeller: ["name", "taxId"],
+  requiresVatIdForPayer: true,
+  warnings: ["seller.vatPayer", "buyer.taxId"],
+  createNoteKey: "documents.notes.waybill_primary",
+} as const satisfies DocumentTypeMeta;
+
+type CreateMeta = DocumentTypeMeta & { styleType: GeneratableType };
+
+/** The dialog always creates the primary form, which shares sales receipt designs. */
+const PRIMARY_WAYBILL_CREATE_META: CreateMeta = {
+  ...PRIMARY_WAYBILL_META,
+  styleType: "sales_receipt",
+};
+
+const CREATE_META = Object.fromEntries(
+  GENERATABLE_TYPES.map((type) => [
+    type,
+    type === "waybill"
+      ? PRIMARY_WAYBILL_CREATE_META
+      : { ...DOCUMENT_TYPE_META[type], styleType: type },
+  ]),
+) as Record<CreateTarget, CreateMeta>;
+
+export function metaFor(target: CreateTarget): CreateMeta {
+  return CREATE_META[target];
+}
+
+export function createTargets(order: OrderWithDocuments): CreateTarget[] {
+  const targets = CREATABLE_TYPES.filter((type) => canCreate(order, type));
+  // Even a failed first attempt fixes the form. Retry through the existing waybill.
+  return !waybillOf(order) && canCreate(order, "waybill") ? ["waybill", ...targets] : targets;
+}
+
 export const CREATABLE_TYPES = GENERATABLE_TYPES.filter(
   (type): type is CreatableType => type !== "waybill",
 );

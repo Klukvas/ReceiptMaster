@@ -25,6 +25,11 @@ export const chekBody = {
   tool: "tovarnyi-chek" as const,
   seller: { name: "Крамниця", taxId: "12345678", vatPayer: false },
 };
+export const nakladnaBody = {
+  ...chekBody,
+  tool: "vydatkova-nakladna" as const,
+  items: [{ name: "Товар", qty: 2, unitPriceCents: 62525 }],
+};
 export const kpBody = {
   ...chekBody,
   tool: "komertsiyna-propozytsiya" as const,

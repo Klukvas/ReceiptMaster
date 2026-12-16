@@ -1898,7 +1898,7 @@
             }
           }
         },
-        "summary": "Download an invoice, act, sales receipt or quote without an account",
+        "summary": "Download an invoice, act, primary waybill, sales receipt or quote without an account",
         "parameters": [],
         "responses": {
           "200": {
@@ -2373,7 +2373,7 @@
             }
           }
         },
-        "summary": "Generate a document of the given type (waybill, invoice, act, sales receipt, packing list, quotation or goods return note) for an order",
+        "summary": "Generate a document of the given type (standard or primary waybill, invoice, act, sales receipt, packing list, quotation or goods return note) for an order",
         "parameters": [
           {
             "name": "orderId",
@@ -2396,7 +2396,7 @@
             }
           },
           "400": {
-            "description": "Invalid body or details, unsupported document type (DOCUMENT_TYPE_NOT_SUPPORTED), order status not allowed for the type (ORDER_CANNOT_BE_MODIFIED: a quotation takes a draft or confirmed order, every other type a confirmed one; a goods return note needs `details.lines`), or a style that cannot carry the document (DOCUMENT_TEMPLATE_UNSUPPORTED)",
+            "description": "Invalid body or details (for a waybill omit details or supply only details.form = primary), unsupported document type (DOCUMENT_TYPE_NOT_SUPPORTED), order status not allowed for the type (ORDER_CANNOT_BE_MODIFIED: a quotation takes a draft or confirmed order, every other type a confirmed one; a goods return note needs `details.lines`), or a style that cannot carry the document (DOCUMENT_TEMPLATE_UNSUPPORTED)",
             "content": {
               "application/json": {
                 "schema": {
@@ -2426,7 +2426,7 @@
             }
           },
           "409": {
-            "description": "A live document of this type already exists, or a voided one of a type that cannot be reissued (DOCUMENT_ALREADY_EXISTS, or RECEIPT_ALREADY_EXISTS for a waybill); a voided invoice, act or quotation can be issued again under a new number. Also returned when the order/defaults changed while preparing, and when the type's number counter has reached the largest possible number (DOCUMENT_NUMBERS_EXHAUSTED)",
+            "description": "The requested waybill form differs from the first attempt (WAYBILL_FORM_CONFLICT). A live document of this type already exists, or a voided one of a type that cannot be reissued (DOCUMENT_ALREADY_EXISTS, or RECEIPT_ALREADY_EXISTS for a waybill); a voided invoice, act or quotation can be issued again under a new number. Also returned when the order/defaults changed while preparing, and when the type's number counter has reached the largest possible number (DOCUMENT_NUMBERS_EXHAUSTED)",
             "content": {
               "application/json": {
                 "schema": {
@@ -7778,6 +7778,21 @@
                   "remove"
                 ],
                 "default": "keep"
+              },
+              "details": {
+                "type": "object",
+                "properties": {
+                  "form": {
+                    "type": "string",
+                    "enum": [
+                      "primary"
+                    ]
+                  }
+                },
+                "required": [
+                  "form"
+                ],
+                "additionalProperties": false
               }
             },
             "required": [
@@ -8182,6 +8197,7 @@
             "enum": [
               "rakhunok-na-oplatu",
               "akt-vykonanykh-robit",
+              "vydatkova-nakladna",
               "tovarnyi-chek",
               "komertsiyna-propozytsiya",
               "invoice-fop"

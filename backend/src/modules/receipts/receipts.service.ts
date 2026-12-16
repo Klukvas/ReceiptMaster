@@ -52,6 +52,7 @@ import {
   signoffUnavailableWarning,
 } from "./document-warnings";
 import type { DocumentDetailsInput, DocumentRequest } from "./frozen-document";
+import { GenerationOptions, resolveGenerationForm } from "./waybill-form";
 import { KeyedMutex } from "../../common/utils/keyed-mutex.util";
 import {
   DrawnNumber,
@@ -230,6 +231,7 @@ export class ReceiptsService {
       selection,
       undefined,
       file,
+      { source: "legacy" },
     );
   }
 
@@ -244,12 +246,23 @@ export class ReceiptsService {
     selection: ConfigSelection = { logoAction: "keep" },
     details?: DocumentDetailsInput,
     file?: Express.Multer.File,
+    options: GenerationOptions = {},
   ): Promise<Receipt> {
     if (!isGeneratableType(type))
       throw ApiErrors.DOCUMENT_TYPE_NOT_SUPPORTED(type);
     await this.assertTypeInPlan(user.id, type);
     const run = () =>
-      this.runGenerationHealing(orderId, user, type, selection, details, file);
+      this.runGenerationHealing(() =>
+        this.runGeneration(
+          orderId,
+          user,
+          type,
+          selection,
+          details,
+          file,
+          options,
+        ),
+      );
     // Two requests for the same order and type must not both draw a number: the late copies
     // would meet the first one's row (or its identical return note) only after drawing, and
     // only the highest drawn number can be handed back, so a double click left gaps in the
@@ -275,34 +288,15 @@ export class ReceiptsService {
 
   /** One automatic retry after the counter was found behind an existing number. */
   private async runGenerationHealing(
-    orderId: string,
-    user: User,
-    type: GeneratableDocumentType,
-    selection: ConfigSelection,
-    details?: DocumentDetailsInput,
-    file?: Express.Multer.File,
+    generate: () => Promise<Receipt>,
   ): Promise<Receipt> {
     try {
-      return await this.runGeneration(
-        orderId,
-        user,
-        type,
-        selection,
-        details,
-        file,
-      );
+      return await generate();
     } catch (error) {
       if (!(error instanceof NumberCollisionRepaired)) throw error;
     }
     try {
-      return await this.runGeneration(
-        orderId,
-        user,
-        type,
-        selection,
-        details,
-        file,
-      );
+      return await generate();
     } catch (error) {
       if (error instanceof NumberCollisionRepaired)
         throw new ConflictException(
@@ -354,8 +348,9 @@ export class ReceiptsService {
     user: User,
     type: GeneratableDocumentType,
     selection: ConfigSelection,
-    details?: DocumentDetailsInput,
-    file?: Express.Multer.File,
+    details: DocumentDetailsInput | undefined,
+    file: Express.Multer.File | undefined,
+    options: GenerationOptions,
   ): Promise<Receipt> {
     const spec = specFor(type);
     const hasSingleSlot = !spec.multiplePerOrder;
@@ -370,17 +365,22 @@ export class ReceiptsService {
       );
       if (duplicate) return duplicate;
     }
-    // Voided rows are history, never a row to resume: a reissue starts fresh.
+    const {
+      slot,
+      checkPrior,
+      request: buildRequest,
+    } = resolveGenerationForm({
+      userId: user.id,
+      orderId,
+      type,
+      details,
+      snapshots: this.snapshots,
+      source: options.source,
+    });
     const prior = hasSingleSlot
-      ? await this.receiptsRepository.findOne({
-          where: {
-            order_id: orderId,
-            user_id: user.id,
-            document_type: type,
-            status: Not(ReceiptStatus.VOID),
-          },
-        })
+      ? await this.receiptsRepository.findOne({ where: slot })
       : null;
+    const checked = await checkPrior(prior);
     if (prior?.status === ReceiptStatus.PROCESSING && prior.generation_id)
       return prior;
     if (prior?.status === ReceiptStatus.GENERATED)
@@ -397,7 +397,7 @@ export class ReceiptsService {
     )
       throw documentAlreadyExists(orderId, type);
     const previous = prior
-      ? await this.snapshots.internal(prior.id, user.id)
+      ? (checked ?? (await this.snapshots.internal(prior.id, user.id)))
       : undefined;
     const explicitConfig = Boolean(
       selection.config ||
@@ -405,8 +405,8 @@ export class ReceiptsService {
         selection.overrides ||
         file ||
         selection.logoAction !== "keep" ||
-        // `{}` is the schema default, not an instruction to rebuild.
-        (details && Object.keys(details).length > 0),
+        // A form selector alone leaves the frozen candidate intact.
+        (details && Object.keys(details).some((key) => key !== "form")),
     );
     const retryFrozen =
       previous?.pending_snapshot && previous.pending_html && !explicitConfig;
@@ -419,21 +419,7 @@ export class ReceiptsService {
     // A retry of a FAILED document is the same document: it keeps the first attempt's buyer
     // and issue date (the number stays too, `allocateNumber`), so the date printed next to
     // the number never moves to the year of the retry.
-    const frozenFirstAttempt = previous?.pending_snapshot?.document;
-    const request: DocumentRequest | undefined =
-      type !== DocumentType.WAYBILL ||
-      isPrimaryWaybill(previous?.pending_snapshot)
-        ? {
-            type,
-            details: details ?? {},
-            carryOver: frozenFirstAttempt
-              ? {
-                  buyer: frozenFirstAttempt.buyer,
-                  issueDate: frozenFirstAttempt.issueDate,
-                }
-              : undefined,
-          }
-        : undefined;
+    const request = buildRequest(previous);
     // Every refusal that can be known without a number comes first, so it never burns one.
     if (request && !retryFrozen)
       await this.snapshots.preflight(user.id, orderId, selection, request);
@@ -527,15 +513,12 @@ export class ReceiptsService {
           );
         }
         const existing = hasSingleSlot
-          ? await manager.findOne(Receipt, {
-              where: {
-                order_id: orderId,
-                user_id: user.id,
-                document_type: type,
-                status: Not(ReceiptStatus.VOID),
-              },
-            })
+          ? await manager.findOne(Receipt, { where: slot })
           : null;
+        if (existing && existing.id !== prior?.id)
+          await checkPrior(existing, manager);
+        if (existing?.status === ReceiptStatus.VOID)
+          throw documentAlreadyExists(orderId, type);
         if (
           existing?.status === ReceiptStatus.PROCESSING &&
           existing.generation_id
@@ -633,14 +616,8 @@ export class ReceiptsService {
       if (!bodyFinished) await this.releaseDrawnNumber(user.id, type, drawn);
       // Another process won the slot between our check and insert (the mutex is per process).
       if (isUniqueViolationOf(error, ORDER_TYPE_UNIQUE_INDEX)) {
-        const winner = await this.receiptsRepository.findOne({
-          where: {
-            order_id: orderId,
-            user_id: user.id,
-            document_type: type,
-            status: Not(ReceiptStatus.VOID),
-          },
-        });
+        const winner = await this.receiptsRepository.findOne({ where: slot });
+        await checkPrior(winner);
         if (winner?.status === ReceiptStatus.PROCESSING && winner.generation_id)
           return winner;
         throw documentAlreadyExists(orderId, type);

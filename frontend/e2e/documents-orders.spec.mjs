@@ -346,10 +346,10 @@ const checkCreateGroup = async (results) => {
       const items = await menuOf(page);
       const group = page.getByRole("group", { name: "Create document" });
       results.check(
-        `${label}: a confirmed order lists quote, invoice, act, sales receipt, packing list and return note under "Create document", beside the one-click waybill`,
+        `${label}: a confirmed order lists the primary waybill, quote, invoice, act, sales receipt, packing list and return note under "Create document", beside the one-click waybill`,
         items.includes("Create waybill") &&
           (await group.getByRole("menuitem").allInnerTexts()).map((text) => text.trim()).join("|") ===
-            "Quote…|Invoice…|Act of Completed Work…|Sales receipt…|Packing list…|Return note…",
+            "Delivery Note (primary document)…|Quote…|Invoice…|Act of Completed Work…|Sales receipt…|Packing list…|Return note…",
         `menu items: ${items.join(" | ")}`,
       );
       // Real focus moves through the items (roving focus), not just a highlight class.
@@ -392,6 +392,91 @@ const openCreateDialog = async (page, name) => {
 
 const hasNoHorizontalOverflow = (page) =>
   page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth);
+
+const checkPrimaryWaybill = async (results) => {
+  const name = "Delivery Note (primary document)";
+  const createError = {
+    status: 409,
+    body: { errorCode: "WAYBILL_FORM_CONFLICT", error: "Server form mismatch" },
+  };
+  await withDocumentPage(DESKTOP, { createError }, async (page, state) => {
+    const dialog = await openCreateDialog(page, name + "…");
+    // Another tab issued the standard waybill while this dialog was open.
+    state.orders = [plainOrder({ receipts: [document("wb-1", "waybill", "generated", "2026-02-01T10:00:00.000Z")] })];
+    await submitCreate(dialog);
+    await dialog.getByRole("alert").first().waitFor({ state: "visible" });
+    const message = await dialog.innerText();
+    const post = state.requests.indexOf("POST /receipts/orders/order-1/documents");
+    const refreshed = await settle(() => state.requests.slice(post + 1).includes("GET /orders"));
+    results.check(
+      "a waybill form conflict explains the existing document and refreshes orders after the POST",
+      post >= 0 && refreshed && message.includes("Use the existing delivery note.") &&
+        !message.includes(createError.body.error),
+      JSON.stringify({ message, requests: state.requests }),
+    );
+    await dialog.getByRole("button", { name: "Cancel" }).click();
+    await openMenu(page);
+    await settle(async () => (await menuItems(page)).includes("Download"));
+    const items = await menuItems(page);
+    results.check(
+      "the refreshed order offers the winning waybill instead of another primary creation",
+      items.includes("Download") && !items.includes(name + "…"),
+      items.join("|"),
+    );
+  });
+  await withDocumentPage(DESKTOP, {}, async (page, state) => {
+    const dialog = await openCreateDialog(page, name + "…");
+    const options = dialog.locator("#document-design option");
+    await options.nth(2).waitFor({ state: "attached" });
+    const designs = await options.evaluateAll((list) => list.map((option) => option.value));
+    const note = await dialog.getByTestId("document-create-note").innerText();
+    results.check(
+      "primary waybill excludes thermal and explains automatic creation and PDF retention",
+      designs.join("|") === "standard|classic|minimal" &&
+        note.includes("standard form") && note.includes("record and number"),
+      JSON.stringify({ designs, note }),
+    );
+    await dialog.locator("#document-design").selectOption("classic");
+    await dialog.getByRole("button", { name: "Create", exact: true }).click();
+    await settle(() => state.created?.length === 1);
+    const sent = state.created?.[0];
+    results.check(
+      "primary form uses waybill retention and posts only the form and chosen design",
+      sent?.type === "waybill" && JSON.stringify(sent.details) === '{"form":"primary"}' &&
+        sent.overrides?.templateId === "classic" &&
+        state.retentionQueries?.some((search) => search.includes("type=waybill")),
+      JSON.stringify(sent),
+    );
+  });
+  await withDocumentPage(DESKTOP, { company: { ...COMPLETE_COMPANY, companyTaxId: "" } }, async (page) => {
+    await openDetails(page);
+    await page.getByRole("button", { name: "Create: " + name, exact: true }).click();
+    const href = await page.getByTestId("requisites-missing").getByRole("link").first().getAttribute("href");
+    results.check("primary form forecasts the required seller tax ID", href?.includes("highlight=seller.taxId"), href);
+  });
+  for (const status of ["failed", "processing", "generated", "void"]) {
+    const order = plainOrder({ receipts: [document("wb-1", "waybill", status, "2026-02-01T10:00:00.000Z")] });
+    await withDocumentPage(DESKTOP, { order }, async (page) => {
+      const items = await menuOf(page);
+      await page.keyboard.press("Escape");
+      await openDetails(page);
+      await page.locator('[data-document-type="waybill"]').waitFor();
+      results.check(
+        status + " waybill hides the primary choice in both views",
+        !items.includes(name + "…") && (await page.getByRole("button", { name: "Create: " + name }).count()) === 0,
+        items.join("|"),
+      );
+    });
+  }
+  await withDocumentPage(DESKTOP, {}, async (page) => {
+    await openMenu(page);
+    const [request] = await Promise.all([
+      page.waitForRequest((req) => req.method() === "POST" && req.url().endsWith("/receipts/orders/order-1/receipt")),
+      page.getByRole("menuitem", { name: "Create waybill", exact: true }).click(),
+    ]);
+    results.check("one-click waybill keeps the legacy route without details", !request.postData()?.includes("details"));
+  });
+};
 
 const checkInvoiceCreation = async (results) => {
   for (const { label, viewport } of VIEWPORTS) {
@@ -961,10 +1046,10 @@ const checkDocumentsSection = async (results) => {
         types.join(","),
       );
       results.check(
-        `${label}: only the return note is still offered once every single-instance type exists`,
+        `${label}: only the primary waybill and the return note are still offered once every other single-instance type exists`,
         (await page.getByRole("button", { name: /^Create: / }).allInnerTexts()).map((text) => text.trim()).join("|") ===
-          "Create: Return note",
-        "unexpected create buttons",
+          "Create: Delivery Note (primary document)|Create: Return note",
+        (await page.getByRole("button", { name: /^Create: / }).allInnerTexts()).join("|"),
       );
     });
   }
@@ -1496,6 +1581,7 @@ export const run = async () => {
     await checkFailedDocumentRetry(results);
     await checkBadgeWraps(results);
     await checkCreateGroup(results);
+    await checkPrimaryWaybill(results);
     await checkInvoiceCreation(results);
     await checkActCreation(results);
     await checkDetaillessCreation(results);

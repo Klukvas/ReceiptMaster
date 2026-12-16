@@ -26,6 +26,7 @@ export const ErrorCode = {
   RECEIPT_GENERATION_FAILED: "RECEIPT_GENERATION_FAILED",
   DOCUMENT_REQUISITES_MISSING: "DOCUMENT_REQUISITES_MISSING",
   DOCUMENT_ALREADY_EXISTS: "DOCUMENT_ALREADY_EXISTS",
+  WAYBILL_FORM_CONFLICT: "WAYBILL_FORM_CONFLICT",
   DOCUMENT_NOT_VOIDABLE: "DOCUMENT_NOT_VOIDABLE",
   RECEIPT_IS_ALREADY_VOIDED: "RECEIPT_IS_ALREADY_VOIDED",
   DOCUMENT_NUMBERS_EXHAUSTED: "DOCUMENT_NUMBERS_EXHAUSTED",
@@ -109,6 +110,8 @@ const ERROR_MESSAGES: Record<string, string> = {
     "Some requisites required for this document are missing",
   [ErrorCode.DOCUMENT_ALREADY_EXISTS]:
     "A document of this type already exists for this order",
+  [ErrorCode.WAYBILL_FORM_CONFLICT]:
+    "This order already has a waybill in the other form. Retry it in its original form",
   [ErrorCode.DOCUMENT_NOT_VOIDABLE]:
     "This document is not issued yet and cannot be voided. Retry its generation instead",
   [ErrorCode.RECEIPT_IS_ALREADY_VOIDED]: "This document is already voided",

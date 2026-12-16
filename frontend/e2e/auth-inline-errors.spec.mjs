@@ -187,6 +187,24 @@ const PUBLIC_RECEIPT_NO_FORMATTING = {
 
 const publicReceiptDefaults = async (results) => {
   await withPage(VIEWPORT, async (page) => {
+    await installApiMocks(page, createState());
+    await page.route("**/api/v1/public/receipts/tok", (route) =>
+      json(route, 200, {
+        ...PUBLIC_RECEIPT,
+        documentLanguage: "en",
+        receipt: { ...PUBLIC_RECEIPT.receipt, document_type: "waybill" },
+        companyInfo: { ...PUBLIC_RECEIPT.companyInfo, receiptTitle: "Delivery Note" },
+      }),
+    );
+    await page.goto(`${BASE_URL}/r/tok`);
+    await page.getByRole("button", { name: /PDF/ }).waitFor();
+    results.check(
+      "the shared primary waybill displays its frozen company title",
+      (await page.getByRole("heading", { level: 2, name: "Delivery Note", exact: true }).count()) === 1,
+      await page.locator("h2").allInnerTexts(),
+    );
+  });
+  await withPage(VIEWPORT, async (page) => {
     page.setDefaultTimeout(6000);
     await installApiMocks(page, createState());
     await page.route("**/api/v1/public/receipts/tok", (route) => json(route, 200, PUBLIC_RECEIPT_NO_FORMATTING));

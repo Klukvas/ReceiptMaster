@@ -14,6 +14,7 @@ function toolDetails({ tool, invoice, act, quote }: ToolRequest) {
       return invoice ?? {};
     case DocumentType.QUOTE:
       return quote ?? {};
+    case DocumentType.WAYBILL:
     case DocumentType.SALES_RECEIPT:
       return {};
     case DocumentType.ACT:

@@ -46,7 +46,7 @@ export class PublicToolsController {
   @Throttle({ default: { ttl: 60_000, limit: 6 } })
   @ApiOperation({
     summary:
-      "Download an invoice, act, sales receipt or quote without an account",
+      "Download an invoice, act, primary waybill, sales receipt or quote without an account",
   })
   @ApiJsonBody("PublicToolDocumentRequest")
   @ApiPdfResponse(200, "PDF attachment, private and no-store")
