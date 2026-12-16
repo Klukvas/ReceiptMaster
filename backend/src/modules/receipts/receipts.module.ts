@@ -15,6 +15,9 @@ import { ReceiptsController } from "./receipts.controller";
 import { DocumentNumberingController } from "./document-numbering.controller";
 import { DocumentNumberingService } from "./document-numbering.service";
 import { PublicReceiptsController } from "./public-receipts.controller";
+import { PublicToolsController } from "./public-tools/public-tools.controller";
+import { PublicToolLimiter } from "./public-tools/public-tool-limiter";
+import { PublicToolsThrottlerGuard } from "./public-tools/public-tools-throttler.guard";
 import { PdfTestController } from "./controllers/pdf-test.controller";
 import { PdfGeneratorService } from "./services/pdf-generator.service";
 import { TemplateService } from "./services/template.service";
@@ -56,6 +59,7 @@ import { User } from "../users/entities/user.entity";
     SettingsModule,
   ],
   controllers: [
+    PublicToolsController,
     ReceiptsController,
     DocumentPreviewController,
     PublicReceiptsController,
@@ -63,6 +67,8 @@ import { User } from "../users/entities/user.entity";
     DocumentNumberingController,
   ],
   providers: [
+    PublicToolLimiter,
+    PublicToolsThrottlerGuard,
     ReceiptsService,
     DocumentNumberingService,
     DocumentRenderService,

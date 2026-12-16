@@ -55,6 +55,16 @@ describe("AuditLogInterceptor", () => {
     });
   });
 
+  it("omits the anonymous tools POST entirely", () => {
+    interceptor
+      .intercept(
+        createMockContext("POST", "PublicToolsController", "document"),
+        createMockNext(),
+      )
+      .subscribe();
+    expect(auditLogService.log).not.toHaveBeenCalled();
+  });
+
   it("should log POST requests", (done) => {
     const context = createMockContext(
       "POST",

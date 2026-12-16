@@ -1,6 +1,6 @@
 # Business Logic & Domain Model
 
-**Last Updated:** 2026-12-15
+**Last Updated:** 2026-12-16
 
 This document describes the core business flows, entities, and rules that govern ReceiptMaster.
 
@@ -361,6 +361,7 @@ subscription row is the free plan and no row is created by a check. Refusals are
   printed on a plan without it (`templates/attribution.ts::planBranding`, applied in
   `DocumentRenderService.prepare`). The same place appends the service line on a plan with
   `hasAttribution`. New free documents include the localized receiptmaster.org link with PDF campaign parameters in their hashed HTML. The legacy reconstruction guard rejects external `href="https:` in unverified HTML. Modern snapshots verify their stored hash. Issued documents are frozen and never change.
+- *Anonymous tool documents.* The public invoice and act use the standard Ukrainian template, UAH, the supplied number (default `1`) and the same VAT-inclusive calculation and amount in words as account documents. The supplied issue date determines the due date. The generation timestamp records the actual render time. The flow creates no order, counter, receipt, audit row or stored PDF. Its footer identifies the free generator, states that the seller and requisites are unverified, and links to the tool with campaign `tool_rakhunok` or `tool_akt`. The account attribution campaign is `made_with`.
 - *Numbering, auto-receipt, suppliers.* Changing a numbering format, turning auto-receipt on, and
   creating or editing a supplier or linking a new one to a product need the feature. Existing
   formats and suppliers stay and can be read and removed; auto-receipt is silently skipped on a

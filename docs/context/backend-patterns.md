@@ -1,6 +1,6 @@
 # Backend Patterns & Architecture
 
-**Last Updated:** 2026-11-23
+**Last Updated:** 2026-12-16 03:38 EET
 
 This document describes how the ReceiptMaster backend is structured, the patterns used, and how to build new features.
 
@@ -683,7 +683,7 @@ export class AuditLogInterceptor implements NestInterceptor {
 ```
 
 **Behavior:**
-- Logs all mutations (POST/PUT/PATCH/DELETE) to the `audit_log` table
+- Logs mutations (POST/PUT/PATCH/DELETE) to the `audit_log` table. `UNAUDITED_CONTROLLERS` excludes `PublicToolsController` before the interceptor reads its body or records its IP.
 - Sanitizes the body recursively: passwords/tokens and counterparty/bank requisites (any key containing `iban`, `taxId`, `legalName`, `legalAddress`, `bankName`, `vatId`, `signatory`, `contractRef`, `companyAddress`, snake or camel case) are stored as `***`, so `audit_logs` shows that a field changed but not its value
 - A multipart document request carries its JSON in one `payload` string field; the interceptor parses it first so the same masking applies inside (a `payload` that is not JSON is stored as `***`, never raw)
 - Personal data is masked too, by where the key sits: a recipient's `name`/`email`/`phone`/`address` (the top level of a `RecipientsController` body, or any object under a `recipient`/`recipients` key), a supplier's `name`/`email`/`phone`/`address`/`contactPerson`/`notes` (the top level of a `SuppliersController` body, or under `supplier`/`suppliers`), `companyEmail`/`companyPhone`/`*swift*` and `recipientName|Email|Phone|Address` anywhere, `reason`/`completionText`/`paymentTerms`/`deliveryTerms` inside `details`, and the top-level `reason` of a void body (any `void*` handler). These personal-data keys are masked whatever the JSON type of the value (string, number, object); only `null`/absent values and booleans stay readable, so the visibility switches of a document configuration still show. A product `name` stays readable
@@ -749,6 +749,10 @@ Two non-`HttpException` errors are client errors and mapped before the generic 5
 - express body-parser errors (`http-errors` objects with `expose: true` and a 4xx `status`): a body
   above the size limit (`type: "entity.too.large"`) is `413 PAYLOAD_TOO_LARGE`, any other keeps its
   status with `HTTP_EXCEPTION`. Malformed JSON is a `SyntaxError` that Nest already maps to 400
+
+The controller-scoped `PublicToolsExceptionFilter` maps `UnsafeInputError` to a dotted validation field and logs routed 4xx responses at warn with status and code only. Body-parser failures occur before routing and use the global filter.
+
+Public tools 429 responses include `retryAfterSeconds` in the JSON body and the same delay in the `Retry-After` header.
 
 **Error Response Shape:**
 
@@ -911,6 +915,10 @@ current service through a restricted role, down and re-apply.
 The additive `1792100000001-DocumentStorageLeases` migration adds tenant-RLS PDF leases, bounded-cleanup indexes and the operational sweep queue; existing logo tenants are queued without scanning customer content. No migration is applied by verification.
 
 The additive `1792100000000-DocumentConfiguration` migration adds config/revision/logo columns, tenant assets/presets, one active snapshot and one pending replacement. New tables have FORCE RLS with explicit USING/WITH CHECK and tenant-qualified asset foreign keys. A trigger validates the legacy varchar settings tenant against the asset owner. It deliberately does not retrofit unrelated settings RLS.
+
+The anonymous document controller in `receipts/public-tools/` uses `PublicToolsThrottlerGuard` to count six requests per minute per IPv4 address or IPv6 /64. `PublicToolLimiter` holds one slot from preparation through rendering and counts 20 admitted starts per rolling minute per process, refunding starts that end in a 4xx. It checks `PlaywrightPdfGenerator.inFlight` before preparation and again before rendering so paid work can take priority. Busy responses request a three-second wait. Exhausting the budget returns the time until its oldest start expires.
+
+The server selects `PlanBranding.toolDocument` and passes it to `withAttribution(html, language, tool)` to add the tool disclaimer and attribution link.
 
 Preview captures the complete raw multipart envelope in a buffer capped at 6 MiB (including preamble/epilogue, independent of Content-Length), then replays it to Multer after parser setup. Oversize returns 413; incomplete/aborted requests never reach the controller. JSON paths are unchanged. Multer retains one payload ≤64 KiB, one file ≤5 MiB and bounded parts/headers. Expensive preview work is limited per process to `PREVIEW_GLOBAL_LIMIT` (2) concurrent renders and `PREVIEW_PER_USER_LIMIT` (1) per account (`document-render.service.ts`), so one tenant cannot hold every slot; either limit answers 429 "Preview busy; retry shortly". It normalizes staged images in memory and returns `private, no-store` PDF bytes without account, asset, receipt, outbox or PDF persistence. The Chrome context disables page JavaScript/service workers and blocks external/file requests. Interface language is separate from document language and bounded Intl formatting, including an explicit IANA timezone.
 

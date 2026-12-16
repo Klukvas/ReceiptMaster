@@ -382,7 +382,11 @@ export class DocumentRenderService {
     );
     // Part of the frozen HTML and its hash: the document keeps the line it was issued with.
     const html = branding.hasAttribution
-      ? withAttribution(templateHtml, config.documentLanguage)
+      ? withAttribution(
+          templateHtml,
+          config.documentLanguage,
+          branding.toolDocument,
+        )
       : templateHtml;
     const publicProjection: PublicProjection = {
       companyInfo: { ...visibleCompany, receiptTitle: title },

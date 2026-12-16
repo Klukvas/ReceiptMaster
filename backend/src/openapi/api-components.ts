@@ -19,6 +19,7 @@ import {
   DocumentType,
   ReceiptStatus,
 } from "../modules/receipts/entities/receipt.entity";
+import { publicToolWireSchema } from "../modules/receipts/public-tools/tool-request.schema";
 import { TEMPLATE_METADATA } from "../modules/receipts/templates/metadata";
 import type { SharedSchemaName } from "./api-docs.decorators";
 import { OpenApiSchema, zodComponents } from "./zod-openapi";
@@ -161,6 +162,7 @@ export const SHARED_SCHEMAS = {
     warnings: z.array(z.string()).optional(),
     // NUMBERING_START_TOO_LOW: the lowest start number that is still allowed.
     minStart: z.number().int().optional(),
+    retryAfterSeconds: z.number().int().min(1).optional(),
     // INVOICE_DUE_DATE_BEFORE_ISSUE_DATE: the request key at fault and both dates (YYYY-MM-DD).
     field: z.string().optional(),
     dueDate: z.string().optional(),
@@ -177,6 +179,7 @@ export const SHARED_SCHEMAS = {
   DocumentSelectionRequest: selectionSchema,
   DocumentGenerationRequest: documentGenerationSchema,
   ReceiptRegenerationRequest: regenerationSchema,
+  PublicToolDocumentRequest: publicToolWireSchema,
   DocumentPreviewRequest: previewSchema,
   DocumentConfigVersion: configVersion,
   DocumentConfigVersionResponse: data(configVersion),

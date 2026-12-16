@@ -16,6 +16,7 @@ const AUDIT_METHODS = new Set(["POST", "PUT", "PATCH", "DELETE"]);
  * Matched by controller, not by path: Express routes are case-insensitive, so `/TG/webhook`
  * reaches the same handler and a path rule would have to mirror that.
  */
+const UNAUDITED_CONTROLLERS = new Set(["PublicToolsController"]);
 const WEBHOOK_CONTROLLERS = new Set(["TelegramController", "CreemController"]);
 
 /** Bodies whose top level is a person or a business contact: its contact fields are personal data. */
@@ -49,6 +50,7 @@ export class AuditLogInterceptor implements NestInterceptor {
 
     const user = request.user;
     const controllerName = context.getClass().name;
+    if (UNAUDITED_CONTROLLERS.has(controllerName)) return next.handle();
     const isWebhook = WEBHOOK_CONTROLLERS.has(controllerName);
     const handlerName = context.getHandler().name;
     const bodyScope = bodyScopeFor(controllerName, handlerName);

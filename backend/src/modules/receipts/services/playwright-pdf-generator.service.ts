@@ -8,6 +8,12 @@ export class PlaywrightPdfGenerator {
   private browser: Browser | null = null;
   private initializing: Promise<void> | undefined;
 
+  // Public tools yield while any PDF job is reading its input or rendering.
+  private activeRenders = 0;
+  get inFlight(): number {
+    return this.activeRenders;
+  }
+
   async initialize(): Promise<void> {
     if (this.browser?.isConnected()) return;
     if (!this.initializing) this.initializing = this.launchBrowser();
@@ -41,6 +47,19 @@ export class PlaywrightPdfGenerator {
   }
 
   async generatePdf(html: string, options: PdfOptions = {}): Promise<Buffer> {
+    return this.countRender(() => this.renderPage(html, options));
+  }
+
+  private async countRender(render: () => Promise<Buffer>): Promise<Buffer> {
+    this.activeRenders++;
+    try {
+      return await render();
+    } finally {
+      this.activeRenders--;
+    }
+  }
+
+  private async renderPage(html: string, options: PdfOptions): Promise<Buffer> {
     await this.initialize();
 
     if (!this.browser) {
@@ -131,8 +150,10 @@ export class PlaywrightPdfGenerator {
     htmlFilePath: string,
     options: PdfOptions = {},
   ): Promise<Buffer> {
-    const html = await fs.readFile(htmlFilePath, "utf-8");
-    return this.generatePdf(html, options);
+    return this.countRender(async () => {
+      const html = await fs.readFile(htmlFilePath, "utf-8");
+      return this.renderPage(html, options);
+    });
   }
 
   async cleanup(): Promise<void> {

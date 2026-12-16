@@ -1,5 +1,5 @@
 import { ArgumentMetadata, Injectable, PipeTransform } from "@nestjs/common";
-import { ApiErrors } from "../errors/ApiError";
+import { ApiErrorResponse } from "../errors/ApiError";
 
 /** Far deeper than any request body this API accepts; a JSON settings config is ~4 levels. */
 export const MAX_INPUT_DEPTH = 32;
@@ -10,6 +10,15 @@ const CHECKED_SOURCES: ReadonlySet<ArgumentMetadata["type"]> = new Set([
   "query",
   "param",
 ]);
+
+export class UnsafeInputError extends ApiErrorResponse {
+  constructor(
+    readonly field: string,
+    reason: string,
+  ) {
+    super(`Validation error for ${field}: ${reason}`, "VALIDATION_ERROR", 400);
+  }
+}
 
 type Pending = { value: unknown; path: string; depth: number };
 
@@ -51,7 +60,7 @@ export function assertSafeInput(input: unknown, rootPath: string): void {
     const { value, path, depth } = pending.pop() as Pending;
     if (typeof value === "string") {
       if (value.includes(NUL)) {
-        throw ApiErrors.VALIDATION_ERROR(
+        throw new UnsafeInputError(
           path || "body",
           "must not contain the NUL character",
         );
@@ -60,7 +69,7 @@ export function assertSafeInput(input: unknown, rootPath: string): void {
     }
     if (!isPlainContainer(value)) continue;
     if (depth >= MAX_INPUT_DEPTH) {
-      throw ApiErrors.VALIDATION_ERROR(
+      throw new UnsafeInputError(
         path || "body",
         `must not be nested deeper than ${MAX_INPUT_DEPTH} levels`,
       );
@@ -69,7 +78,7 @@ export function assertSafeInput(input: unknown, rootPath: string): void {
     for (const [key, item] of Object.entries(value)) {
       const itemPath = childPath(path, key, isArray);
       if (key.includes(NUL)) {
-        throw ApiErrors.VALIDATION_ERROR(
+        throw new UnsafeInputError(
           itemPath,
           "must not contain the NUL character",
         );

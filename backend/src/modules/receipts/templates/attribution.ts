@@ -1,7 +1,14 @@
 import { PlanLimits } from "../../subscription/config/plans.config";
 
+const TOOL_CAMPAIGNS = {
+  "rakhunok-na-oplatu": "tool_rakhunok",
+  "akt-vykonanykh-robit": "tool_akt",
+} as const;
+type ToolDocument = keyof typeof TOOL_CAMPAIGNS;
+
 /** What a plan lets a document carry of the account's own identity. */
 export interface PlanBranding {
+  toolDocument?: ToolDocument;
   allowsLogo: boolean;
   allowsSignoff: boolean;
   hasAttribution: boolean;
@@ -36,7 +43,9 @@ const ATTRIBUTION_STYLE =
 
 export const PUBLIC_SITE_URL = "https://receiptmaster.org";
 
-export function attributionUrl(language: string): string {
+export function attributionUrl(language: string, tool?: ToolDocument): string {
+  if (tool)
+    return `${PUBLIC_SITE_URL}/tools/${tool}?utm_source=receiptmaster&amp;utm_medium=pdf&amp;utm_campaign=${TOOL_CAMPAIGNS[tool]}`;
   const path =
     language !== "en" &&
     Object.prototype.hasOwnProperty.call(ATTRIBUTION_TEXT, language)
@@ -51,9 +60,16 @@ export function attributionUrl(language: string): string {
 }
 
 /** Adds the line as the last thing in the document body. */
-export function withAttribution(html: string, language: string): string {
+export function withAttribution(
+  html: string,
+  language: string,
+  tool?: ToolDocument,
+): string {
   const text = ATTRIBUTION_TEXT[language] ?? ATTRIBUTION_TEXT.en;
-  const line = `<div class="rm-attribution" style="${ATTRIBUTION_STYLE}"><a href="${attributionUrl(language)}" style="color:inherit;text-decoration:none">${text}</a></div>`;
+  const disclaimer = tool
+    ? "Сформовано безкоштовним генератором ReceiptMaster. ReceiptMaster не перевіряє особу продавця та реквізити.<br>"
+    : "";
+  const line = `<div class="rm-attribution" style="${ATTRIBUTION_STYLE}">${disclaimer}<a href="${attributionUrl(language, tool)}" style="color:inherit;text-decoration:none">${text}</a></div>`;
   const bodyEnd = html.lastIndexOf("</body>");
   return bodyEnd === -1
     ? `${html}${line}`
