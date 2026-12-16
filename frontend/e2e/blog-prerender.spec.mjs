@@ -232,6 +232,10 @@ export const run = async () => {
       ["amount-in-words-invoice", "suma-propysom"],
       ["invoice-numbering-rules", "rakhunok-na-oplatu"],
       ["act-of-completed-work", "akt-vykonanykh-robit"],
+      ["pdf-receipt-templates", "tovarnyi-chek"],
+      ["how-to-write-a-quotation", "komertsiyna-propozytsiya"],
+      ["digital-invoicing-eu", "invoice-fop"],
+      ["markup-vs-margin", "kalkulyator-pdv"],
     ]) {
       await page.goto(BASE_URL + "/blog/" + post + "-uk");
       const link = 'a[href="/tools/' + tool + '"]';

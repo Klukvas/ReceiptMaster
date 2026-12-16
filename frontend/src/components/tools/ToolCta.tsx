@@ -14,10 +14,12 @@ export function ToolCta({ tool }: { tool: Tool }) {
           : "?auth=register"
       }
     >
-      {showStartOffer
-        ? "Рахунок + акт щомісяця в 1 клік — " +
-          (billingEnabled ? "Start" : "зареєструйтеся")
-        : "Рахунки з автонумерацією і збереженими клієнтами — безкоштовно"}
+      {tool.ctaLabel +
+        (showStartOffer
+          ? billingEnabled
+            ? " — Start"
+            : " — зареєструйтеся"
+          : "")}
     </Link>
   );
 }

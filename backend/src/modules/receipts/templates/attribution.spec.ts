@@ -5,6 +5,15 @@ describe("document attribution line", () => {
   const page = "<html><body><div class='container'>doc</div></body></html>";
 
   it.each([
+    ["rakhunok-na-oplatu", "tool_rakhunok"],
+    ["akt-vykonanykh-robit", "tool_akt"],
+  ] as const)("preserves the full %s markup", (slug, campaign) => {
+    expect(withAttribution(page, "uk", slug)).toBe(
+      `<html><body><div class='container'>doc</div><div class="rm-attribution" style="margin:12px 0 0;text-align:center;font:9px/1.4 Arial,Helvetica,sans-serif;color:#8a8a8a;break-inside:avoid;page-break-inside:avoid">Сформовано безкоштовним генератором ReceiptMaster. ReceiptMaster не перевіряє особу продавця та реквізити.<br><a href="https://receiptmaster.org/tools/${slug}?utm_source=receiptmaster&amp;utm_medium=pdf&amp;utm_campaign=${campaign}" style="color:inherit;text-decoration:none">Створено в ReceiptMaster · receiptmaster.org</a></div></body></html>`,
+    );
+  });
+
+  it.each([
     [
       "en",
       `<html><body><div class='container'>doc</div><div class="rm-attribution" style="margin:12px 0 0;text-align:center;font:9px/1.4 Arial,Helvetica,sans-serif;color:#8a8a8a;break-inside:avoid;page-break-inside:avoid"><a href="https://receiptmaster.org/?utm_source=receiptmaster&amp;utm_medium=pdf&amp;utm_campaign=made_with" style="color:inherit;text-decoration:none">Made with ReceiptMaster · receiptmaster.org</a></div></body></html>`,
@@ -91,3 +100,22 @@ describe("plan branding", () => {
     },
   );
 });
+
+it.each([
+  ["tovarnyi-chek", "tool_chek"],
+  ["komertsiyna-propozytsiya", "tool_kp"],
+  ["invoice-fop", "tool_invoice_fop"],
+] as const)(
+  "uses the catalogue language and campaign for %s",
+  (tool, campaign) => {
+    const english = tool === "invoice-fop";
+    const html = withAttribution("<body></body>", english ? "uk" : "en", tool);
+    expect(html).toContain(
+      `/tools/${tool}?utm_source=receiptmaster&amp;utm_medium=pdf&amp;utm_campaign=${campaign}`,
+    );
+    expect(
+      html.includes("Generated with the free ReceiptMaster generator."),
+    ).toBe(english);
+    expect(html.includes("Сформовано безкоштовним генератором")).toBe(!english);
+  },
+);

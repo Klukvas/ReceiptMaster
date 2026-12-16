@@ -1,10 +1,13 @@
 import { PlanLimits } from "../../subscription/config/plans.config";
+import { PUBLIC_TOOLS, ToolDocument } from "../public-tools/tool-catalog";
 
-const TOOL_CAMPAIGNS = {
+export const TOOL_CAMPAIGNS: Record<ToolDocument, string> = {
   "rakhunok-na-oplatu": "tool_rakhunok",
   "akt-vykonanykh-robit": "tool_akt",
-} as const;
-type ToolDocument = keyof typeof TOOL_CAMPAIGNS;
+  "invoice-fop": "tool_invoice_fop",
+  "tovarnyi-chek": "tool_chek",
+  "komertsiyna-propozytsiya": "tool_kp",
+};
 
 /** What a plan lets a document carry of the account's own identity. */
 export interface PlanBranding {
@@ -28,6 +31,11 @@ export function planBranding(limits: PlanLimits): PlanBranding {
     hasAttribution: limits.hasAttribution,
   };
 }
+
+const TOOL_DISCLAIMER = {
+  uk: "Сформовано безкоштовним генератором ReceiptMaster. ReceiptMaster не перевіряє особу продавця та реквізити.<br>",
+  en: "Generated with the free ReceiptMaster generator. ReceiptMaster does not verify the seller's identity or payment details. Confirm bank details with the seller through a trusted channel before paying.<br>",
+};
 
 const ATTRIBUTION_TEXT: Readonly<Record<string, string>> = {
   en: "Made with ReceiptMaster · receiptmaster.org",
@@ -66,9 +74,7 @@ export function withAttribution(
   tool?: ToolDocument,
 ): string {
   const text = ATTRIBUTION_TEXT[language] ?? ATTRIBUTION_TEXT.en;
-  const disclaimer = tool
-    ? "Сформовано безкоштовним генератором ReceiptMaster. ReceiptMaster не перевіряє особу продавця та реквізити.<br>"
-    : "";
+  const disclaimer = tool ? TOOL_DISCLAIMER[PUBLIC_TOOLS[tool].language] : "";
   const line = `<div class="rm-attribution" style="${ATTRIBUTION_STYLE}">${disclaimer}<a href="${attributionUrl(language, tool)}" style="color:inherit;text-decoration:none">${text}</a></div>`;
   const bodyEnd = html.lastIndexOf("</body>");
   return bodyEnd === -1

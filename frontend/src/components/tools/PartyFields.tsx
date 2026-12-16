@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import type { FormProfile } from "../../lib/tools/tool-form-profiles";
 import { VatChoice } from "./VatChoice";
 export type FieldOptions = {
   required?: boolean;
@@ -15,13 +16,13 @@ export type RenderField = (
 ) => ReactNode;
 export function PartyFields({
   busy,
-  isInvoice,
+  profile,
   input,
   vatPayer,
   setVat,
 }: {
   busy: boolean;
-  isInvoice: boolean;
+  profile: FormProfile;
   input: RenderField;
   vatPayer: boolean;
   setVat: (enabled: boolean) => void;
@@ -30,7 +31,7 @@ export function PartyFields({
     <>
       {" "}
       <fieldset disabled={busy}>
-        <legend>{isInvoice ? "Продавець" : "Виконавець"}</legend>
+        <legend>{profile.legends[0]}</legend>
         <div className="tool-grid">
           {input("seller.name", "Назва або повне ім’я", {
             required: true,
@@ -41,10 +42,25 @@ export function PartyFields({
             mode: "numeric",
             max: 10,
           })}
-          {input("seller.address", "Адреса", { max: 300 })}
-          {input("seller.iban", "IBAN", { required: isInvoice, max: 64 })}
-          {input("seller.bankName", "Назва банку", { max: 200 })}
-          {!isInvoice && (
+          {input("seller.address", "Адреса", {
+            max: 300,
+            required: profile.isForeign,
+          })}
+          {profile.showsBankDetails && (
+            <>
+              {input("seller.iban", "IBAN", {
+                required: profile.needsIban,
+                max: 64,
+              })}
+              {input("seller.bankName", "Назва банку", {
+                max: profile.isForeign ? 120 : 200,
+                required: profile.isForeign,
+              })}
+              {profile.isForeign &&
+                input("seller.swift", "SWIFT/BIC", { max: 11, required: true })}
+            </>
+          )}
+          {profile.needsSignatory && (
             <>
               {input("seller.signatoryName", "Ім’я підписанта", {
                 required: true,
@@ -57,20 +73,26 @@ export function PartyFields({
             </>
           )}
         </div>
-        <VatChoice vatPayer={vatPayer} setVat={setVat} input={input} />
+        {!profile.isForeign && (
+          <VatChoice vatPayer={vatPayer} setVat={setVat} input={input} />
+        )}
       </fieldset>
       <fieldset disabled={busy}>
-        <legend>{isInvoice ? "Покупець" : "Замовник"}</legend>
+        <legend>{profile.legends[1]}</legend>
         <div className="tool-grid">
           {input("buyer.name", "Назва або повне ім’я", {
             required: true,
             max: 200,
           })}
-          {input("buyer.taxId", "ЄДРПОУ або РНОКПП", {
-            mode: "numeric",
-            max: 10,
+          {!profile.isForeign &&
+            input("buyer.taxId", "ЄДРПОУ або РНОКПП", {
+              mode: "numeric",
+              max: 10,
+            })}
+          {input("buyer.address", "Адреса", {
+            max: 300,
+            required: profile.isForeign,
           })}
-          {input("buyer.address", "Адреса", { max: 300 })}
         </div>
       </fieldset>
     </>

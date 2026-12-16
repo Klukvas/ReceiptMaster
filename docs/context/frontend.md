@@ -1,6 +1,6 @@
 # ReceiptMaster Frontend — Agent Onboarding
 
-**Last Updated:** 2026-12-16
+**Last Updated:** 2026-12-16 17:48 EET
 **Stack:** React 19.1, TypeScript ~5.8, Vite 7.1, Tailwind CSS v4, TanStack React Query 5.86
 
 This document teaches an AI coding agent how the ReceiptMaster frontend works and how to build features here.
@@ -86,6 +86,9 @@ and a reload is the way out. Errors in event handlers and queries never reach it
 | `/tools` | `ToolsHubPage` | No | None | Ukrainian tool directory |
 | `/tools/suma-propysom` | `AmountInWordsToolPage` | No | None | Offline UAH conversion |
 | `/tools/rakhunok-na-oplatu`, `/tools/akt-vykonanykh-robit` | `InvoiceToolPage`, `ActToolPage` | No | None | Public PDF forms |
+| `/tools/tovarnyi-chek`, `/tools/komertsiyna-propozytsiya` | `SalesReceiptToolPage`, `QuoteToolPage` | No | None | Non-fiscal receipt and quote PDFs in UAH |
+| `/tools/kalkulyator-pdv` | `VatCalculatorToolPage` | No | None | Client-side VAT breakdown and invoice handoff |
+| `/tools/invoice-fop` | `InvoiceFopToolPage` | No | None | Ukrainian form for an English USD or EUR invoice for a non-VAT seller |
 | `/blog` | `BlogListPage` | No | None | Blog listing; prerendered at build time |
 | `/blog/:slug` | `BlogPostPage` | No | None | Blog post (markdown); prerendered at build time |
 | `/terms`, `/privacy`, `/refund-policy`, `/cookie-policy` | Legal pages | No | None | Prerender in English and follow the interface language (en/ru/uk; any other language shows English) — see "Legal pages" |
@@ -117,7 +120,7 @@ and a reload is the way out. Errors in event handlers and queries never reach it
 
 ### Prerendered pages (blog)
 
-The landing pages, four legal pages, blog list and every article are written out as static HTML at build time, so crawlers
+The landing pages, four legal pages, tool directory, seven tools, blog list and every article are written out as static HTML at build time, so crawlers
 and link previews that run no JavaScript get the article text and the page's own `<title>`, meta,
 canonical and hreflang tags. `yarn build` is `vite build && node prerender.mjs`; plain `vite dev`
 and a bare `vite build` produce no prerendered pages and behave as before.
@@ -131,9 +134,12 @@ and a bare `vite build` produce no prerendered pages and behave as before.
 | `prerender.mjs` | Bundles `render.tsx` for Node, renders each target, writes `dist/landing.html` for `/`, `dist/<path>/index.html` for other targets and `dist/sitemap.xml` |
 | `src/prerender/takeover.ts`, `PrerenderedRoutePage.tsx`, `head.ts` | The browser side: handing the static page over to the live app |
 
-- **Which URLs:** The four Ukrainian tool URLs, three landing URLs, four English legal pages, `/blog` in English, plus one page per post in `content/blog` in the post's
+- **Which URLs:** The eight Ukrainian tool URLs, three landing URLs, four English legal pages, `/blog` in English, plus one page per post in `content/blog` in the post's
   language (`BlogPost.lang`, `en` or `uk`). The build automatically includes each post in the sitemap with its publication date. Its registration link uses the language of the article.
-- **Free tools (`/tools`):** `src/lib/tools/tool-registry.ts` supplies canonical paths, metadata, sitemap dates and related articles. Ukrainian guides and FAQ live in `pages/tools/content`. Each tool uses its visible FAQ for structured data. The amount-in-words port is checked against the backend by `e2e/tools.spec.mjs`. The invoice handoff accepts integer cents after mount. The invoice and act submit to `POST /api/v1/public/tools/documents` through a separate anonymous client, download the returned PDF, and display field errors or a manual retry message. All form data stays in component state between edits. The act registration link includes the Start intent when billing is enabled.
+- **Free tools (`/tools`):** `src/lib/tools/tool-registry.ts` supplies canonical paths, metadata, sitemap dates, related articles, download prefixes and registration labels. The act, quote and foreign invoice links include the Start intent only when billing is enabled. Each tool uses its visible Ukrainian FAQ from `pages/tools/content` for structured data. Keep tool styles in `components/tools/tools.css`, imported by `main.tsx` so they reach prerendered pages.
+- **Calculators:** `e2e/tools.spec.mjs` checks the import-free `lib/amount-in-words.ts` and `lib/vat.ts` ports against the backend. The VAT calculator extracts or adds 20%, 14% or 7%. Only a positive 20% gross total within `MAX_CENTS` links to the invoice with `?amount=<gross cents>&vat=1`. Only `rakhunok-na-oplatu` reads these parameters after mount. The amount-in-words tool passes only the amount.
+- **PDF forms:** `lib/tools/tool-form-profiles.ts` holds plain data for the five forms and their shared request builder. Only the act collects signatory details. The API can still print an optional signatory supplied for a receipt, quote or foreign invoice. The receipt starts with an editable retail buyer. Quotes accept a validity date from issue through day 365 and two optional terms of up to 300 characters each. The foreign invoice requires both addresses, a UA IBAN, bank name and Ukrainian SWIFT/BIC (uppercased before submission). It omits buyer tax ID and VAT ID, forces `vatPayer: false` and displays English words in USD or EUR.
+- **Submission:** Form state stays in memory. A separate anonymous client posts to `POST /api/v1/public/tools/documents`, downloads the returned PDF and displays field errors or a manual retry message. `e2e/tools.spec.mjs` and `e2e/tools-wave2.spec.mjs` exercise these flows with mocked responses.
 - **Rendering:** `prerender.mjs` builds `render.tsx` with Vite's SSR build into
   `node_modules/.prerender` (as `.mjs`, with `react-helmet-async` bundled in, so loading it does
   not depend on Node guessing the module type; removed afterwards). `renderToDocument` renders

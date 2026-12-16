@@ -1,21 +1,28 @@
-export const [hub, suma, invoice, act] = [
+const defaultLabel =
+  "Рахунки з автонумерацією і збереженими клієнтами — безкоштовно";
+export const [hub, suma, invoice, act, fop, receipt, quote, vat] = [
   {
     slug: "",
     path: "/tools",
     title: "Безкоштовні генератори документів для ФОП — ReceiptMaster",
     description:
-      "Рахунок на оплату, акт виконаних робіт і сума прописом онлайн: заповніть форму й завантажте PDF без реєстрації. Безкоштовно для ФОП і малого бізнесу.",
+      "Рахунок на оплату, акт, інвойс англійською, товарний чек і комерційна пропозиція у PDF. Сума прописом і калькулятор ПДВ онлайн. Безкоштовно, без реєстрації.",
     h1: "Безкоштовні інструменти для ФОП",
     updated: "2026-12-16",
     relatedPosts: [
       "amount-in-words-invoice-uk",
       "invoice-numbering-rules-uk",
       "act-of-completed-work-uk",
+      "digital-invoicing-eu-uk",
+      "pdf-receipt-templates-uk",
+      "how-to-write-a-quotation-uk",
+      "markup-vs-margin-uk",
     ],
   },
   {
     slug: "suma-propysom",
     cta: "register",
+    ctaLabel: defaultLabel,
     path: "/tools/suma-propysom",
     title: "Сума прописом у гривнях онлайн, з копійками — ReceiptMaster",
     description:
@@ -26,7 +33,9 @@ export const [hub, suma, invoice, act] = [
   },
   {
     slug: "rakhunok-na-oplatu",
+    filePrefix: "rakhunok",
     cta: "register",
+    ctaLabel: defaultLabel,
     path: "/tools/rakhunok-na-oplatu",
     title: "Рахунок на оплату онлайн — PDF безкоштовно — ReceiptMaster",
     description:
@@ -38,6 +47,8 @@ export const [hub, suma, invoice, act] = [
   {
     slug: "akt-vykonanykh-robit",
     cta: "start",
+    ctaLabel: "Рахунок + акт щомісяця в 1 клік",
+    filePrefix: "akt",
     path: "/tools/akt-vykonanykh-robit",
     title: "Акт виконаних робіт онлайн — бланк і PDF — ReceiptMaster",
     description:
@@ -46,10 +57,64 @@ export const [hub, suma, invoice, act] = [
     updated: "2026-12-16",
     relatedPosts: ["act-of-completed-work-uk"],
   },
+  {
+    slug: "invoice-fop",
+    path: "/tools/invoice-fop",
+    filePrefix: "invoice",
+    title:
+      "Інвойс іноземному клієнту для ФОП — англійською, USD/EUR — ReceiptMaster",
+    h1: "Інвойс іноземному клієнту",
+    description:
+      "Створіть інвойс англійською у USD чи EUR для ФОП без ПДВ. Укажіть дані клієнта, український IBAN, SWIFT/BIC і строк оплати. Завантажте PDF без реєстрації.",
+    updated: "2026-12-16",
+    relatedPosts: ["digital-invoicing-eu-uk"],
+    cta: "start",
+    ctaLabel: "Інвойс + акт щомісяця в 1 клік",
+  },
+  {
+    slug: "tovarnyi-chek",
+    path: "/tools/tovarnyi-chek",
+    filePrefix: "chek",
+    title: "Товарний чек онлайн — бланк і PDF безкоштовно — ReceiptMaster",
+    h1: "Товарний чек онлайн",
+    description:
+      "Заповніть товарний чек для роздрібного покупця або компанії. Перелік товарів, ціни, ПДВ і сума прописом у PDF без реєстрації. Чек не є фіскальним.",
+    updated: "2026-12-16",
+    relatedPosts: ["pdf-receipt-templates-uk"],
+    cta: "register",
+    ctaLabel: "Товарні чеки із замовлень з автонумерацією — безкоштовно",
+  },
+  {
+    slug: "komertsiyna-propozytsiya",
+    path: "/tools/komertsiyna-propozytsiya",
+    filePrefix: "kp",
+    title: "Комерційна пропозиція онлайн — шаблон і PDF — ReceiptMaster",
+    h1: "Комерційна пропозиція онлайн",
+    description:
+      "Підготуйте комерційну пропозицію на товари чи послуги. Зазначте ціни, строк дії, умови оплати й доставки та завантажте PDF без реєстрації.",
+    updated: "2026-12-16",
+    relatedPosts: ["how-to-write-a-quotation-uk"],
+    cta: "start",
+    ctaLabel: "Комерційні пропозиції й рахунки в 1 клік",
+  },
+  {
+    slug: "kalkulyator-pdv",
+    path: "/tools/kalkulyator-pdv",
+    title:
+      "Калькулятор ПДВ онлайн: виділити або нарахувати ПДВ — ReceiptMaster",
+    h1: "Калькулятор ПДВ",
+    description:
+      "Виділіть ПДВ із ціни або нарахуйте зверху за ставкою 20%, 14% чи 7%. Отримайте суми без ПДВ і з ПДВ, податок прописом та приклади розрахунку.",
+    updated: "2026-12-16",
+    relatedPosts: ["markup-vs-margin-uk"],
+    cta: "register",
+    ctaLabel: defaultLabel,
+  },
 ] as const;
-export const tools = [suma, invoice, act] as const;
+export const tools = [suma, invoice, act, fop, receipt, quote, vat] as const;
 export const TOOLS_HUB_PATH = hub.path;
 export type Tool = (typeof tools)[number];
-export type DocumentTool = typeof invoice.slug | typeof act.slug;
+export type DocumentToolInfo = Extract<Tool, { filePrefix: string }>;
+export type DocumentTool = DocumentToolInfo["slug"];
 export const relatedToolFor = (slug: string) =>
   tools.find((tool) => tool.relatedPosts[0] === slug);

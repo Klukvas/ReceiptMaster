@@ -19,3 +19,28 @@ export const actBody = {
     signatoryPosition: "Директор",
   },
 };
+
+export const chekBody = {
+  ...invoiceBody,
+  tool: "tovarnyi-chek" as const,
+  seller: { name: "Крамниця", taxId: "12345678", vatPayer: false },
+};
+export const kpBody = {
+  ...chekBody,
+  tool: "komertsiyna-propozytsiya" as const,
+  quote: { paymentTerms: "Передоплата", deliveryTerms: "Самовивіз" },
+};
+
+export const fopBody = {
+  tool: "invoice-fop" as const,
+  currency: "USD" as const,
+  seller: {
+    ...invoiceBody.seller,
+    name: "FOP Ivan Petrenko",
+    address: "Kyiv, Ukraine",
+    bankName: "PrivatBank",
+    swift: "PBANUA2X",
+  },
+  buyer: { name: "Example Ltd", address: "London, UK" },
+  items: [{ name: "Consulting", qty: 1, unitPriceCents: 125050 }],
+};
