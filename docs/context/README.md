@@ -1,6 +1,6 @@
 # ReceiptMaster — Agent Context
 
-**Last Updated:** 2026-12-16
+**Last Updated:** 2026-12-16 17:40 EET
 
 Start here. This folder is the engineering context set for **AI coding agents** working on
 ReceiptMaster. Read the one or two documents relevant to your task (routing table below) — you
@@ -38,7 +38,7 @@ Multi-tenancy is enforced by `user_id` scoping **plus** post-auth tenant context
 | A backend module, guard, interceptor, job, auth, tenancy, "how do we do X in Nest" | [**backend-patterns.md**](./backend-patterns.md) |
 | A domain flow — orders, receipt/PDF generation, billing, subscriptions, notifications | [**business-logic.md**](./business-logic.md) |
 | Calling / changing an HTTP endpoint (all 113 HTTP operations, 112 on 84 paths in the OpenAPI contract, request/response shapes, webhooks) | [**api-reference.md**](./api-reference.md) |
-| Anonymous invoice and act generators (`receipts/public-tools/`) | [API contract](./api-reference.md#public-tools), [rendering and limits](./backend-patterns.md), [document rules](./business-logic.md) |
+| Anonymous invoice, act, sales receipt and quote generators (`receipts/public-tools/`) | [API contract](./api-reference.md#public-tools), [rendering and limits](./backend-patterns.md), [document rules](./business-logic.md) |
 | Any frontend work — pages, localized landing routes, prerendering and sitemap generation, data fetching, hooks, contexts, checkout, i18n, order documents (quote/invoice/act/sales receipt/packing list/return note), requisites forms, the `/documents` list, document numbering and signature/stamp settings | [**frontend.md**](./frontend.md) |
 
 Common combinations: a **full-stack feature** → `backend-patterns` + `frontend` + `api-reference`;
@@ -64,7 +64,7 @@ market/
 ├── frontend/                # React app
 │   ├── src/
 │   │   ├── main.tsx, App.tsx (routing + providers)
-│   │   ├── pages/           # 23 route pages (public + dashboard; DocumentsPage = /documents list)
+│   │   ├── pages/           # 27 route pages (public + dashboard; DocumentsPage = /documents list)
 │   │   ├── components/      # per-feature UI; documents/ = /documents page, settings/ = document editor, numbering, signoff
 │   │   ├── services/        # OrderService, ReceiptService
 │   │   ├── lib/             # api.ts (Axios client + interceptors), auth-session.ts

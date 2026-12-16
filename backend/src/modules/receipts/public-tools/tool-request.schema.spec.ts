@@ -125,3 +125,19 @@ describe("public document requests", () => {
     }
   });
 });
+
+it("reports VAT before per-tool, issue date and total errors", () => {
+  const result = toolRequestSchema.safeParse({
+    ...invoiceBody,
+    seller: { ...invoiceBody.seller, iban: undefined, vatPayer: true },
+    issueDate: "2000-01-01",
+    items: [{ ...invoiceBody.items[0], unitPriceCents: 0 }],
+  });
+  if (result.success) throw new Error("Expected invalid request");
+  expect(result.error.issues.map((i) => i.path.join("."))).toEqual([
+    "seller.vatId",
+    "seller.iban",
+    "issueDate",
+    "items",
+  ]);
+});

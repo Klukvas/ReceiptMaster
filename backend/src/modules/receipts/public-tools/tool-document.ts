@@ -5,12 +5,32 @@ import { DocumentType } from "../entities/receipt.entity";
 import { DocumentContext, issueDateIn } from "../frozen-document";
 import { FrozenOrder } from "../services/document-render.service";
 import { PlanBranding } from "../templates/attribution";
+import { PUBLIC_TOOLS } from "./tool-catalog";
 import { ToolRequest } from "./tool-request.schema";
 
+function toolDetails({ tool, invoice, act, quote }: ToolRequest) {
+  switch (PUBLIC_TOOLS[tool].type) {
+    case DocumentType.INVOICE:
+      return invoice ?? {};
+    case DocumentType.QUOTE:
+      return quote ?? {};
+    case DocumentType.SALES_RECEIPT:
+      return {};
+    case DocumentType.ACT:
+      return {
+        contractRef: act?.contractRef,
+        period:
+          act?.periodFrom && act.periodTo
+            ? { from: act.periodFrom, to: act.periodTo }
+            : undefined,
+      };
+  }
+}
+
 export function toToolDocument(request: ToolRequest, now = new Date()) {
-  const { seller, buyer, act, invoice, tool, number } = request;
+  const { seller, buyer, tool, number } = request;
   const config = legacyConfig({
-    templateLanguage: "uk",
+    templateLanguage: PUBLIC_TOOLS[tool].language,
     companyName: seller.name,
     companyIban: seller.iban,
     companyTaxId: seller.taxId,
@@ -27,7 +47,7 @@ export function toToolDocument(request: ToolRequest, now = new Date()) {
   const total = items.reduce((sum, item) => sum + item.line_total_cents, 0);
   const order: FrozenOrder = {
     id: "",
-    currency: "UAH",
+    currency: request.currency ?? "UAH",
     subtotal_cents: total,
     total_cents: total,
     created_at: issueDate + "T12:00:00Z",
@@ -42,7 +62,9 @@ export function toToolDocument(request: ToolRequest, now = new Date()) {
   });
   const context: DocumentContext = {
     seller: buildSeller(config.company, {
-      companyBankName: seller.bankName,
+      companyBankName: PUBLIC_TOOLS[tool].foreign
+        ? `${seller.bankName}, SWIFT/BIC: ${seller.swift}`
+        : seller.bankName,
       companyVatPayer: seller.vatPayer,
       companyVatId: seller.vatId,
       companySignatoryName: seller.signatoryName,
@@ -51,15 +73,8 @@ export function toToolDocument(request: ToolRequest, now = new Date()) {
     buyer: frozenBuyer,
     defaultPaymentTermDays: null,
     request: {
-      type:
-        tool === "rakhunok-na-oplatu" ? DocumentType.INVOICE : DocumentType.ACT,
-      details: invoice ?? {
-        contractRef: act?.contractRef,
-        period:
-          act?.periodFrom && act.periodTo
-            ? { from: act.periodFrom, to: act.periodTo }
-            : undefined,
-      },
+      type: PUBLIC_TOOLS[tool].type,
+      details: toolDetails(request),
       carryOver: { buyer: frozenBuyer, issueDate },
     },
   };

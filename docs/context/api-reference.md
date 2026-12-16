@@ -1,6 +1,6 @@
 # API Reference
 
-**Last Updated:** 2026-12-16 03:38 EET
+**Last Updated:** 2026-12-16 17:48 EET
 
 **Total Endpoints:** 113 HTTP operations across 18 controllers; 112 operations on 84 paths are in the OpenAPI contract (the signed Creem webhook is excluded from Swagger). This reference covers all controllers exhaustively.
 
@@ -2196,20 +2196,32 @@ The error text is `Validation error for <kind>: Use a PNG or JPEG image, 32 to 4
 
 ## Public Tools
 
-`POST /public/tools/documents` accepts anonymous JSON and returns a Ukrainian UAH invoice or act. Objects reject unknown keys. Strings are trimmed and reject control, format, private-use and unpaired surrogate characters.
+`POST /public/tools/documents` accepts anonymous JSON and returns a PDF for one of five generators. Objects reject unknown keys. Strings are trimmed and reject control, format, private-use and unpaired surrogate characters.
 
 | Field | Accepted value |
 |---|---|
-| `tool` | `rakhunok-na-oplatu` or `akt-vykonanykh-robit` |
+| `tool` | Required slug from the table below. |
 | `number`, `issueDate` | Optional number of 1–30 letters, digits, spaces or `._/№-` (default `1`). Optional calendar date in `YYYY-MM-DD`, from 90 days before to 31 days after today in Europe/Kyiv (default today). |
-| `seller` | Required `name` (1–200), `taxId` (8 or 10 digits) and boolean `vatPayer`. A payer supplies `vatId` (10 or 12 digits). Optional `address` (≤300), `bankName` (≤200) and Ukrainian `iban` (checksum validated, spaces allowed, ≤64 raw characters). Invoices require the IBAN. Acts require `signatoryName` and `signatoryPosition` (≤100 each). |
+| `seller` | Required `name` (1–200), `taxId` (8 or 10 digits) and boolean `vatPayer`. A payer supplies `vatId` (10 or 12 digits). Optional `address` (≤300), `bankName` (≤200) and Ukrainian `iban` (checksum validated, spaces allowed, ≤64 raw characters). Invoices require the IBAN. The renderer prints supplied `signatoryName` and `signatoryPosition` (≤100 each). Acts require both. |
 | `buyer` | Required `name` (1–200), optional `taxId` (8 or 10 digits) and `address` (≤300). |
 | `items` | 1–30 lines with `name` (1–200), integer `qty` (1–1,000,000) and integer `unitPriceCents` (0–100 billion). Each line and the grand total are capped at 100 billion cents. The grand total must be positive. |
 | `invoice` | Optional for invoices only. `paymentTermDays` accepts integers 1–365 and defaults to the product's five-day term. |
 | `act` | Optional for acts only. Optional `contractRef` (≤200). Supply both calendar dates `periodFrom` and `periodTo` or omit both. The end can equal or follow the start. |
+| `quote` | Optional for quotes only. Optional `validUntil` from the issue date through 365 days later, inclusive (default +14 days). Optional `paymentTerms` and `deliveryTerms` each accept 1–300 characters. |
+| `currency`, `seller.swift` | Required only for `invoice-fop`. Use `USD` or `EUR` and uppercase Ukrainian SWIFT/BIC matching `^[A-Z]{4}UA[A-Z0-9]{2}([A-Z0-9]{3})?$`. |
 | `website` | Optional empty honeypot. |
 
-A successful request returns 200 `application/pdf` with `Cache-Control: private, no-store`, `X-Robots-Tag: noindex` and an attachment filename beginning with `rakhunok-` or `akt-`. A 400 field validation error includes `error`, `errorCode: "VALIDATION_ERROR"` and the dotted `field` (for example `act.periodTo` or `items.2.qty`). A 429 includes `errorCode: "RATE_LIMITED"`, `retryAfterSeconds` and a matching `Retry-After` header.
+| Tool | PDF and filename prefix | Additional requirements | Forbidden fields |
+|---|---|---|---|
+| `rakhunok-na-oplatu` | Ukrainian invoice, UAH, `rakhunok-` | `seller.iban` | `act`, `quote`, `currency`, `seller.swift` |
+| `akt-vykonanykh-robit` | Ukrainian act, UAH, `akt-` | `seller.signatoryName`, `seller.signatoryPosition` | `invoice`, `quote`, `currency`, `seller.swift` |
+| `tovarnyi-chek` | Ukrainian non-fiscal sales receipt, UAH, `chek-` | None | `invoice`, `act`, `quote`, `currency`, `seller.swift` |
+| `komertsiyna-propozytsiya` | Ukrainian quote, UAH, `kp-` | None | `invoice`, `act`, `currency`, `seller.swift` |
+| `invoice-fop` | English invoice, USD or EUR, `invoice-` | `currency`, `seller.iban`, `seller.bankName`, `seller.swift`, `seller.address`, `buyer.address`, `seller.vatPayer: false` | `act`, `quote`, `seller.vatId`, `buyer.taxId` |
+
+For `invoice-fop` only, the bank name accepts 1–120 letters, numbers, spaces or punctuation from `.,&'"()/-`. After removing whitespace, dots and hyphens, the server rejects names containing six or more digits in total or IBAN-like tokens matching `/[A-Z]{2}\d{2}[A-Z0-9]{10,}/i`. It appends the validated SWIFT/BIC to the bank line.
+
+A successful request returns 200 `application/pdf` with `Cache-Control: private, no-store`, `X-Robots-Tag: noindex` and an attachment filename using the listed prefix, sanitized number and `.pdf`. A 400 field validation error includes `error`, `errorCode: "VALIDATION_ERROR"` and the dotted `field` (for example `act.periodTo` or `items.2.qty`). A 429 includes `errorCode: "RATE_LIMITED"`, `retryAfterSeconds` and a matching `Retry-After` header.
 
 ## Public Receipts
 

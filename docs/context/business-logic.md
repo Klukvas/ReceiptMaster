@@ -1,6 +1,6 @@
 # Business Logic & Domain Model
 
-**Last Updated:** 2026-12-16
+**Last Updated:** 2026-12-16 17:40 EET
 
 This document describes the core business flows, entities, and rules that govern ReceiptMaster.
 
@@ -361,7 +361,11 @@ subscription row is the free plan and no row is created by a check. Refusals are
   printed on a plan without it (`templates/attribution.ts::planBranding`, applied in
   `DocumentRenderService.prepare`). The same place appends the service line on a plan with
   `hasAttribution`. New free documents include the localized receiptmaster.org link with PDF campaign parameters in their hashed HTML. The legacy reconstruction guard rejects external `href="https:` in unverified HTML. Modern snapshots verify their stored hash. Issued documents are frozen and never change.
-- *Anonymous tool documents.* The public invoice and act use the standard Ukrainian template, UAH, the supplied number (default `1`) and the same VAT-inclusive calculation and amount in words as account documents. The supplied issue date determines the due date. The generation timestamp records the actual render time. The flow creates no order, counter, receipt, audit row or stored PDF. Its footer identifies the free generator, states that the seller and requisites are unverified, and links to the tool with campaign `tool_rakhunok` or `tool_akt`. The account attribution campaign is `made_with`.
+- *Anonymous tool documents.* The standard template uses the supplied number (default `1`), the account VAT and amount-in-words logic, and the actual generation timestamp. The issue date determines invoice due dates and quote validity (default 14 days, maximum 365). The flow creates no order, counter, receipt, audit row or stored PDF.
+  - Ukrainian UAH tools map `rakhunok-na-oplatu` to INVOICE (`tool_rakhunok`), `akt-vykonanykh-robit` to ACT (`tool_akt`), `tovarnyi-chek` to SALES_RECEIPT (`tool_chek`, non-fiscal notice) and `komertsiyna-propozytsiya` to QUOTE (`tool_kp`, offer notice and optional payment and delivery terms).
+  - `invoice-fop` maps to INVOICE (`tool_invoice_fop`) in English for non-VAT sellers in USD or EUR. The bank line reads `<bank>, SWIFT/BIC: <code>`. The account payment template is unchanged.
+  - The receipt, quote and foreign invoice forms omit signatory fields. The API accepts them and the renderer prints supplied names and positions. Only invoices print the payment block.
+  - Each footer links back to its tool and says the free generator does not verify the seller or payment details. The English disclaimer also advises confirming bank details with the seller through a trusted channel before paying. Account attribution uses `made_with`.
 - *Numbering, auto-receipt, suppliers.* Changing a numbering format, turning auto-receipt on, and
   creating or editing a supplier or linking a new one to a product need the feature. Existing
   formats and suppliers stay and can be read and removed; auto-receipt is silently skipped on a

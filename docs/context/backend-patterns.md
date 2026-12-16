@@ -1,6 +1,6 @@
 # Backend Patterns & Architecture
 
-**Last Updated:** 2026-12-16 03:38 EET
+**Last Updated:** 2026-12-16 17:40 EET
 
 This document describes how the ReceiptMaster backend is structured, the patterns used, and how to build new features.
 
@@ -918,7 +918,9 @@ The additive `1792100000000-DocumentConfiguration` migration adds config/revisio
 
 The anonymous document controller in `receipts/public-tools/` uses `PublicToolsThrottlerGuard` to count six requests per minute per IPv4 address or IPv6 /64. `PublicToolLimiter` holds one slot from preparation through rendering and counts 20 admitted starts per rolling minute per process, refunding starts that end in a 4xx. It checks `PlaywrightPdfGenerator.inFlight` before preparation and again before rendering so paid work can take priority. Busy responses request a three-second wait. Exhausting the budget returns the time until its oldest start expires.
 
-The server selects `PlanBranding.toolDocument` and passes it to `withAttribution(html, language, tool)` to add the tool disclaimer and attribution link.
+`receipts/public-tools/tool-catalog.ts` defines the public slugs, document types, languages and attachment prefixes. The wire enum and the keys of the validation rules and `TOOL_CAMPAIGNS` derive from this catalogue. The controller passes one timestamp to `toolRequestSchemaAt` and `toToolDocument` so a request spanning midnight in Kyiv uses the same issue date throughout. Cross-field checks report VAT ID errors first, followed by tool rules, the issue date window and item totals.
+
+The server passes the selected slug through `PlanBranding.toolDocument` to `withAttribution(html, language, tool)`. The slug chooses the campaign and the catalogue language chooses the disclaimer. Account documents retain their existing attribution without a tool disclaimer.
 
 Preview captures the complete raw multipart envelope in a buffer capped at 6 MiB (including preamble/epilogue, independent of Content-Length), then replays it to Multer after parser setup. Oversize returns 413; incomplete/aborted requests never reach the controller. JSON paths are unchanged. Multer retains one payload ≤64 KiB, one file ≤5 MiB and bounded parts/headers. Expensive preview work is limited per process to `PREVIEW_GLOBAL_LIMIT` (2) concurrent renders and `PREVIEW_PER_USER_LIMIT` (1) per account (`document-render.service.ts`), so one tenant cannot hold every slot; either limit answers 429 "Preview busy; retry shortly". It normalizes staged images in memory and returns `private, no-store` PDF bytes without account, asset, receipt, outbox or PDF persistence. The Chrome context disables page JavaScript/service workers and blocks external/file requests. Interface language is separate from document language and bounded Intl formatting, including an explicit IANA timezone.
 
