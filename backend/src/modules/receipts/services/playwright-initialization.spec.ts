@@ -25,6 +25,29 @@ describe("shared preview browser startup", () => {
     await renderer.cleanup();
     expect(browser.close).toHaveBeenCalledTimes(1);
   });
+  it("counts every render from startup through failure", async () => {
+    launch.mockRejectedValueOnce(new Error("Chrome unavailable"));
+    const generator = new PlaywrightPdfGenerator();
+    const first = generator.generatePdf("");
+    const second = generator.generatePdf("");
+    expect(generator.inFlight).toBe(2);
+    await expect(first).rejects.toThrow("Chrome unavailable");
+    await expect(second).rejects.toThrow("Chrome unavailable");
+    expect(generator.inFlight).toBe(0);
+  });
+
+  it("counts file renders while reading and until the browser finishes", async () => {
+    const generator = new PlaywrightPdfGenerator();
+    launch.mockImplementationOnce(async () => {
+      expect(generator.inFlight).toBe(1);
+      throw new Error("Chrome unavailable");
+    });
+    const result = generator.generatePdfFromFile(__filename);
+    expect(generator.inFlight).toBe(1);
+    await expect(result).rejects.toThrow("Chrome unavailable");
+    expect(generator.inFlight).toBe(0);
+  });
+
   it("permits a retry after failed startup", async () => {
     launch
       .mockRejectedValueOnce(new Error("Chrome unavailable"))

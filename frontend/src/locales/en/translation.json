@@ -877,6 +877,7 @@
       "goToDashboard": "Go to Dashboard"
     },
     "footer": {
+      "tools": "Free tools (UA)",
       "description": "Business management platform for order tracking, receipt generation, and analytics.",
       "product": "Product",
       "features": "Features",

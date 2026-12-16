@@ -5,6 +5,7 @@ import {
   ExecutionContext,
   NestInterceptor,
   mixin,
+  Type,
 } from "@nestjs/common";
 import { FileInterceptor } from "@nestjs/platform-express";
 import { Request } from "express";
@@ -14,7 +15,7 @@ import { DOCUMENT_BODY_LIMIT, readDocumentBody } from "./document-body-stream";
 import { z } from "zod";
 import { RequiredShape, parseConfig } from "./document-config";
 /** Multer bounds are enforced while streaming, before image decoding. */
-export const DocumentMultipart = () => {
+export const DocumentMultipart = (): Type<NestInterceptor> => {
   const Upload = FileInterceptor("logo", {
     limits: {
       fileSize: 5 * 1024 * 1024,

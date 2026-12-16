@@ -91,6 +91,7 @@ export const FooterSection: React.FC = React.memo(() => {
       <div className="landing-footer-links">
         <a href={`${landingPath}#features`}>{t("landing.footer.features")}</a>
         {billingEnabled && <a href={`${landingPath}#pricing`}>{t("landing.footer.pricing")}</a>}
+        <Link to="/tools">{t("landing.footer.tools")}</Link>
         <Link to="/blog">{t("landing.nav.blog")}</Link>
         <a href="/api/v1/docs">{t("landing.footer.apiDocs")}</a>
         <Link to="/privacy">{t("landing.footer.privacy")}</Link>

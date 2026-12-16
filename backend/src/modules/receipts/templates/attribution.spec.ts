@@ -4,6 +4,36 @@ import { planBranding, withAttribution } from "./attribution";
 describe("document attribution line", () => {
   const page = "<html><body><div class='container'>doc</div></body></html>";
 
+  it.each([
+    [
+      "en",
+      `<html><body><div class='container'>doc</div><div class="rm-attribution" style="margin:12px 0 0;text-align:center;font:9px/1.4 Arial,Helvetica,sans-serif;color:#8a8a8a;break-inside:avoid;page-break-inside:avoid"><a href="https://receiptmaster.org/?utm_source=receiptmaster&amp;utm_medium=pdf&amp;utm_campaign=made_with" style="color:inherit;text-decoration:none">Made with ReceiptMaster · receiptmaster.org</a></div></body></html>`,
+    ],
+    [
+      "uk",
+      `<html><body><div class='container'>doc</div><div class="rm-attribution" style="margin:12px 0 0;text-align:center;font:9px/1.4 Arial,Helvetica,sans-serif;color:#8a8a8a;break-inside:avoid;page-break-inside:avoid"><a href="https://receiptmaster.org/uk?utm_source=receiptmaster&amp;utm_medium=pdf&amp;utm_campaign=made_with" style="color:inherit;text-decoration:none">Створено в ReceiptMaster · receiptmaster.org</a></div></body></html>`,
+    ],
+    [
+      "ru",
+      `<html><body><div class='container'>doc</div><div class="rm-attribution" style="margin:12px 0 0;text-align:center;font:9px/1.4 Arial,Helvetica,sans-serif;color:#8a8a8a;break-inside:avoid;page-break-inside:avoid"><a href="https://receiptmaster.org/ru?utm_source=receiptmaster&amp;utm_medium=pdf&amp;utm_campaign=made_with" style="color:inherit;text-decoration:none">Создано в ReceiptMaster · receiptmaster.org</a></div></body></html>`,
+    ],
+  ])("preserves the full %s markup", (language, expected) => {
+    expect(withAttribution(page, language)).toBe(expected);
+  });
+
+  it.each([
+    ["rakhunok-na-oplatu", "tool_rakhunok"],
+    ["akt-vykonanykh-robit", "tool_akt"],
+  ] as const)("prints the disclaimer and link for %s", (slug, campaign) => {
+    const html = withAttribution(page, "uk", slug);
+    expect(html).toContain(
+      "Сформовано безкоштовним генератором ReceiptMaster. ReceiptMaster не перевіряє особу продавця та реквізити.",
+    );
+    expect(html).toContain(
+      `href="https://receiptmaster.org/tools/${slug}?utm_source=receiptmaster&amp;utm_medium=pdf&amp;utm_campaign=${campaign}"`,
+    );
+  });
+
   it("goes last in the body, after the template's own content", () => {
     const html = withAttribution(page, "en");
 

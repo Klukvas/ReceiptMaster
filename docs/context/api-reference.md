@@ -1,10 +1,10 @@
 # API Reference
 
-**Last Updated:** 2026-12-15
+**Last Updated:** 2026-12-16 03:38 EET
 
-**Total Endpoints:** 112 HTTP operations across 17 controllers; 111 operations on 83 paths are in the OpenAPI contract (the signed Creem webhook is excluded from Swagger). This reference covers all controllers exhaustively.
+**Total Endpoints:** 113 HTTP operations across 18 controllers; 112 operations on 84 paths are in the OpenAPI contract (the signed Creem webhook is excluded from Swagger). This reference covers all controllers exhaustively.
 
-ReceiptMaster API follows REST conventions. All endpoints require JWT authentication (Bearer token) unless noted otherwise.
+ReceiptMaster API follows REST conventions. All endpoints require JWT authentication (Bearer token) unless noted otherwise. The document generator at `POST /public/tools/documents` accepts anonymous requests.
 
 **Revoked access tokens.** Every access token carries a `tv` claim, the account's
 `users.token_version` when it was signed. Logout and a password change add 1 to it, so every
@@ -18,7 +18,7 @@ same check when a client connects and disconnects a revoked token.
 
 **API Docs:** `{BASE_URL}/docs` (interactive Swagger UI)
 
-**Contract:** `backend/openapi.json` is generated from the controllers (`yarn openapi:export` in `backend/`; paths there have no `API_PREFIX`). CI's `contract-test` job fails when the committed file differs from the code or a routed handler is undocumented, then generates the frontend types from it and type-checks the frontend. Zod-validated bodies, the JSON/multipart document draft envelope, success bodies and `{ error, errorCode }` failures are documented for the document-config, preset, preview and receipt create/regenerate routes; receipt list/get/void/share/revoke document their projected bodies. POST handlers without `@HttpCode` answer 201 (Nest's default) and are documented that way; only the Telegram and Creem webhooks set 200 explicitly. These 13 routes were missing from the contract until 2026-10-29: `GET /products/stock-value`, `GET`/`POST /settings/auto-receipt`, `POST /settings/footer`, `GET`/`PUT /settings/document-config`, `GET`/`POST /settings/document-presets`, `GET`/`PUT`/`DELETE /settings/document-presets/:id`, `POST /receipts/preview`, `GET /billing/config`. The Telegram webhook (`tg/webhook`) stays documented as a regular operation.
+**Contract:** `backend/openapi.json` is generated from the controllers (`yarn openapi:export` in `backend/`; paths there have no `API_PREFIX`). CI's `contract-test` job fails when the committed file differs from the code or a routed handler is undocumented, then generates the frontend types from it and type-checks the frontend. Zod-validated bodies, the JSON/multipart document draft envelope, success bodies and `{ error, errorCode }` failures are documented for the document-config, preset, preview and receipt create/regenerate routes; receipt list/get/void/share/revoke document their projected bodies. POST handlers without `@HttpCode` answer 201 (Nest's default) and are documented that way; the Telegram and Creem webhooks and the public document generator set 200 explicitly. These 13 routes were missing from the contract until 2026-10-29: `GET /products/stock-value`, `GET`/`POST /settings/auto-receipt`, `POST /settings/footer`, `GET`/`PUT /settings/document-config`, `GET`/`POST /settings/document-presets`, `GET`/`PUT`/`DELETE /settings/document-presets/:id`, `POST /receipts/preview`, `GET /billing/config`. The Telegram webhook (`tg/webhook`) stays documented as a regular operation.
 
 ---
 
@@ -2194,6 +2194,23 @@ The error text is `Validation error for <kind>: Use a PNG or JPEG image, 32 to 4
 
 ---
 
+## Public Tools
+
+`POST /public/tools/documents` accepts anonymous JSON and returns a Ukrainian UAH invoice or act. Objects reject unknown keys. Strings are trimmed and reject control, format, private-use and unpaired surrogate characters.
+
+| Field | Accepted value |
+|---|---|
+| `tool` | `rakhunok-na-oplatu` or `akt-vykonanykh-robit` |
+| `number`, `issueDate` | Optional number of 1–30 letters, digits, spaces or `._/№-` (default `1`). Optional calendar date in `YYYY-MM-DD`, from 90 days before to 31 days after today in Europe/Kyiv (default today). |
+| `seller` | Required `name` (1–200), `taxId` (8 or 10 digits) and boolean `vatPayer`. A payer supplies `vatId` (10 or 12 digits). Optional `address` (≤300), `bankName` (≤200) and Ukrainian `iban` (checksum validated, spaces allowed, ≤64 raw characters). Invoices require the IBAN. Acts require `signatoryName` and `signatoryPosition` (≤100 each). |
+| `buyer` | Required `name` (1–200), optional `taxId` (8 or 10 digits) and `address` (≤300). |
+| `items` | 1–30 lines with `name` (1–200), integer `qty` (1–1,000,000) and integer `unitPriceCents` (0–100 billion). Each line and the grand total are capped at 100 billion cents. The grand total must be positive. |
+| `invoice` | Optional for invoices only. `paymentTermDays` accepts integers 1–365 and defaults to the product's five-day term. |
+| `act` | Optional for acts only. Optional `contractRef` (≤200). Supply both calendar dates `periodFrom` and `periodTo` or omit both. The end can equal or follow the start. |
+| `website` | Optional empty honeypot. |
+
+A successful request returns 200 `application/pdf` with `Cache-Control: private, no-store`, `X-Robots-Tag: noindex` and an attachment filename beginning with `rakhunok-` or `akt-`. A 400 field validation error includes `error`, `errorCode: "VALIDATION_ERROR"` and the dotted `field` (for example `act.periodTo` or `items.2.qty`). A 429 includes `errorCode: "RATE_LIMITED"`, `retryAfterSeconds` and a matching `Retry-After` header.
+
 ## Public Receipts
 
 No authentication required. Public access via share tokens.
@@ -2388,7 +2405,7 @@ All errors follow this shape (`ApiErrorResponse` in the OpenAPI contract):
 }
 ```
 
-`GlobalExceptionFilter` builds this body for every error. Plain Nest HTTP exceptions get `errorCode: "HTTP_EXCEPTION"` unless the exception object carries its own `errorCode` (e.g. `RECONSTRUCTION_REQUIRED`); other extra fields such as `revision` are dropped. An `ApiErrorResponse` with `details` (e.g. `DOCUMENT_REQUISITES_MISSING`) spreads them into the body. Class-validator DTO failures can put an array of messages in `error`. Any other error — a database `QueryFailedError`, a runtime exception — is answered `500 { error: "Internal server error", errorCode: "INTERNAL_SERVER_ERROR" }`; its original message and stack are only logged.
+`GlobalExceptionFilter` builds the default error body. Public tools customize routed 4xx errors. Plain Nest HTTP exceptions get `errorCode: "HTTP_EXCEPTION"` unless the exception object carries its own `errorCode` (e.g. `RECONSTRUCTION_REQUIRED`); other extra fields such as `revision` are dropped. An `ApiErrorResponse` with `details` (e.g. `DOCUMENT_REQUISITES_MISSING`) spreads them into the body. Class-validator DTO failures can put an array of messages in `error`. Any other error — a database `QueryFailedError`, a runtime exception — is answered `500 { error: "Internal server error", errorCode: "INTERNAL_SERVER_ERROR" }`; its original message and stack are only logged.
 
 Input refused before any handler or validation runs, on every route:
 - 413 `PAYLOAD_TOO_LARGE` (`"Request body is too large"`) — a JSON body above express's default limit (100 KB). Other body-parser client errors keep their own 4xx with `HTTP_EXCEPTION`; malformed JSON is 400 `HTTP_EXCEPTION`.
@@ -2442,6 +2459,7 @@ There is **no global API throttle**: `ThrottlerModule.forRoot([{ ttl: 60000, lim
 supplies defaults, and no `APP_GUARD` applies them, so a route is limited only when it carries a
 throttler guard. Per-route limits:
 
+- Per client (IPv4 / IPv6 /64) via `PublicToolsThrottlerGuard`: `POST /public/tools/documents` 6 per 60 s. Each process admits one tool request at a time and budgets 20 starts per rolling minute. Routed 4xx failures return their budget slot. Active PDF renders take priority.
 - Per client IP (`ThrottlerGuard`): login and register 5 per 60 s each, `/auth/refresh` 20 per 60 s,
   `/public/receipts/*` 20 per 60 s, Creem webhook 60 per 60 s
 - Per signed-in user (`UserThrottlerGuard`): document issuing 20 per 60 s in one bucket,

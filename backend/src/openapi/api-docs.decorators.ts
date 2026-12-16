@@ -26,6 +26,7 @@ export type SharedSchemaName =
   | "DocumentSelectionRequest"
   | "DocumentGenerationRequest"
   | "ReceiptRegenerationRequest"
+  | "PublicToolDocumentRequest"
   | "DocumentPreviewRequest"
   | "DocumentConfigVersion"
   | "DocumentConfigVersionResponse"

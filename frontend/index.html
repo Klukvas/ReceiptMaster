@@ -13,13 +13,14 @@
           if (theme === "dark") document.documentElement.classList.add("dark");
           // Localized landing URLs: keep in sync with LANDING_PATHS in src/lib/landing-locale.ts.
           var path = window.location.pathname;
-          var language = path === "/uk" || path === "/ru" ? path.slice(1) : localStorage.getItem("i18nextLng");
+          var language = /^\/tools(?:\/|$)/.test(path) ? "uk" : path === "/uk" || path === "/ru" ? path.slice(1) : localStorage.getItem("i18nextLng");
           if (language) document.documentElement.lang = language.split("-")[0];
         } catch (error) {
           /* Storage can be blocked; the app sets both once it starts. */
         }
       })();
     </script>
+    <link rel="icon" href="/favicon.ico" sizes="32x32" />
     <link rel="icon" type="image/svg+xml" href="/logo-icon.svg" />
     <link rel="apple-touch-icon" href="/logo-icon.svg" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />

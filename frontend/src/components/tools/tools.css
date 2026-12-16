@@ -1,0 +1,109 @@
+.public-tool {
+  max-width: 54rem;
+  margin: auto;
+  padding: 3rem 1.25rem 5rem;
+  color: var(--color-content);
+  line-height: 1.55;
+}
+.public-tool h1 {
+  font-size: clamp(2rem, 5vw, 3rem);
+  line-height: 1.12;
+  letter-spacing: -0.04em;
+  font-weight: 700;
+  margin: 1.25rem 0 2rem;
+}
+.public-tool h2,
+.public-tool legend {
+  font-size: 1.35rem;
+  font-weight: 650;
+  margin: 1.8rem 0 0.7rem;
+}
+.public-tool p {
+  margin: 0.8rem 0;
+  max-width: 76ch;
+}
+.public-tool a {
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+}
+.public-tool nav {
+  font-size: 0.875rem;
+}
+.public-tool form,
+.tool-card,
+.tool-links a {
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: 1rem;
+  padding: clamp(1rem, 3vw, 2rem);
+}
+.public-tool fieldset {
+  min-width: 0;
+  margin: 0 0 1.25rem;
+}
+.tool-grid,
+.tool-links {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr));
+  gap: 0.9rem;
+}
+.public-tool label {
+  display: grid;
+  gap: 0.3rem;
+  font-weight: 550;
+}
+.public-tool input:not([type="checkbox"]) {
+  width: 100%;
+  min-width: 0;
+  padding: 0.6rem 0.75rem;
+  border-radius: 0.5rem;
+  border: 1px solid var(--color-border);
+  background: var(--color-surface-alt);
+  color: inherit;
+}
+.public-tool [aria-invalid="true"] {
+  outline: 1px solid #c24137;
+}
+.public-tool button {
+  cursor: pointer;
+  text-decoration: underline;
+  padding: 0.45rem 0;
+}
+.public-tool .tool-action {
+  border-radius: 0.6rem;
+  background: var(--color-content);
+  color: var(--color-surface);
+  padding: 0.7rem 1.1rem;
+  text-decoration: none;
+  font-weight: 600;
+}
+.public-tool button:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+.public-tool details {
+  border-bottom: 1px solid var(--color-border);
+  padding: 0.85rem 0;
+}
+.public-tool summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+.public-tool .tool-row {
+  padding: 1rem 0;
+  border-bottom: 1px solid var(--color-border);
+}
+.public-tool td,
+.public-tool th {
+  text-align: left;
+  padding: 0.45rem 0.8rem 0.45rem 0;
+}
+.public-tool output {
+  display: block;
+  margin: 1rem 0;
+  font-weight: 650;
+}
+.public-tool :focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: 2px;
+}
