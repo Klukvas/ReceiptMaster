@@ -12,7 +12,6 @@ import {
 } from "../seo/JsonLd";
 import { ToolFaq } from "./ToolFaq";
 import { ToolCta } from "./ToolCta";
-import "./tools.css";
 
 interface Content {
   heading: string;

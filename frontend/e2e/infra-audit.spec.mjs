@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { readFileSync, readdirSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import yaml from "js-yaml";
 import { Results } from "./support/runner.mjs";
@@ -18,6 +18,22 @@ export const run = async () => {
       read("../index.html").includes(
         '<link rel="icon" href="/favicon.ico" sizes="32x32"',
       ),
+  );
+  // Lazy-chunk CSS is not linked from prerendered HTML, and the document
+  // fixtures serve the first *.css in dist/assets: one entry stylesheet only.
+  const toolSources = readdirSync(
+    fileURLToPath(new URL("../src/components/tools/", import.meta.url)),
+  ).filter((name) => name.endsWith(".tsx"));
+  results.check(
+    "tool styles ship in the entry stylesheet, not a lazy chunk",
+    read("../src/main.tsx").includes("import './components/tools/tools.css'") &&
+      toolSources.every(
+        (name) =>
+          !/import\s+["'][^"']+\.css["']/.test(
+            read(`../src/components/tools/${name}`),
+          ),
+      ),
+    toolSources.join(","),
   );
   const workflow = yaml.load(read("../../.github/workflows/ci.yml"));
   const compose = yaml.load(read("../../docker-compose.production.yml"));
@@ -160,8 +176,12 @@ export const run = async () => {
       "node prerender.mjs",
     ) &&
       dockerfile.includes("yarn build") &&
-      /location = \/\s*\{\s*try_files \/landing\.html \/index\.html;/s.test(nginx) &&
-      /location \^~ \/blog\/\s*\{\s*try_files \$uri \$uri\/index\.html =404;/s.test(nginx) &&
+      /location = \/\s*\{\s*try_files \/landing\.html \/index\.html;/s.test(
+        nginx,
+      ) &&
+      /location \^~ \/blog\/\s*\{\s*try_files \$uri \$uri\/index\.html =404;/s.test(
+        nginx,
+      ) &&
       /location \/\s*\{[^}]*try_files \$uri \$uri\/index\.html \/index\.html;/s.test(
         nginx,
       ),
