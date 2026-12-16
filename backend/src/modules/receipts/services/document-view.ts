@@ -7,7 +7,7 @@ import { ApiErrors } from "../../../common/errors/ApiError";
 import { amountInWords } from "../../../common/utils/amount-in-words.util";
 import { calculateVatBreakdown } from "../../../common/utils/vat.util";
 import type { DocumentConfig } from "../../settings/document-config";
-import { DocumentLanguage, specFor } from "../document-types";
+import { DocumentLanguage, blockSpecFor } from "../document-types";
 import type { DocumentType } from "../entities/receipt.entity";
 import type { FrozenDocument } from "../frozen-document";
 import type { ReturnSource } from "../return-note";
@@ -209,7 +209,7 @@ export function buildDocumentRenderData(
   config: DocumentConfig,
   signoff: SignoffImages = {},
 ): DocumentRenderData {
-  const layout = specFor(frozen.type).layout;
+  const layout = blockSpecFor(frozen).layout;
   if (!layout) throw new Error(`Document type ${frozen.type} has no layout`);
   // A document without money (packing list) prints no amount, so a bad order total
   // must not keep it from being issued.
@@ -264,8 +264,7 @@ export function buildDocumentRenderData(
     ) + (purposeVat ? `, ${purposeVat}` : "");
 
   const stampImage = layout.signatures.stamp ? signoff.stamp : undefined;
-  // The same switches the waybill honours; the invoice and act keep the seller's address
-  // and tax code because the document is meaningless without them.
+  // Mandatory seller requisites stay visible even when hidden on standard waybills.
   const isShown = (field: keyof DocumentConfig["visibility"]) =>
     config.visibility[field] !== false;
   const showsSellerRequisites = layout.mandatorySellerRequisites;

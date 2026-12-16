@@ -1,4 +1,5 @@
 import { EntityManager, In } from "typeorm";
+import { isPrimaryWaybill } from "./document-types";
 import { ApiErrors } from "../../common/errors/ApiError";
 import { Order } from "../orders/entities/order.entity";
 import {
@@ -185,7 +186,7 @@ type SourceSnapshot = {
 
 /**
  * What the source document itself prints, read from its frozen snapshot so the basis of a
- * return note says what the PDF of that document says. A waybill prints its title and the
+ * return note says what the PDF of that document says. A standard waybill prints its title and the
  * order date (in its own time zone); an invoice prints the issue date frozen at issue.
  */
 function printedBasis(
@@ -193,7 +194,7 @@ function printedBasis(
   snapshot: SourceSnapshot | undefined,
 ): { title?: string; date?: string } {
   if (!snapshot) return {};
-  if (kind === "invoice") {
+  if (kind === "invoice" || isPrimaryWaybill(snapshot)) {
     const { title, issueDate } = snapshot.document ?? {};
     return { title: title || undefined, date: issueDate || undefined };
   }

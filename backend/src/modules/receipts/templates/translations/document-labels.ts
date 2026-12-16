@@ -2,7 +2,6 @@ import type {
   DocumentLanguage,
   GeneratableDocumentType,
 } from "../../document-types";
-import type { DocumentType } from "../../entities/receipt.entity";
 
 /** Wording of the invoice / act blocks. Key parity across languages is a compile-time check. */
 export type DocumentLabels = {
@@ -41,6 +40,7 @@ export type DocumentLabels = {
   fromCustomer: string;
   fromSupplier: string;
   sellerSignature: string;
+  dispatchedBy: string;
   shippedBy: string;
   receivedBy: string;
   signature: string;
@@ -75,6 +75,7 @@ export type DocumentLabels = {
   amountWithVat: string;
   /** Items table: the description header (works for the act, goods otherwise) and price. */
   itemDescription: string;
+  goodsDescription: string;
   workDescription: string;
   price: string;
   /** Items table: unit-of-measure header and the unit printed on every line. */
@@ -119,6 +120,7 @@ export const DOCUMENT_LABELS = {
     fromCustomer: "Від Замовника",
     fromSupplier: "Від Постачальника",
     sellerSignature: "Продавець",
+    dispatchedBy: "Відвантажив",
     shippedBy: "Відправив",
     receivedBy: "Отримав",
     signature: "Підпис",
@@ -150,6 +152,7 @@ export const DOCUMENT_LABELS = {
     priceWithVat: "Ціна з ПДВ",
     amountWithVat: "Сума з ПДВ",
     itemDescription: "Опис",
+    goodsDescription: "Найменування товару",
     workDescription: "Найменування робіт (послуг)",
     price: "Ціна",
     unitOfMeasure: "Од. вим.",
@@ -190,6 +193,7 @@ export const DOCUMENT_LABELS = {
     fromCustomer: "От Заказчика",
     fromSupplier: "От Поставщика",
     sellerSignature: "Продавец",
+    dispatchedBy: "Отпустил",
     shippedBy: "Отправил",
     receivedBy: "Получил",
     signature: "Подпись",
@@ -221,6 +225,7 @@ export const DOCUMENT_LABELS = {
     priceWithVat: "Цена с НДС",
     amountWithVat: "Сумма с НДС",
     itemDescription: "Описание",
+    goodsDescription: "Наименование товара",
     workDescription: "Наименование работ (услуг)",
     price: "Цена",
     unitOfMeasure: "Ед. изм.",
@@ -261,6 +266,7 @@ export const DOCUMENT_LABELS = {
     fromCustomer: "On behalf of the Customer",
     fromSupplier: "On behalf of the Supplier",
     sellerSignature: "Seller",
+    dispatchedBy: "Released by",
     shippedBy: "Shipped by",
     receivedBy: "Received by",
     signature: "Signature",
@@ -292,6 +298,7 @@ export const DOCUMENT_LABELS = {
     priceWithVat: "Price incl. VAT",
     amountWithVat: "Amount incl. VAT",
     itemDescription: "Description",
+    goodsDescription: "Description of goods",
     workDescription: "Description of work (services)",
     price: "Price",
     unitOfMeasure: "Unit",
@@ -320,9 +327,32 @@ export type StyleLabelOverrides = Record<
  * purchase") that would be wrong on an invoice or an act.
  */
 export const STYLE_LABEL_OVERRIDES: Record<
-  Exclude<GeneratableDocumentType, DocumentType.WAYBILL>,
+  GeneratableDocumentType,
   Record<DocumentLanguage, StyleLabelOverrides>
 > = {
+  waybill: {
+    uk: {
+      invoiceNo: "Номер накладної:",
+      invoiceDate: "Дата накладної:",
+      generatedAt: "Документ сформовано:",
+      thankYou: "Дякуємо за співпрацю!",
+      footerMessage: "Якщо у вас є питання, будь ласка, зв’яжіться з нами.",
+    },
+    ru: {
+      invoiceNo: "Номер накладной:",
+      invoiceDate: "Дата накладной:",
+      generatedAt: "Документ сформирован:",
+      thankYou: "Благодарим за сотрудничество!",
+      footerMessage: "Если у вас есть вопросы, пожалуйста, свяжитесь с нами.",
+    },
+    en: {
+      invoiceNo: "Delivery note No:",
+      invoiceDate: "Delivery note date:",
+      generatedAt: "Document generated:",
+      thankYou: "Thank you for your business!",
+      footerMessage: "If you have any questions, please contact us.",
+    },
+  },
   invoice: {
     uk: {
       invoiceNo: "Номер рахунку:",

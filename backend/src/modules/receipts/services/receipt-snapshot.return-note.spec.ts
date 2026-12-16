@@ -359,6 +359,23 @@ describe("resolveReturnSource", () => {
       });
     });
 
+    it("takes a primary waybill's frozen heading and issue date", async () => {
+      const { manager } = row(DocumentType.WAYBILL, {
+        document: { title: "Видаткова накладна", issueDate: "2026-10-05" },
+        publicProjection: { companyInfo: { receiptTitle: "Custom" } },
+        order: { created_at: "2026-10-01T21:30:00Z" },
+        config: { formatting: { timeZone: "UTC" } },
+      });
+      await expect(
+        resolveReturnSource(manager as never, USER, order, "UTC"),
+      ).resolves.toEqual({
+        kind: "waybill",
+        number: "2026-000004",
+        title: "Видаткова накладна",
+        date: "2026-10-05",
+      });
+    });
+
     it("takes an invoice's frozen heading and issue date, not a recomputed one", async () => {
       const { manager } = row(DocumentType.INVOICE, {
         document: { title: "Рахунок на оплату", issueDate: "2026-10-06" },

@@ -78,7 +78,7 @@ export type RenderSnapshot = {
   sourceRevision: number;
   sourcePreset?: { id: string; revision: number };
   reconstructed?: boolean;
-  /** Every typed document; a waybill snapshot has no such key. Never public. */
+  /** Every typed document; a standard waybill snapshot has no such key. Never public. */
   document?: FrozenDocument;
   /**
    * Which signature/stamp images are embedded in the HTML. Ids and hashes only, never the
@@ -226,7 +226,7 @@ export class DocumentRenderService {
       caps.signoff && branding.allowsSignoff ? signoffSource : {};
     const printedLogo = branding.allowsLogo ? logo : undefined;
     if (document)
-      assertTemplateSupportsDocument(document.request.type, config.templateId);
+      assertTemplateSupportsDocument(document.request, config.templateId);
     const visibleCompany = Object.fromEntries(
       Object.entries(config.company).map(([key, value]) => [
         key,
@@ -255,7 +255,7 @@ export class DocumentRenderService {
     const frozenDocument = document
       ? buildFrozenDocument(document, config, now)
       : undefined;
-    // A typed document has a fixed heading; the user's custom title only applies to waybills.
+    // A typed document has a fixed heading; the user's custom title only applies to standard waybills.
     const title =
       frozenDocument?.title ||
       resolveReceiptTitle(

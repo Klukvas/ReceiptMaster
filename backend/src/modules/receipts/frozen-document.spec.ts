@@ -426,3 +426,39 @@ describe("buildFrozenDocument for a return note", () => {
     expect(replaced.issueDate).toBe(original.issueDate);
   });
 });
+
+describe("primary waybill", () => {
+  const primary = () => context({ type: DocumentType.WAYBILL });
+  it.each([
+    ["uk", "Видаткова накладна"],
+    ["ru", "Расходная накладная"],
+    ["en", "Delivery Note"],
+  ] as const)(
+    "freezes the %s title and empty details",
+    (documentLanguage, title) => {
+      const frozen = buildFrozenDocument(
+        primary(),
+        { ...config, documentLanguage },
+        NOW,
+      );
+      expect(frozen.title).toBe(title);
+      expect(frozen.details).toEqual({});
+    },
+  );
+
+  it.each([
+    ["seller.taxId", { taxId: "" }],
+    ["seller.vatId", { vatPayer: true, vatId: "" }],
+  ] as const)("requires %s", (key, fields) => {
+    const ctx = primary();
+    ctx.seller = { ...ctx.seller, ...fields };
+    expect(() => buildFrozenDocument(ctx, config, NOW)).toThrow(
+      expect.objectContaining({
+        errorCode: "DOCUMENT_REQUISITES_MISSING",
+        statusCode: 422,
+        message: expect.stringContaining("waybill"),
+        details: expect.objectContaining({ fields: [key] }),
+      }),
+    );
+  });
+});

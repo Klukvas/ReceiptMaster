@@ -1,7 +1,13 @@
 import { ReceiptSnapshotService } from "./services/receipt-snapshot.service";
 import { ReceiptArtifactService } from "./services/receipt-artifact.service";
 import { DocumentConfigService } from "../settings/services/document-config.service";
-import { DocumentRenderService } from "./services/document-render.service";
+import { ReceiptsController } from "./receipts.controller";
+import { buildBuyer } from "./document-requisites";
+import {
+  DocumentRenderService,
+  sampleOrder,
+  captureOrder,
+} from "./services/document-render.service";
 import { legacyConfig } from "../settings/document-config";
 // The plan lookup needs a database; these suites are about the document flow, so the
 // account is on the top plan unless a test sets another one.
@@ -160,6 +166,7 @@ describe("ReceiptsService", () => {
     };
     dataSource = {
       manager: {
+        findOne: jest.fn().mockResolvedValue(null),
         query: jest.fn().mockResolvedValue([{ value: 1 }]),
       },
       transaction: jest.fn(),
@@ -221,7 +228,7 @@ describe("ReceiptsService", () => {
       expect(receiptsRepo.findOne).not.toHaveBeenCalled();
     });
 
-    it("names the oldest generated receipt once the account is at the cap", async () => {
+    it("names the oldest receipt and defaults to delete if the waybill lookup misses", async () => {
       receiptsRepo.count = jest.fn().mockResolvedValue(10);
       receiptsRepo.findOne.mockResolvedValue({
         id: "rec-oldest",
@@ -279,6 +286,7 @@ describe("ReceiptsService", () => {
           user_id: mockUser.id,
           status: ReceiptStatus.GENERATED,
           document_type: DocumentType.WAYBILL,
+          content_purged_at: IsNull(),
         },
       });
 
@@ -291,6 +299,18 @@ describe("ReceiptsService", () => {
           document_type: DocumentType.INVOICE,
           content_purged_at: IsNull(),
         },
+      });
+    });
+
+    it("reports a purge when the oldest waybill is primary", async () => {
+      receiptsRepo.count.mockResolvedValue(10);
+      receiptsRepo.findOne.mockResolvedValue({ id: "oldest" });
+      dataSource.manager.findOne.mockResolvedValue({
+        active_snapshot: { document: {} },
+      });
+      await expect(service.getRetention(mockUser)).resolves.toMatchObject({
+        action: "purge",
+        replaces: { id: "oldest" },
       });
     });
 
@@ -517,6 +537,50 @@ describe("ReceiptsService", () => {
     });
   });
 
+  const firstAttempt = {
+    type: DocumentType.WAYBILL,
+    buyer: buildBuyer({ name: "Frozen buyer" }),
+    issueDate: "2025-11-12",
+    vatRatePercent: 17,
+    details: {},
+  };
+
+  // Exercise the real snapshot and requisite checks. Only the final HTML template is stubbed.
+  function useWaybillSnapshots(primary: boolean, templateId = "standard") {
+    const order = { ...sampleOrder(mockUser.id), is_locked: true };
+    const config = legacyConfig(null);
+    config.templateId = templateId;
+    config.company.companyName = "Seller";
+    config.company.companyTaxId = primary ? "12345678" : "";
+    const manager = {
+      findOne: jest.fn(async (entity) => (entity === Order ? order : null)),
+      query: jest.fn(),
+    };
+    const configs = {
+      resolve: async () => ({
+        config,
+        revision: 1,
+        limits: PLAN_LIMITS.business,
+      }),
+      assertTemplate: jest.fn(),
+      lock: jest.fn(),
+      read: async () => ({ revision: 1 }),
+    };
+    const templates = {
+      prepareTemplateData: () => ({}),
+      renderTemplate: async () => "<html></html>",
+    };
+    const real = new ReceiptSnapshotService(
+      { manager } as never,
+      configs as never,
+      { stage: jest.fn(), attach: jest.fn() } as never,
+      new DocumentRenderService(templates as never, undefined, undefined),
+    );
+    snapshots.prepare.mockImplementation(real.prepare.bind(real));
+    snapshots.preflight.mockImplementation(real.preflight.bind(real));
+    return { real, manager, order };
+  }
+
   describe("generateReceipt frozen durable intent", () => {
     function transaction(existing: Partial<Receipt> | null = null) {
       const manager = {
@@ -546,6 +610,130 @@ describe("ReceiptsService", () => {
       );
       return manager;
     }
+    it.each(["legacy route", "generateReceipt", "generic route"])(
+      "issues a standard waybill without tax or VAT IDs via %s",
+      async (path) => {
+        transaction();
+        useWaybillSnapshots(false);
+        if (path === "legacy route")
+          await new ReceiptsController(service).createReceipt("order-1", {
+            user: mockUser,
+          });
+        else if (path === "generateReceipt")
+          await service.generateReceipt("order-1", mockUser);
+        else
+          await service.generateDocument(
+            "order-1",
+            mockUser,
+            DocumentType.WAYBILL,
+          );
+        expect(snapshots.prepare.mock.calls[0][6]).toBeUndefined();
+        expect(
+          snapshots.candidate.mock.calls[0][0].snapshot,
+        ).not.toHaveProperty("document");
+        expect(receiptQueue.dispatch).toHaveBeenCalled();
+      },
+    );
+
+    it("rebuilds a failed primary when retried without details, keeping buyer and issue date", async () => {
+      const existing = {
+        ...mockReceipt,
+        document_type: DocumentType.WAYBILL,
+        status: ReceiptStatus.FAILED,
+        generation_id: "old",
+      };
+      transaction(existing);
+      const { order } = useWaybillSnapshots(true);
+      receiptsRepo.findOne.mockResolvedValue(existing);
+      snapshots.internal.mockResolvedValue({
+        ...existing,
+        pending_snapshot: {
+          order: captureOrder(order),
+          document: firstAttempt,
+        },
+        pending_html: "old",
+      });
+      await service.generateReceipt("order-1", mockUser, {
+        logoAction: "remove",
+      });
+      expect(snapshots.prepare.mock.calls[0][6]).toEqual({
+        type: DocumentType.WAYBILL,
+        details: {},
+        carryOver: {
+          buyer: firstAttempt.buyer,
+          issueDate: firstAttempt.issueDate,
+        },
+      });
+      expect(
+        snapshots.candidate.mock.calls[0][0].snapshot.document,
+      ).toMatchObject({
+        buyer: firstAttempt.buyer,
+        issueDate: firstAttempt.issueDate,
+        details: {},
+      });
+    });
+
+    it("reuses the frozen HTML on a plain retry of a failed primary", async () => {
+      const existing = {
+        ...mockReceipt,
+        document_type: DocumentType.WAYBILL,
+        status: ReceiptStatus.FAILED,
+        generation_id: "old",
+      };
+      const manager = transaction(existing);
+      receiptsRepo.findOne.mockResolvedValue(existing);
+      snapshots.internal.mockResolvedValue({
+        ...existing,
+        pending_snapshot: { document: firstAttempt },
+        pending_html: "frozen",
+      });
+      await service.generateReceipt("order-1", mockUser);
+      expect(snapshots.prepare).not.toHaveBeenCalled();
+      expect(manager.update.mock.calls[0][2]).not.toHaveProperty(
+        "pending_snapshot",
+      );
+    });
+
+    it("refuses an invalid primary waybill amount before numbering", async () => {
+      const { real, order } = useWaybillSnapshots(true);
+      order.total_cents = -1;
+      await expect(
+        real.preflight(
+          mockUser.id,
+          order.id,
+          { logoAction: "keep" },
+          { type: DocumentType.WAYBILL, details: {} },
+        ),
+      ).rejects.toMatchObject({ errorCode: "DOCUMENT_AMOUNT_INVALID" });
+    });
+
+    it("rechecks VAT registration for a primary waybill under the lock", async () => {
+      const { real, manager, order } = useWaybillSnapshots(true);
+      const prepared = await real.prepare(
+        mockUser.id,
+        order.id,
+        "N",
+        { logoAction: "keep" },
+        undefined,
+        undefined,
+        { type: DocumentType.WAYBILL, details: {} },
+      );
+      manager.findOne.mockImplementation(async (entity) =>
+        entity === Order ? order : ({ companyVatPayer: true } as never),
+      );
+      await expect(
+        real.validatePrepared(
+          mockUser.id,
+          order.id,
+          prepared,
+          manager as never,
+        ),
+      ).rejects.toMatchObject({
+        errorCode: "DOCUMENT_REQUISITES_MISSING",
+        details: { fields: ["seller.vatId"] },
+      });
+    });
+
     it("freezes content before committing receipt and identifier-only outbox, then publishes", async () => {
       const manager = transaction();
       const result = await service.generateReceipt("order-1", mockUser);
@@ -1348,6 +1536,79 @@ describe("ReceiptsService", () => {
   });
 
   describe("regenerateReceiptPdf", () => {
+    function replaceWaybill(
+      primary: boolean,
+      style = "standard",
+      failed = false,
+    ) {
+      const { order } = useWaybillSnapshots(primary, style);
+      const snapshot = {
+        order: captureOrder(order),
+        ...(primary ? { document: firstAttempt } : {}),
+      };
+      const active = {
+        ...mockReceipt,
+        document_type: DocumentType.WAYBILL,
+        ...(failed
+          ? {
+              status: ReceiptStatus.FAILED,
+              active_revision: 0,
+              pending_snapshot: snapshot,
+            }
+          : { active_revision: 1, active_snapshot: snapshot }),
+      };
+      snapshots.internal.mockResolvedValue(active);
+      snapshots.validatePrepared.mockResolvedValue(order);
+      dataSource.transaction.mockImplementation(async (callback) =>
+        callback({
+          findOne: async () => active,
+          update: jest.fn(),
+          create: jest.fn(),
+          save: jest.fn(),
+          findOneOrFail: async () => active,
+        }),
+      );
+      return service.regenerateReceiptPdf("receipt-1", mockUser, {
+        mode: "replace",
+        expectedActiveRevision: active.active_revision,
+      });
+    }
+
+    it("replaces a standard waybill without tax or VAT IDs", async () => {
+      await replaceWaybill(false);
+      expect(snapshots.prepare.mock.calls[0][6]).toBeUndefined();
+      expect(snapshots.candidate.mock.calls[0][0].snapshot).not.toHaveProperty(
+        "document",
+      );
+    });
+
+    it("keeps the primary buyer, date, details and VAT rate on replacement", async () => {
+      await replaceWaybill(true);
+      const { buyer, issueDate, details, vatRatePercent } = firstAttempt;
+      expect(snapshots.prepare.mock.calls[0][6]).toEqual({
+        type: DocumentType.WAYBILL,
+        details: {},
+        carryOver: { buyer, issueDate, details, vatRatePercent },
+      });
+      expect(
+        snapshots.candidate.mock.calls[0][0].snapshot.document,
+      ).toMatchObject(firstAttempt);
+    });
+
+    it("uses the pending primary snapshot when replacing a failed first attempt", async () => {
+      await replaceWaybill(true, "standard", true);
+      expect(
+        snapshots.candidate.mock.calls[0][0].snapshot.document,
+      ).toMatchObject(firstAttempt);
+    });
+
+    it("refuses delivery on a primary replacement", async () => {
+      await expect(replaceWaybill(true, "delivery")).rejects.toMatchObject({
+        errorCode: "DOCUMENT_TEMPLATE_UNSUPPORTED",
+      });
+      expect(dataSource.transaction).not.toHaveBeenCalled();
+    });
+
     it("defaults to frozen reproduction and queues a candidate while preserving the active PDF", async () => {
       const active = {
         ...mockReceipt,

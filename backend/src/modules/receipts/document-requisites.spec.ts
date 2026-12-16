@@ -50,7 +50,12 @@ describe("buildSeller", () => {
 
 describe("evaluateRequisites: invoice", () => {
   const check = (seller: ReturnType<typeof buildSeller>) =>
-    evaluateRequisites(DocumentType.INVOICE, seller, buyer, {});
+    evaluateRequisites(
+      { type: DocumentType.INVOICE, details: {} },
+      seller,
+      buyer,
+      {},
+    );
 
   it("passes with name, tax id and IBAN, warning about the soft fields", () => {
     const result = check(buildSeller(company(), {}));
@@ -105,7 +110,7 @@ describe("evaluateRequisites: invoice", () => {
   it("does not warn about a buyer tax id the buyer has", () => {
     const full = buildBuyer({ name: "X", tax_id: "87654321" });
     const result = evaluateRequisites(
-      DocumentType.INVOICE,
+      { type: DocumentType.INVOICE, details: {} },
       buildSeller(company(), {}),
       full,
       {},
@@ -121,11 +126,21 @@ describe("evaluateRequisites: act", () => {
   });
   it("does not need an IBAN but needs the signatory", () => {
     expect(
-      evaluateRequisites(DocumentType.ACT, signed, buyer, {}).missing,
+      evaluateRequisites(
+        { type: DocumentType.ACT, details: {} },
+        signed,
+        buyer,
+        {},
+      ).missing,
     ).toEqual([]);
     const unsigned = buildSeller(company(), {});
     expect(
-      evaluateRequisites(DocumentType.ACT, unsigned, buyer, {}).missing,
+      evaluateRequisites(
+        { type: DocumentType.ACT, details: {} },
+        unsigned,
+        buyer,
+        {},
+      ).missing,
     ).toEqual(["seller.signatoryName", "seller.signatoryPosition"]);
   });
   it("requires the VAT number from a VAT payer, as an invoice does", () => {
@@ -138,7 +153,12 @@ describe("evaluateRequisites: act", () => {
       companyVatPayer: true,
     });
     expect(
-      evaluateRequisites(DocumentType.ACT, payer, buyer, {}).missing,
+      evaluateRequisites(
+        { type: DocumentType.ACT, details: {} },
+        payer,
+        buyer,
+        {},
+      ).missing,
     ).toEqual(["seller.vatId"]);
     const complete = buildSeller(company(), {
       ...signatory,
@@ -146,19 +166,34 @@ describe("evaluateRequisites: act", () => {
       companyVatId: "123456789012",
     });
     expect(
-      evaluateRequisites(DocumentType.ACT, complete, buyer, {}).missing,
+      evaluateRequisites(
+        { type: DocumentType.ACT, details: {} },
+        complete,
+        buyer,
+        {},
+      ).missing,
     ).toEqual([]);
     const nonPayer = buildSeller(company(), {
       ...signatory,
       companyVatPayer: false,
     });
     expect(
-      evaluateRequisites(DocumentType.ACT, nonPayer, buyer, {}).missing,
+      evaluateRequisites(
+        { type: DocumentType.ACT, details: {} },
+        nonPayer,
+        buyer,
+        {},
+      ).missing,
     ).toEqual([]);
   });
   it("warns about the buyer and the contract, and stops when given", () => {
     expect(
-      evaluateRequisites(DocumentType.ACT, signed, buyer, {}).warnings,
+      evaluateRequisites(
+        { type: DocumentType.ACT, details: {} },
+        signed,
+        buyer,
+        {},
+      ).warnings,
     ).toEqual(["buyer.legalName", "buyer.taxId", "details.contractRef"]);
     const known = buildBuyer({
       name: "X",
@@ -166,15 +201,24 @@ describe("evaluateRequisites: act", () => {
       tax_id: "87654321",
     });
     expect(
-      evaluateRequisites(DocumentType.ACT, signed, known, { contractRef: "№1" })
-        .warnings,
+      evaluateRequisites(
+        { type: DocumentType.ACT, details: {} },
+        signed,
+        known,
+        { contractRef: "№1" },
+      ).warnings,
     ).toEqual([]);
   });
 });
 
 describe("evaluateRequisites: sales receipt", () => {
   const check = (seller: ReturnType<typeof buildSeller>) =>
-    evaluateRequisites(DocumentType.SALES_RECEIPT, seller, buyer, {});
+    evaluateRequisites(
+      { type: DocumentType.SALES_RECEIPT, details: {} },
+      seller,
+      buyer,
+      {},
+    );
 
   it("needs only the seller's name, and warns about tax id and VAT status", () => {
     const bare = check(buildSeller(company({ companyTaxId: "" }), {}));
@@ -201,7 +245,12 @@ describe("evaluateRequisites: sales receipt", () => {
 
 describe("evaluateRequisites: packing list", () => {
   const check = (seller: ReturnType<typeof buildSeller>) =>
-    evaluateRequisites(DocumentType.PACKING_LIST, seller, buyer, {});
+    evaluateRequisites(
+      { type: DocumentType.PACKING_LIST, details: {} },
+      seller,
+      buyer,
+      {},
+    );
 
   it("needs only the seller's name and never warns", () => {
     expect(
@@ -219,7 +268,12 @@ describe("evaluateRequisites: packing list", () => {
 
 describe("evaluateRequisites: quote", () => {
   const check = (seller: ReturnType<typeof buildSeller>) =>
-    evaluateRequisites(DocumentType.QUOTE, seller, buyer, {});
+    evaluateRequisites(
+      { type: DocumentType.QUOTE, details: {} },
+      seller,
+      buyer,
+      {},
+    );
 
   it("needs only the seller's name, and warns about tax id, legal form and VAT status", () => {
     const bare = check(buildSeller(company({ companyTaxId: "" }), {}));

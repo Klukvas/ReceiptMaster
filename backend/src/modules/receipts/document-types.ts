@@ -1,3 +1,4 @@
+import type { DocumentRequest, FrozenDocument } from "./frozen-document";
 import { OrderStatus } from "../orders/entities/order.entity";
 import { DocumentType } from "./entities/receipt.entity";
 
@@ -40,9 +41,9 @@ export type DocumentTypeSpec = {
   requiresVatIdForPayer: boolean;
   /** Soft: generation goes ahead and the response/snapshot lists what is absent. */
   warnings: readonly RequisiteKey[];
-  /** Fixed heading in the document language; the waybill keeps the style's own title. */
+  /** Fixed heading in the document language; the standard waybill keeps the style's own title. */
   title?: Record<DocumentLanguage, string>;
-  /** How the typed document is laid out; absent for the waybill. */
+  /** How the typed document is laid out; absent for the standard waybill. */
   layout?: DocumentLayoutSpec;
 };
 
@@ -53,6 +54,7 @@ export type SignatureLabelKey =
   | "fromCustomer"
   | "fromSupplier"
   | "sellerSignature"
+  | "dispatchedBy"
   | "shippedBy"
   | "receivedBy"
   | "returnedBy";
@@ -81,8 +83,8 @@ export type DocumentLayoutSpec = {
    * an unknown status prints nothing about VAT.
    */
   unknownVatNotice?: "vatNotSpecified";
-  /** Header of the items table's description column: works for the act, neutral otherwise. */
-  itemsHeading: "itemDescription" | "workDescription";
+  /** Header of the items table's description column. */
+  itemsHeading: "itemDescription" | "workDescription" | "goodsDescription";
   /** Unit printed in the unit-of-measure column of every line. */
   itemUnit: "unitPiece" | "unitService";
   /** Which of the buyer's addresses leads: the legal one, or the delivery one. */
@@ -379,7 +381,48 @@ export function specFor(type: DocumentType): DocumentTypeSpec {
   return DOCUMENT_TYPE_SPECS[type];
 }
 
-/** Waybill snapshots carry no `document` block; every other type does. */
-export function hasDocumentBlock(type: DocumentType): boolean {
-  return type !== DocumentType.WAYBILL;
+export const PRIMARY_WAYBILL_SPEC = {
+  ...DOCUMENT_TYPE_SPECS[DocumentType.WAYBILL],
+  requiresMoney: true,
+  requiredSeller: ["name", "taxId"],
+  requiresVatIdForPayer: true,
+  warnings: ["seller.vatPayer", "buyer.taxId"],
+  title: {
+    uk: "Видаткова накладна",
+    ru: "Расходная накладная",
+    en: "Delivery Note",
+  },
+  layout: {
+    sellerRole: "supplier",
+    buyerRole: "buyer",
+    payment: false,
+    completionStatement: false,
+    money: true,
+    notice: null,
+    grandTotalLabel: "saleTotal",
+    unknownVatNotice: "vatNotSpecified",
+    itemsHeading: "goodsDescription",
+    itemUnit: "unitPiece",
+    buyerAddress: "legal",
+    signatures: { seller: "dispatchedBy", buyer: "receivedBy", stamp: true },
+    originalMark: false,
+    mandatorySellerRequisites: true,
+    allowedStyles: DOCUMENT_STYLES,
+  },
+} satisfies DocumentTypeSpec;
+
+/** Only a document block can select the primary spec. A type alone cannot distinguish the forms. */
+export function blockSpecFor(
+  source: DocumentRequest | FrozenDocument,
+): DocumentTypeSpec {
+  return source.type === DocumentType.WAYBILL
+    ? PRIMARY_WAYBILL_SPEC
+    : DOCUMENT_TYPE_SPECS[source.type];
+}
+
+/** On a waybill row the frozen block alone determines the form. */
+export function isPrimaryWaybill(
+  snapshot?: { document?: unknown } | null,
+): boolean {
+  return Boolean(snapshot?.document);
 }

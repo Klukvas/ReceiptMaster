@@ -100,6 +100,15 @@ describe("documentGenerationSchema", () => {
   });
   it("takes no details for a waybill", () => {
     expect(
+      documentGenerationSchema.safeParse({ type: "waybill" }).success,
+    ).toBe(true);
+    expect(
+      documentGenerationSchema.safeParse({
+        type: "waybill",
+        details: { form: "primary" },
+      }).success,
+    ).toBe(false);
+    expect(
       documentGenerationSchema.safeParse({ type: "waybill", details: {} })
         .success,
     ).toBe(false);

@@ -1,3 +1,4 @@
+import { Order } from "../../orders/entities/order.entity";
 import { DataSource, EntityManager, IsNull, Not } from "typeorm";
 import { PlanName } from "../../subscription/entities/user-subscription.entity";
 import { UserSubscription } from "../../subscription/entities/user-subscription.entity";
@@ -15,6 +16,8 @@ import { ReceiptSnapshotService } from "./receipt-snapshot.service";
 const USER = "user-1";
 
 type OldRow = {
+  active_snapshot?: { document: object };
+  order_id: string;
   id: string;
   user_id: string;
   pdf_path: string;
@@ -25,6 +28,7 @@ type OldRow = {
 
 const oldRow = (id: string, overrides: Partial<OldRow> = {}): OldRow => ({
   id,
+  order_id: "order-1",
   user_id: USER,
   pdf_path: `object-storage://b/${id}.pdf`,
   replacement_status: null,
@@ -157,10 +161,6 @@ describe("retention after a document is promoted", () => {
 
     const waybills = setup("free", 500, [oldRow("old-1"), oldRow("old-2")]);
     await waybills.enforce(DocumentType.WAYBILL);
-    expect(waybills.manager.find).toHaveBeenCalledWith(
-      Receipt,
-      expect.objectContaining({ take: 1 }),
-    );
     expect(waybills.manager.delete).toHaveBeenCalledTimes(1);
   });
 
@@ -184,6 +184,76 @@ describe("retention after a document is promoted", () => {
     await enforce(DocumentType.INVOICE);
 
     expect(receiptUpdates()).toEqual([]);
+  });
+
+  it("purges the first primary waybill on the eleventh free issue and keeps its order locked", async () => {
+    const { enforce, manager, receiptUpdates, leases } = setup("free", 11, [
+      oldRow("old-1", { active_snapshot: { document: {} } }),
+    ]);
+    await enforce(DocumentType.WAYBILL);
+    for (const query of [manager.count, manager.find])
+      expect(query).toHaveBeenCalledWith(
+        Receipt,
+        expect.objectContaining({
+          where: expect.objectContaining({
+            document_type: DocumentType.WAYBILL,
+            content_purged_at: IsNull(),
+          }),
+        }),
+      );
+    expect(manager.findOne).toHaveBeenCalledWith(Receipt, {
+      select: ["id", "active_snapshot"],
+      where: {
+        id: "old-1",
+        user_id: USER,
+        document_type: DocumentType.WAYBILL,
+        content_purged_at: IsNull(),
+      },
+    });
+    expect(manager.delete).not.toHaveBeenCalled();
+    expect(leases.retire).toHaveBeenCalledTimes(1);
+    expect(receiptUpdates()[0][2]).toMatchObject({
+      content_purged_at: expect.any(Date),
+      pdf_path: null,
+      html_snapshot: null,
+      public_token: null,
+    });
+    expect(receiptUpdates()[0][2]).not.toHaveProperty("active_snapshot");
+    expect(manager.update).toHaveBeenCalledWith(
+      Order,
+      { id: "order-1", user_id: USER },
+      { is_locked: true },
+    );
+  });
+
+  it("leaves a primary waybill being replaced intact", async () => {
+    const { enforce, manager, receiptUpdates, leases } = setup("free", 11, [
+      oldRow("old-1", {
+        active_snapshot: { document: {} },
+        replacement_status: "processing",
+      }),
+    ]);
+    await enforce(DocumentType.WAYBILL);
+    expect(receiptUpdates()).toEqual([]);
+    expect(manager.delete).not.toHaveBeenCalled();
+    expect(leases.retire).not.toHaveBeenCalled();
+  });
+
+  it("skips a primary replacement and retires only the next oldest waybill at eleven", async () => {
+    const { enforce, manager, receiptUpdates, leases } = setup("free", 11, [
+      oldRow("c", {
+        active_snapshot: { document: {} },
+        replacement_status: "processing",
+      }),
+      oldRow("b", { active_snapshot: { document: {} } }),
+      oldRow("a"),
+    ]);
+
+    await enforce(DocumentType.WAYBILL);
+
+    expect(receiptUpdates().map(([, where]) => where.id)).toEqual(["b"]);
+    expect(manager.delete).not.toHaveBeenCalled();
+    expect(leases.retire).toHaveBeenCalledTimes(1);
   });
 
   it("deletes the oldest waybill over the limit, as before", async () => {
