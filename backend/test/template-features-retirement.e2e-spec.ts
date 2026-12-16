@@ -344,7 +344,8 @@ describe("FIX4 actual service receipt retirement wait-for graph", () => {
     const { b } = await setup();
     const locks = new Locks(),
       m = installTransactions(locks, () => "R");
-    const selected = [{ ...b, id: "C0" }, b];
+    // Candidates arrive oldest first and one is retired per promotion: B is the one retired.
+    const selected = [b, { ...b, id: "C0" }];
     await f.artifacts.repair("B", TENANT);
     await f.db.manager.update(
       Receipt,
