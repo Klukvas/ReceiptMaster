@@ -7,6 +7,7 @@ import {
   suma,
   invoice,
   act,
+  waybill,
   fop,
   receipt,
   quote,
@@ -84,6 +85,10 @@ const prerenderedRoutes: readonly PrerenderedRoute[] = [
     page: preloadablePage(() => import("../pages/tools/ActToolPage")),
   },
 
+  {
+    path: waybill.path,
+    page: preloadablePage(() => import("../pages/tools/WaybillToolPage")),
+  },
   {
     path: fop.path,
     page: preloadablePage(() => import("../pages/tools/InvoiceFopToolPage")),

@@ -1,9 +1,5 @@
 import type { CompanyInfo, Recipient } from "./api";
-import {
-  DOCUMENT_TYPE_META,
-  type DocumentTypeMeta,
-  type GeneratableType,
-} from "./document-types";
+import type { DocumentTypeMeta } from "./document-types";
 import {
   inferTaxIdKind,
   isTaxIdKind,
@@ -64,12 +60,11 @@ function presenceOf(
  * It lets the form warn before the request; the server stays the authority.
  */
 export function forecastRequisites(
-  type: GeneratableType,
+  meta: DocumentTypeMeta,
   company: CompanyInfo,
   buyer: BuyerRequisites,
   contractRef = "",
 ): RequisiteGaps {
-  const meta: DocumentTypeMeta = DOCUMENT_TYPE_META[type];
   const presence = presenceOf(company, buyer, contractRef);
   const required = [
     ...meta.requiredSeller.map((field) => `seller.${field}`),

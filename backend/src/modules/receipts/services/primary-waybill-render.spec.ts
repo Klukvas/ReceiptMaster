@@ -13,7 +13,12 @@ const order: FrozenOrder = {
   subtotal_cents: 12000,
   total_cents: 12000,
   created_at: "2026-10-10T12:34:00.000Z",
-  recipient: { name: "Покупець", address: "Львів" },
+  recipient: {
+    name: "Покупець",
+    address: "Львів",
+    email: "private@example.test",
+    phone: "+380501234567",
+  },
   items: [
     {
       product_name: "<script>item</script>",
@@ -33,6 +38,8 @@ describe("primary waybill HTML", () => {
   const render = (templateId: string, language: DocumentLanguage = "uk") => {
     const config = legacyConfig({ templateLanguage: language } as UserSettings);
     config.templateId = templateId;
+    config.visibility.recipientEmail = true;
+    config.visibility.recipientPhone = true;
     config.company.companyName = "Продавець";
     config.company.companyTaxId = "12345678";
     const request: DocumentRequest = {
@@ -88,6 +95,8 @@ describe("primary waybill HTML", () => {
         "&lt;script&gt;item&lt;/script&gt;",
       ];
       expect(expected.filter((text) => !html.includes(text))).toEqual([]);
+      expect(html).not.toContain(order.recipient.email);
+      expect(html).not.toContain(order.recipient.phone);
       expect(html).not.toMatch(
         /15 жовтня 2026 р\.[, ]+\d\d:|10 жовтня 2026|Дякуємо за покупку!|Реквізити для оплати|Оригінал|class="signoff"|<script>(buyer|item)/,
       );

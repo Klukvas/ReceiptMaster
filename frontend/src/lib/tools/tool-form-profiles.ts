@@ -21,6 +21,17 @@ export const profiles = {
     isForeign: false,
     defaultBuyer: "",
   },
+  "vydatkova-nakladna": {
+    legends: ["Постачальник", "Покупець"],
+    needsIban: false,
+    needsSignatory: false,
+    showsBankDetails: false,
+    hasInvoiceTerms: false,
+    hasActDetails: false,
+    hasQuote: false,
+    isForeign: false,
+    defaultBuyer: "",
+  },
   "tovarnyi-chek": {
     legends: ["Продавець", "Покупець"],
     needsIban: false,

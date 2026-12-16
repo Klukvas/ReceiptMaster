@@ -1,6 +1,6 @@
 # API Reference
 
-**Last Updated:** 2026-12-16 17:48 EET
+**Last Updated:** 2026-12-16 21:14 EET
 
 **Total Endpoints:** 113 HTTP operations across 18 controllers; 112 operations on 84 paths are in the OpenAPI contract (the signed Creem webhook is excluded from Swagger). This reference covers all controllers exhaustively.
 
@@ -1192,24 +1192,27 @@ Forces standard template regardless of user's template setting.
 
 ---
 
-### Create Document (waybill, invoice, act)
+### Create Document
 
 **POST** `/receipts/orders/:orderId/documents`
 
-Generic generation for the supported types. `/receipts/orders/:orderId/receipt*` stay as they were and always create a waybill. The body is the JSON/multipart draft envelope (`payload` field + optional `logo`), validated by `documentGenerationSchema`:
+Generic generation for the supported types. `/receipts/orders/:orderId/receipt*` create standard waybills and preserve the original form on retry. The body is the JSON/multipart draft envelope (`payload` field + optional `logo`), validated by `documentGenerationSchema`:
 
 ```typescript
 {
   type: "waybill" | "invoice" | "act" | "sales_receipt" | "packing_list" | "quote" | "return_note",     // required
   // design fields, as in POST /receipts/orders/:orderId/receipt
   config?, presetId?, presetRevision?, overrides?, logoAction?: "keep" | "replace" | "remove",
-  details?: InvoiceDetails | ActDetails | QuoteDetails | ReturnNoteDetails    // invoice, act, quote (default {}) and return_note (required)
+  details?: WaybillDetails | InvoiceDetails | ActDetails | QuoteDetails | ReturnNoteDetails    // invoice, act, quote (default {}) and return_note (required)
 }
+WaybillDetails = { form: "primary" }  // omit details for standard
 InvoiceDetails = { dueDate?: "YYYY-MM-DD", paymentTermDays?: 1..365 }  // at most one of the two
 ActDetails     = { contractRef?: string (1..200, trimmed), completionText?: string (1..300, trimmed), period?: { from, to } }  // ISO dates, from <= to; completionText replaces the printed "work completed in full" sentence (default: the language's standard sentence), frozen into snapshot.document.details and kept by a replacement
 QuoteDetails   = { validUntil?: "YYYY-MM-DD", paymentTerms?: string, deliveryTerms?: string }  // terms trimmed, 1..300 chars; strict (dueDate / paymentTermDays are a 400)
 ReturnNoteDetails = { lines: { orderItemId: uuid, qty: int >= 1 }[] (1..200, each orderItemId once), reason?: string }  // reason trimmed, 1..300; strict; no default
 ```
+
+For a confirmed order, `{"type":"waybill"}` requests the standard form. `{"type":"waybill","details":{"form":"primary"}}` requests the primary form on any plan. Empty details, extra keys and other form values return 400 `VALIDATION_ERROR`. Both forms share the order slot and number series. Primary waybills require a seller name, tax ID and, for VAT payers, VAT ID (422 `DOCUMENT_REQUISITES_MISSING`). They use a fixed heading and the four typed styles, including `standard` on Free.
 
 `type` is read first: an unknown value is `400 VALIDATION_ERROR`. `sales_receipt` (товарний чек, **not a fiscal document**; shows the notice, items, totals, VAT, amount in words, seller signature) and `packing_list` (пакувальний лист; items and quantities only, **no prices, sums or VAT** in the PDF, the stored HTML or the public projection) take no `details` (a `details` key is `400 VALIDATION_ERROR`). The sales receipt's last total line is the neutral "Всього" / "Всего" / "Total" (not "Всього до сплати": the goods are paid at the sale). An invoice, act, sales receipt or packing list needs a CONFIRMED order (otherwise `400 ORDER_CANNOT_BE_MODIFIED`), on any plan.
 
@@ -1231,14 +1234,15 @@ An invoice's due date is `issueDate` (the generation day in the document's time 
 - 400 `DOCUMENT_TYPE_NOT_SUPPORTED`, `VALIDATION_ERROR`, `ORDER_CANNOT_BE_MODIFIED`
 - 429 `RATE_LIMITED` — more than 20 issuing requests a minute from this user
 - 400 `VALIDATION_ERROR` (`details.dueDate`) — an invoice `dueDate` more than 365 days after the issue date (the same ceiling as `paymentTermDays`) or before it (`INVOICE_DUE_DATE_BEFORE_ISSUE_DATE`)
-- 400 `DOCUMENT_TEMPLATE_UNSUPPORTED` — the selected style is not in the type's `layout.allowedStyles` (invoice, act, sales receipt, packing list and quote: `standard`, `classic`, `minimal`, `corporate`; every other style, including `delivery` which prints no amounts and `compact` which cannot show the IBAN, is refused). `GET /settings/templates` lists the types a style can carry in `capabilities.documentTypes`
+- 400 `DOCUMENT_TEMPLATE_UNSUPPORTED` — the selected style is not in the type's `layout.allowedStyles` (primary waybill, invoice, act, sales receipt, packing list, return note and quote: `standard`, `classic`, `minimal`, `corporate`; every other style, including `delivery` which prints no amounts and `compact` which cannot show the IBAN, is refused). `GET /settings/templates` lists the types a style can carry in `capabilities.documentTypes`
 - 402 `TEMPLATE_PLAN_RESTRICTED`
 - 404 `ORDER_NOT_FOUND`
+- 409 `WAYBILL_FORM_CONFLICT` — the requested form differs from the first attempt on a failed, processing or generated waybill. Checked before preflight. A voided waybill always returns 409 `RECEIPT_ALREADY_EXISTS`.
 - 409 `DOCUMENT_ALREADY_EXISTS` (a live document of this type already exists, never for `return_note`; or a voided waybill/sales receipt/packing list: those types are not reissued; a voided invoice, act or quote is not a conflict and the next request issues a new one under a new number) — a waybill sent here keeps `RECEIPT_ALREADY_EXISTS`; also 409 when the order, defaults, preset or the buyer's requisites changed while preparing
 - 409 `DOCUMENT_NUMBERS_EXHAUSTED` — the type's number counter has reached the largest possible number (2147483647); nothing is issued
 - 422 `DOCUMENT_AMOUNT_INVALID` — the order total or currency cannot be printed (e.g. a lowercase or non-ISO currency code); checked in preflight, so no number is drawn.
 - 422 `RETURN_QUANTITY_EXCEEDED` — a `return_note` asks for more of a line than is left to return (`qty - returned_qty`); `items` lists each short line with `requested` and `remaining`.
-- 422 `DOCUMENT_REQUISITES_MISSING` — body `{ error, errorCode, fields: string[], warnings: string[] }`. `fields` blocks generation: invoice needs `seller.name`, `seller.taxId` (with a determinable ЄДРПОУ/РНОКПП kind), `seller.iban` (valid UA IBAN), and `seller.vatId` when `companyVatPayer` is true; act needs `seller.name`, `seller.taxId`, `seller.signatoryName`, `seller.signatoryPosition`, and `seller.vatId` when `companyVatPayer` is true (as an invoice does); sales receipt needs `seller.name` (and `seller.vatId` for a VAT payer); packing list needs `seller.name`; quote needs `seller.name` (and `seller.vatId` for a VAT payer). `warnings` lists absent soft fields (invoice: `seller.bankName`, `seller.legalForm`, `seller.vatPayer`, `buyer.taxId`; act: `buyer.legalName`, `buyer.taxId`, `details.contractRef`; sales receipt: `seller.taxId`, `seller.vatPayer`; packing list: none; quote: `seller.taxId`, `seller.legalForm`, `seller.vatPayer`); they are also stored in the snapshot. Required seller fields are checked on the stored values and ignore the visibility switches. The document PDF honours the switches `companyAddress`, `companyTaxId` (seller address / tax code) and `recipientAddress` (delivery address of a packing list), except that invoice and act always print the seller's address and tax code. Corporate prints its "Original" mark on invoice, act and packing list only (not on sales receipt, quotation, return note).
+- 422 `DOCUMENT_REQUISITES_MISSING` — body `{ error, errorCode, fields: string[], warnings: string[] }`. `fields` blocks generation: primary waybill needs `seller.name`, `seller.taxId` and `seller.vatId` for a VAT payer. An invoice needs `seller.name`, `seller.taxId` (with a determinable ЄДРПОУ/РНОКПП kind), `seller.iban` (valid UA IBAN), and `seller.vatId` when `companyVatPayer` is true; act needs `seller.name`, `seller.taxId`, `seller.signatoryName`, `seller.signatoryPosition`, and `seller.vatId` when `companyVatPayer` is true (as an invoice does); sales receipt needs `seller.name` (and `seller.vatId` for a VAT payer); packing list needs `seller.name`; quote needs `seller.name` (and `seller.vatId` for a VAT payer). `warnings` lists absent soft fields (primary waybill: `seller.vatPayer`, `buyer.taxId`; invoice: `seller.bankName`, `seller.legalForm`, `seller.vatPayer`, `buyer.taxId`; act: `buyer.legalName`, `buyer.taxId`, `details.contractRef`; sales receipt: `seller.taxId`, `seller.vatPayer`; packing list: none; quote: `seller.taxId`, `seller.legalForm`, `seller.vatPayer`); they are also stored in the snapshot. Required seller fields are checked on the stored values and ignore the visibility switches. The document PDF honours the switches `companyAddress`, `companyTaxId` (seller address / tax code) and `recipientAddress` (delivery address of a packing list), except that primary waybill, invoice and act always print the seller's address and tax code. Corporate prints its "Original" mark on standard waybills, invoices, acts and packing lists. Primary waybills omit it.
 
 The requisites, issue/due/validity dates, title and the VAT rate (`vatRatePercent`, 20 today, kept by a replacement) are frozen in `snapshot.document`, which is never part of the public projection. The public **JSON** (`GET /public/receipts/:token`) is unchanged: it shows the seller's IBAN and tax code only as the style's visibility settings allow, exactly as for a waybill, and never the buyer's IBAN/tax id, the seller's VAT id (ІПН), the signatory, VAT amounts or the amount in words. For a packing list the public JSON has `money: false`, no `subtotal_cents`/`total_cents`, and items with only `product_name` and `qty`. The **PDF** behind `GET /public/receipts/:token/pdf` is the document itself and carries every requisite the invoice or act prints (both parties' codes and addresses, the payment details, the ІПН, the signatory); anyone holding the link can download it, so revoke the share token to withdraw it.
 
@@ -1290,7 +1294,7 @@ type DocumentListItem = ReceiptProjection & {
 
 **GET** `/receipts/retention` (requires auth)
 
-How close the account is to the retention cap (10 generated documents of a document type) and which document promoting the next one of that type would delete, so the UI can ask first. `replaces` is always `null` for `invoice`, `act` and `return_note`: they are never evicted and the cap is not enforced for them. Declared before `GET /receipts/:id`.
+Reports the plan cap and the oldest candidate for retirement. Both waybill forms count together. A standard candidate is deleted. A primary candidate loses its PDF but keeps its row, number and order lock. Purged records no longer count. Declared before `GET /receipts/:id`.
 
 **Query Params:**
 - `type` (optional): one of `waybill`, `invoice`, `quote`, `act`, `sales_receipt`, `packing_list`, `return_note`. Defaults to `waybill`; any other value returns 400 `VALIDATION_ERROR`.
@@ -1298,8 +1302,9 @@ How close the account is to the retention cap (10 generated documents of a docum
 **Response** (200):
 ```typescript
 {
-  limit: number,               // 10
-  count: number,               // generated documents of that type the account holds
+  limit: number | null,        // null for unlimited retention
+  count: number,               // generated documents with content
+  action: "delete" | "purge",
   replaces: { id: string, number: string, order_id: string } | null  // oldest document of that type once count >= limit
 }
 ```
@@ -1509,7 +1514,7 @@ Returns current plan and usage metrics.
 | `DOCUMENT_TYPE_PLAN_RESTRICTED` | `documentType` | `POST /receipts/orders/:orderId/documents`, `replace` regeneration |
 | `PLAN_FEATURE_RESTRICTED` | `feature` | logo or signature/stamp upload, numbering update, enabling auto-receipt, supplier create/update and linking, `GET /products/low-stock`, `GET /products/stock-value`, dashboard routes |
 
-HTTP 410 `DOCUMENT_CONTENT_PURGED` (`id`) answers download, share and regeneration of an invoice,
+HTTP 410 `DOCUMENT_CONTENT_PURGED` (`id`) answers download, share and regeneration of a primary waybill, invoice,
 act or return note whose file the plan's retention limit removed; such a document has
 `purged: true` in every projection. `GET /receipts/retention` returns
 `{ limit: number | null, count, action: "delete" | "purge", replaces }`.
@@ -2196,7 +2201,7 @@ The error text is `Validation error for <kind>: Use a PNG or JPEG image, 32 to 4
 
 ## Public Tools
 
-`POST /public/tools/documents` accepts anonymous JSON and returns a PDF for one of five generators. Objects reject unknown keys. Strings are trimmed and reject control, format, private-use and unpaired surrogate characters.
+`POST /public/tools/documents` accepts anonymous JSON and returns a PDF for one of six generators. Objects reject unknown keys. Strings are trimmed and reject control, format, private-use and unpaired surrogate characters.
 
 | Field | Accepted value |
 |---|---|
@@ -2215,6 +2220,7 @@ The error text is `Validation error for <kind>: Use a PNG or JPEG image, 32 to 4
 |---|---|---|---|
 | `rakhunok-na-oplatu` | Ukrainian invoice, UAH, `rakhunok-` | `seller.iban` | `act`, `quote`, `currency`, `seller.swift` |
 | `akt-vykonanykh-robit` | Ukrainian act, UAH, `akt-` | `seller.signatoryName`, `seller.signatoryPosition` | `invoice`, `quote`, `currency`, `seller.swift` |
+| `vydatkova-nakladna` | Ukrainian primary waybill, UAH, `nakladna-` | Base fields only | `invoice`, `act`, `quote`, `currency`, `seller.swift`, `seller.iban`, `seller.bankName` |
 | `tovarnyi-chek` | Ukrainian non-fiscal sales receipt, UAH, `chek-` | None | `invoice`, `act`, `quote`, `currency`, `seller.swift` |
 | `komertsiyna-propozytsiya` | Ukrainian quote, UAH, `kp-` | None | `invoice`, `act`, `currency`, `seller.swift` |
 | `invoice-fop` | English invoice, USD or EUR, `invoice-` | `currency`, `seller.iban`, `seller.bankName`, `seller.swift`, `seller.address`, `buyer.address`, `seller.vatPayer: false` | `act`, `quote`, `seller.vatId`, `buyer.taxId` |

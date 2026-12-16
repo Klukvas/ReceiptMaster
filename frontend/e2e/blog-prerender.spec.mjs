@@ -232,6 +232,7 @@ export const run = async () => {
       ["amount-in-words-invoice", "suma-propysom"],
       ["invoice-numbering-rules", "rakhunok-na-oplatu"],
       ["act-of-completed-work", "akt-vykonanykh-robit"],
+      ["how-to-fill-in-a-waybill", "vydatkova-nakladna"],
       ["pdf-receipt-templates", "tovarnyi-chek"],
       ["how-to-write-a-quotation", "komertsiyna-propozytsiya"],
       ["digital-invoicing-eu", "invoice-fop"],

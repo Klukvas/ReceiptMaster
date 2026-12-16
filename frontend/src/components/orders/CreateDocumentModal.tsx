@@ -31,11 +31,10 @@ import {
 import { focusDetailsField } from "../../lib/document-field-focus";
 import { forecastRequisites } from "../../lib/document-requisites";
 import {
-  DOCUMENT_TYPE_META,
+  metaFor,
   documentOf,
   isMultiplePerOrder,
-  type CreatableType,
-  type DocumentTypeMeta,
+  type CreateTarget,
 } from "../../lib/document-types";
 import { useCompanyInfo } from "../../hooks/useCompanyInfo";
 import { useCreateDocument } from "../../hooks/useCreateDocument";
@@ -58,7 +57,7 @@ import { ReturnNoteFields } from "./ReturnNoteFields";
 
 type CreateDocumentModalProps = {
   order: Order;
-  type: CreatableType;
+  type: CreateTarget;
   onClose: () => void;
 };
 
@@ -104,7 +103,8 @@ export function CreateDocumentModal({
   const company = useCompanyInfo();
   const createDocument = useCreateDocument();
   const queryClient = useQueryClient();
-  const design = useTemplateChoice(type);
+  const meta = metaFor(type);
+  const design = useTemplateChoice(meta.styleType);
   const { status: planStatus } = useSubscription();
   // One lock stands for every locked design; it names the plan that opens the first of them.
   const lockedDesignId = easiestTemplateToUnlock(
@@ -178,8 +178,8 @@ export function CreateDocumentModal({
     if (firstField) focusDetailsField(firstField);
   }, [fieldErrors]);
 
-  const meta: DocumentTypeMeta = DOCUMENT_TYPE_META[type];
   const { labelKey, details, createNoteKey } = meta;
+  const autofocusDesignPicker = details === null || details === "waybill";
   const label = t(labelKey);
   const isBusy = createDocument.isPending || isCheckingRetention;
   const recipient = order.recipient;
@@ -190,7 +190,7 @@ export function CreateDocumentModal({
 
   const forecast =
     company.data &&
-    forecastRequisites(type, company.data, recipient, actForm.contractRef);
+    forecastRequisites(meta, company.data, recipient, actForm.contractRef);
   const gaps = refusal
     ? { fields: refusal.fields, warnings: refusal.warnings }
     : forecast;
@@ -243,6 +243,7 @@ export function CreateDocumentModal({
     // order as it is now.
     if (
       code === ErrorCode.DOCUMENT_ALREADY_EXISTS ||
+      code === ErrorCode.WAYBILL_FORM_CONFLICT ||
       code === ErrorCode.RETURN_QUANTITY_EXCEEDED
     )
       void queryClient.invalidateQueries({ queryKey: ["orders"] });
@@ -365,7 +366,7 @@ export function CreateDocumentModal({
           <select
             id="document-design"
             className={selectClass}
-            data-autofocus={details === null || undefined}
+            data-autofocus={autofocusDesignPicker || undefined}
             value={design.selectedId}
             disabled={design.options.length === 0}
             onChange={(event) => design.choose(event.target.value)}

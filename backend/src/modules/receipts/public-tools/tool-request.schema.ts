@@ -165,6 +165,11 @@ const rules: Record<ToolDocument, Rule> = {
     if (buyer.taxId !== undefined) invalid("buyer", "taxId");
     if (act) invalid("act");
   },
+  "vydatkova-nakladna": (request, invalid) => {
+    rejectInvoiceAndAct(request, invalid);
+    if (request.seller.iban !== undefined) invalid("seller", "iban");
+    if (request.seller.bankName !== undefined) invalid("seller", "bankName");
+  },
   "tovarnyi-chek": rejectInvoiceAndAct,
   "komertsiyna-propozytsiya": (request, invalid, issue) => {
     rejectInvoiceAndAct(request, invalid);

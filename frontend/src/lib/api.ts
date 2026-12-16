@@ -458,9 +458,12 @@ export const dashboardApi = {
     api.get<TotalTurnover>("/orders/dashboard/total-turnover", { params }),
 };
 
+type DefaultedFields<T> = "logoAction" | (
+  T extends { type: "invoice" | "act" | "quote" } ? "details" : never
+);
+
 type RequestWithDefaults<T> = T extends unknown
-  ? Omit<T, "logoAction" | "details"> &
-      Partial<Pick<T, Extract<keyof T, "logoAction" | "details">>>
+  ? Omit<T, DefaultedFields<T>> & Partial<Pick<T, Extract<keyof T, DefaultedFields<T>>>>
   : never;
 
 /** DocumentGenerationRequest as sent: the server fills in `logoAction` and `details` when absent. */

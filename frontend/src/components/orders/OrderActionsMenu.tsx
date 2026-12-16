@@ -23,9 +23,9 @@ import { useMenuPosition } from "../../hooks/useMenuPosition";
 import {
   activeDocument,
   canCreate,
-  CREATABLE_TYPES,
-  DOCUMENT_TYPE_META,
-  type CreatableType,
+  createTargets,
+  metaFor,
+  type CreateTarget,
   waybillOf,
 } from "../../lib/document-types";
 
@@ -142,7 +142,7 @@ export const OrderActionsMenu: React.FC<OrderActionsMenuProps> = ({
   const { t } = useTranslation();
   const [isOpen, setIsOpen] = useState(false);
   const [customizing, setCustomizing] = useState(false);
-  const [creating, setCreating] = useState<CreatableType | null>(null);
+  const [creating, setCreating] = useState<CreateTarget | null>(null);
   const { status: subscriptionStatus } = useSubscription();
   const documentTypeLockHint = usePlanLockHint("documentTypes");
   const upgradePrompt = useUpgradePrompt();
@@ -215,11 +215,9 @@ export const OrderActionsMenu: React.FC<OrderActionsMenuProps> = ({
       className: baseItem,
     });
 
-    const creatableTypes = CREATABLE_TYPES.filter((type) =>
-      canCreate(order, type),
-    );
+    const creatableTypes = createTargets(order);
     const createItems: MenuItem[] = creatableTypes.map((type, position) => {
-      const meta = DOCUMENT_TYPE_META[type];
+      const meta = metaFor(type);
       // A type outside the plan stays listed; choosing it explains which plan has it.
       const isAllowed = isDocumentTypeAllowed(subscriptionStatus, type);
       const menuLabel = t("documents.menuItem", { type: t(meta.labelKey) });

@@ -12,7 +12,12 @@ import { DocumentRenderService } from "../services/document-render.service";
 import { PlaywrightPdfGenerator } from "../services/playwright-pdf-generator.service";
 import { PublicToolsController } from "./public-tools.controller";
 import { PublicToolLimiter } from "./public-tool-limiter";
-import { chekBody, kpBody, fopBody } from "./public-tools.fixtures";
+import {
+  nakladnaBody,
+  chekBody,
+  kpBody,
+  fopBody,
+} from "./public-tools.fixtures";
 
 describe("public catalogue downloads", () => {
   let app: NestExpressApplication;
@@ -54,6 +59,7 @@ describe("public catalogue downloads", () => {
       .set("X-Forwarded-For", ip)
       .send(body);
   it.each([
+    [nakladnaBody, "nakladna"],
     [chekBody, "chek"],
     [kpBody, "kp"],
     [fopBody, "invoice"],
@@ -73,6 +79,21 @@ describe("public catalogue downloads", () => {
       field,
     });
   }
+
+  it("rejects banking details on a primary waybill", () =>
+    rejected(
+      { ...nakladnaBody, seller: { ...nakladnaBody.seller, bankName: "Bank" } },
+      "seller.bankName",
+      "192.0.2.5",
+    ));
+
+  it.each([
+    ["invoice", { invoice: {} }],
+    ["act", { act: {} }],
+    ["seller.swift", { seller: { ...nakladnaBody.seller, swift: "PBANUA2X" } }],
+  ] as const)("returns the rejected waybill field %s", (field, patch) =>
+    rejected({ ...nakladnaBody, ...patch }, field, "192.0.2.6"),
+  );
 
   it("redacts out-of-range quote dates", () =>
     rejected(

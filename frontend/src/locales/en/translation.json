@@ -1299,6 +1299,7 @@
     "tooManyRequests": "Too many attempts. Wait a minute and try again.",
     "unknownError": "Unknown error occurred",
     "documentRequisitesMissing": "Some requisites required for this document are missing",
+    "waybillFormConflict": "This order already has a delivery note in a different format. Use the existing delivery note.",
     "documentAlreadyExists": "A document of this type already exists for this order",
     "documentTemplateUnsupported": "This design cannot be used for this document type",
     "documentTypeNotSupported": "This document type is not supported",
@@ -1506,6 +1507,7 @@
     }
   },
   "documentTypes": {
+    "waybill_primary": "Delivery Note (primary document)",
     "waybill": "Waybill",
     "invoice": "Invoice",
     "act": "Act of Completed Work",
@@ -1525,6 +1527,7 @@
     "created": "Generating the document: {{type}}",
     "design": "Document design",
     "notes": {
+      "waybill_primary": "Choose one waybill form per order. Automatic and one-click creation use the standard form. When you exceed your plan’s waybill limit, the oldest primary waybill loses its PDF but keeps its record and number.",
       "quote": "A quote is not an invoice and does not lock the order. To send an updated one, void the current quote and create a new one.",
       "sales_receipt": "This is not a fiscal document: it confirms a sale but does not replace a fiscal register receipt.",
       "packing_list": "A packing list shows no prices. Once it is created, the order is locked against editing.",

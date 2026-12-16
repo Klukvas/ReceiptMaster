@@ -26,6 +26,7 @@ export const QUOTE_MAX_VALIDITY_DAYS = 365;
 export const INVOICE_MAX_TERM_DAYS = 365;
 
 export type DocumentDetailsInput = {
+  form?: "primary";
   dueDate?: string;
   paymentTermDays?: number;
   contractRef?: string;

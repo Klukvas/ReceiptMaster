@@ -128,6 +128,7 @@ export function checkHelpers(results) {
   };
   const build = (slug) => buildToolDocumentRequest(slug, form, "2026-12-16");
   const { tools, receipt, quote } = load("../src/lib/tools/tool-registry.ts");
+  assert.equal(tools.length, 8);
   for (const tool of tools)
     assert.equal(relatedToolFor(tool.relatedPosts[0])?.slug, tool.slug);
   assert.deepEqual(
@@ -137,11 +138,36 @@ export function checkHelpers(results) {
     {
       "rakhunok-na-oplatu": "rakhunok",
       "akt-vykonanykh-robit": "akt",
+      "vydatkova-nakladna": "nakladna",
       "invoice-fop": "invoice",
       "tovarnyi-chek": "chek",
       "komertsiyna-propozytsiya": "kp",
     },
   );
+  const nakladna = buildToolDocumentRequest(
+    "vydatkova-nakladna",
+    {
+      ...form,
+      fields: {
+        ...form.fields,
+        "seller.iban": "ignored",
+        "seller.bankName": "ignored",
+        "seller.swift": "ignored",
+        currency: "USD",
+        "invoice.paymentTermDays": "7",
+        "act.contractRef": "ignored",
+        "quote.paymentTerms": "ignored",
+      },
+    },
+    "2026-12-16",
+  );
+  assert.deepEqual(nakladna.errors, {});
+  assert.deepEqual(JSON.parse(JSON.stringify(nakladna.request)), {
+    tool: "vydatkova-nakladna",
+    seller: { name: "ФОП Тест", taxId: "12345678", vatPayer: false },
+    buyer: { name: "Замовник" },
+    items: [{ name: "Послуга", qty: 2, unitPriceCents: 435 }],
+  });
   assert.deepEqual(build(receipt.slug).errors, {});
   const checkQuote = (fields) =>
     buildToolDocumentRequest(

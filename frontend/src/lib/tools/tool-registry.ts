@@ -1,18 +1,19 @@
 const defaultLabel =
   "Рахунки з автонумерацією і збереженими клієнтами — безкоштовно";
-export const [hub, suma, invoice, act, fop, receipt, quote, vat] = [
+export const [hub, suma, invoice, act, waybill, fop, receipt, quote, vat] = [
   {
     slug: "",
     path: "/tools",
     title: "Безкоштовні генератори документів для ФОП — ReceiptMaster",
     description:
-      "Рахунок на оплату, акт, інвойс англійською, товарний чек і комерційна пропозиція у PDF. Сума прописом і калькулятор ПДВ онлайн. Безкоштовно, без реєстрації.",
+      "Рахунок, акт, видаткова накладна, інвойс англійською, товарний чек і комерційна пропозиція у PDF. Сума прописом і калькулятор ПДВ онлайн. Безкоштовно, без реєстрації.",
     h1: "Безкоштовні інструменти для ФОП",
     updated: "2026-12-16",
     relatedPosts: [
       "amount-in-words-invoice-uk",
       "invoice-numbering-rules-uk",
       "act-of-completed-work-uk",
+      "how-to-fill-in-a-waybill-uk",
       "digital-invoicing-eu-uk",
       "pdf-receipt-templates-uk",
       "how-to-write-a-quotation-uk",
@@ -56,6 +57,19 @@ export const [hub, suma, invoice, act, fop, receipt, quote, vat] = [
     h1: "Акт виконаних робіт онлайн",
     updated: "2026-12-16",
     relatedPosts: ["act-of-completed-work-uk"],
+  },
+  {
+    slug: "vydatkova-nakladna",
+    path: "/tools/vydatkova-nakladna",
+    filePrefix: "nakladna",
+    title: "Видаткова накладна онлайн — бланк і PDF безкоштовно — ReceiptMaster",
+    h1: "Видаткова накладна онлайн",
+    description:
+      "Заповніть видаткову накладну на товари онлайн. Реквізити сторін, ціни з ПДВ або без ПДВ, сума прописом і місця для підписів у PDF без реєстрації.",
+    updated: "2026-12-16",
+    relatedPosts: ["how-to-fill-in-a-waybill-uk"],
+    cta: "register",
+    ctaLabel: "Видаткові накладні із замовлень з автонумерацією — безкоштовно",
   },
   {
     slug: "invoice-fop",
@@ -111,7 +125,7 @@ export const [hub, suma, invoice, act, fop, receipt, quote, vat] = [
     ctaLabel: defaultLabel,
   },
 ] as const;
-export const tools = [suma, invoice, act, fop, receipt, quote, vat] as const;
+export const tools = [suma, invoice, act, waybill, fop, receipt, quote, vat] as const;
 export const TOOLS_HUB_PATH = hub.path;
 export type Tool = (typeof tools)[number];
 export type DocumentToolInfo = Extract<Tool, { filePrefix: string }>;

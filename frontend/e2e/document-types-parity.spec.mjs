@@ -44,10 +44,11 @@ const sorted = (list) => JSON.stringify([...list].sort());
 
 export const run = async () => {
   const results = new Results("document types parity");
-  const specs = loadTsModule(BACKEND, BACKEND_STUBS).DOCUMENT_TYPE_SPECS;
+  const backend = loadTsModule(BACKEND, BACKEND_STUBS);
+  const specs = backend.DOCUMENT_TYPE_SPECS;
   const frontend = loadTsModule(FRONTEND, FRONTEND_STUBS);
   const meta = frontend.DOCUMENT_TYPE_META;
-  const backendReissuable = loadTsModule(BACKEND, BACKEND_STUBS).REISSUABLE_DOCUMENT_TYPES;
+  const backendReissuable = backend.REISSUABLE_DOCUMENT_TYPES;
   results.check(
     "same set of reissuable types (voided, then issued again under a new number)",
     sorted(backendReissuable) === sorted(frontend.REISSUABLE_DOCUMENT_TYPES) &&
@@ -71,10 +72,12 @@ export const run = async () => {
     `${Object.keys(specs)} vs ${Object.keys(meta)}`,
   );
 
-  for (const type of Object.keys(specs)) {
-    const spec = specs[type];
-    const entry = meta[type];
-    if (!entry) continue;
+  const forms = { ...specs, waybill_primary: backend.PRIMARY_WAYBILL_SPEC };
+  const entries = { ...meta, waybill_primary: frontend.PRIMARY_WAYBILL_META };
+  for (const [type, spec] of Object.entries(forms)) {
+    const entry = entries[type];
+    results.check(`${type}: spec and frontend metadata exist`, Boolean(spec && entry));
+    if (!spec || !entry) continue;
     results.check(
       `${type}: allowed order statuses`,
       sorted(spec.allowedOrderStatuses) === sorted(entry.allowedOrderStatuses),

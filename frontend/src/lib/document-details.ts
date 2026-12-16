@@ -2,9 +2,9 @@ import type { DocumentRequestBody } from "./api";
 import type { DocumentConfig } from "./document-config";
 import { documentToday } from "./document-clock";
 import {
-  DOCUMENT_TYPE_META,
+  metaFor,
   remainingReturnQty,
-  type CreatableType,
+  type CreateTarget,
   type ReturnableItem,
 } from "./document-types";
 
@@ -273,7 +273,7 @@ export function quoteDefaults(
 
 /** The POST /receipts/orders/:id/documents body for the chosen type and its form. */
 export function buildDocumentRequest(
-  type: CreatableType,
+  type: CreateTarget,
   forms: DocumentForms,
   quote: QuoteDefaults,
   templateId?: TemplateId,
@@ -284,9 +284,16 @@ export function buildDocumentRequest(
     body: (details: Value) => DocumentRequestBody,
   ): Built<DocumentRequestBody> =>
     built.ok ? { ok: true, value: body(built.value) } : built;
-  const kind = DOCUMENT_TYPE_META[type].details;
+  const kind = metaFor(type).details;
   switch (kind) {
+    case "waybill":
+      return {
+        ok: true,
+        value: { type: "waybill", details: { form: "primary" }, ...overrides },
+      };
     case null:
+      if (type !== "sales_receipt" && type !== "packing_list")
+        throw new Error(`Missing details form for ${type}`);
       return { ok: true, value: { type, ...overrides } };
     case "invoice":
       return withDetails(buildInvoiceDetails(forms.invoice, quote.today), (details) => ({

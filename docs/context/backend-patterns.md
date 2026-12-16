@@ -1,6 +1,6 @@
 # Backend Patterns & Architecture
 
-**Last Updated:** 2026-12-16 17:40 EET
+**Last Updated:** 2026-12-16 21:14 EET
 
 This document describes how the ReceiptMaster backend is structured, the patterns used, and how to build new features.
 
@@ -807,11 +807,15 @@ containment, logo bounds and print fragmentation. Preview fixtures use the same 
 preparation and dictionaries as production.
 
 **Typed documents:** `ReceiptsService.generateDocument(orderId, user, type, selection, details?, file?)`
-is the single pipeline (waybill = `generateReceipt`). Per-type rules are data in
+is the single pipeline. The legacy `generateReceipt` wrapper creates standard waybills and retries either frozen form. Per-type rules are data in
 `receipts/document-types.ts` (`DOCUMENT_TYPE_SPECS`, kept consistent with `order-lock.ts` by a test). A spec may set `multiplePerOrder: true` (only `return_note` does): the pipeline then skips the one-live-row-per-order-and-type logic (every request inserts a new row, never `DOCUMENT_ALREADY_EXISTS`). The generation path reads the flag from the spec it already holds (`spec.multiplePerOrder` → `hasSingleSlot` in `ReceiptsService`); `isMultiplePerOrder(type)` is the helper for code that has only a type (the void guard `assertVoidable`). The frontend mirrors the flag and `e2e/document-types-parity.spec.mjs` compares it. The goods return ledger (`receipts/return-note.ts`, `return-note-ledger.ts`) adjusts `order_items.returned_qty` inside the generation transaction (reserve with a guarded `UPDATE`, release on void) and refuses with `RETURN_QUANTITY_EXCEEDED` (422).
+Use `specFor(type)` for order status, locking and slot rules. For a document block, pass a `DocumentRequest` or `FrozenDocument` to `blockSpecFor`. It selects `PRIMARY_WAYBILL_SPEC` for a waybill and the regular type spec otherwise. A standard waybill has no block. `isPrimaryWaybill(snapshot)` checks for the block on a waybill row. The request selector never enters frozen details. Reject a VOID waybill with `RECEIPT_ALREADY_EXISTS` before comparing forms. For other rows, including FAILED, check the pending or active snapshot before preflight. A different form on generic create returns 409 `WAYBILL_FORM_CONFLICT`.
+
+**Rollback.** Deploy 1 teaches the engine, retries, replacements, return ledger and retention to handle primary waybills. Deploy 2 enables creation and the public tool. Once any primary waybill exists, do not roll back past deploy 1. Older images can mishandle those snapshots or delete their records.
+
 Everything that can refuse a request without a number (`ReceiptSnapshotService.preflight`: order status
 from the spec, template support, requisites, dates) runs before `nextDocumentNumber`, which sits outside the
-transaction. `RenderSnapshot.document` (every typed document, i.e. all but the waybill) carries the frozen requisites; the four styles in
+transaction. `RenderSnapshot.document` (every typed document, including the primary waybill) carries the frozen requisites; the four styles in
 `layout.allowedStyles` (standard, classic, minimal, corporate) carry five Handlebars slots, registered from
 `templates/document-blocks.ts` (`DOCUMENT_PARTIALS`): `documentStyles` (`doc-*` CSS, after `printLayout`),
 `documentParties` + `documentPayment` (where the style's recipient/company block was, which is wrapped in
@@ -1390,7 +1394,7 @@ Both migrations are additive; add the names to `EXPECTED_MIGRATIONS` and `KNOWN_
 
 ### Signature and stamp in templates
 
-`templates/document-blocks.ts` exports `SIGNOFF_PARTIALS` (`waybillSignoffStyles`, `waybillSignoff`) **separately** from `DOCUMENT_PARTIALS`; the "five slots exactly once" rule applies to `DOCUMENT_PARTIALS` only. `TemplateService` registers both maps. Only `standard`, `classic`, `minimal` and `corporate` carry `{{#if signoff}}{{> waybillSignoffStyles}}{{/if}}` in the style block and `{{#if signoff}}{{> waybillSignoff}}{{/if}}` before the footer; `getTemplateCapabilities(id).signoff` is true for exactly those. `DocumentRenderService.prepare(..., signoffSource)` ignores the images when `caps.signoff` is false, passes data URIs to `buildDocumentRenderData` for typed documents (`document.signatures.seller.image`, `document.signatures.stampImage` only when `layout.signatures.stamp`, `document.signatures.hasImages` for the CSS) and a `signoff` object (`signatureImage`, `stampImage`, `labels`) to a waybill's template data. Data URIs are built only on the server, from stored normalized PNGs.
+`templates/document-blocks.ts` exports `SIGNOFF_PARTIALS` (`waybillSignoffStyles`, `waybillSignoff`) **separately** from `DOCUMENT_PARTIALS`; the "five slots exactly once" rule applies to `DOCUMENT_PARTIALS` only. `TemplateService` registers both maps. Only `standard`, `classic`, `minimal` and `corporate` carry `{{#if signoff}}{{> waybillSignoffStyles}}{{/if}}` in the style block and `{{#if signoff}}{{> waybillSignoff}}{{/if}}` before the footer; `getTemplateCapabilities(id).signoff` is true for exactly those. `DocumentRenderService.prepare(..., signoffSource)` ignores the images when `caps.signoff` is false, passes data URIs to `buildDocumentRenderData` for typed documents (`document.signatures.seller.image`, `document.signatures.stampImage` only when `layout.signatures.stamp`, `document.signatures.hasImages` for the CSS) and a `signoff` object (`signatureImage`, `stampImage`, `labels`) to a standard waybill's template data. Data URIs are built only on the server, from stored normalized PNGs.
 
 **Embedded fonts.** Every style embeds NotoSans-Regular and NotoSans_Condensed-Bold (`src/assets/fonts`, loaded by `TemplateService.loadFonts`) as `url('data:font/ttf;base64,{{{fontRegular}}}')`. The triple stash is required: `{{…}}` HTML-escapes the base64 padding "=" to "&#x3D;", which a `<style>` element never decodes, so the regular font used to be an invalid data URL (ERR_INVALID_URL in previews) and PDFs printed regular text in whatever system font the host had. `renderTemplate` passes only base64 characters (`base64Font`), anything else becomes empty.
 
@@ -1431,7 +1435,7 @@ Never index an allowlist literal with `sortBy` (`MAP[sortBy] || default`): `cons
 
 ## Retention, numbers and the documents list: where the rules live
 
-- Retention by the plan's per-type cap runs only at a successful first promotion (`ReceiptArtifactService.enforceRetention`), one document per promotion; creating a `PROCESSING` row never retires anything. `document-retention.ts::retentionAction` says which types are deleted and which keep their row and lose only their file (invoice, act, return note); `getRetention` reports the action with the document it would hit.
+- Retention by the plan's per-type cap runs only at a successful first promotion (`ReceiptArtifactService.enforceRetention`), one document per promotion; creating a `PROCESSING` row never retires anything. `document-retention.ts::retentionAction` says which types are deleted and which keep their row and lose only their file (invoice, act, return note); `getRetention` reports the action with the document it would hit. For the shared waybill cap, count and select only rows with `content_purged_at IS NULL`. `waybillRetentionAction` reads `active_snapshot ? $1` with `document` as the parameter. Purge a primary candidate to preserve its number and order lock, and delete a standard candidate.
 - A counter is never raised to the integer maximum: `raiseCounterToIssued` and the yearly first-draw lookup accept issued values up to `MAX_ACCEPTED_ISSUED_VALUE` (`MAX_COUNTER_VALUE - 1`, `receipt-number-sql.ts`), so the next draw still fits the `integer` column. A draw that would pass `MAX_COUNTER_VALUE` (SQLSTATE 22003) is refused with 409 `DOCUMENT_NUMBERS_EXHAUSTED` instead of a 500.
 - `ReceiptsService` takes `ReceiptSnapshotService`, `ReceiptArtifactService`, `DocumentConfigService` and `DocumentRenderService` as required dependencies (no `@Optional()`); hand-built instances in specs pass them (or `undefined` where a suite never reaches them). Same-key generations are serialized once, by `generationMutex` in `generateDocument`; there is no second inner lock.
 - `ReceiptsService.runGeneration` releases a drawn number only for failures before the document transaction or inside it, never for a number-index collision (23505) or a failed `COMMIT`; a collision triggers `raiseCounterToIssued` and one retry (`NumberCollisionRepaired`). `nextDocumentNumber(manager, userId, type, { timeZone, now? })` takes the document's time zone; `ReceiptSnapshotService.prepare` hands it the resolved `formatting.timeZone`.

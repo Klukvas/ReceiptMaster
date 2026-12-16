@@ -95,13 +95,15 @@ function documentHeader({ text, date, errors }: Fields, today: string) {
 function paymentDetails(
   form: ToolForm,
   { text, errors }: Fields,
-  { needsIban, isForeign }: FormProfile,
+  { needsIban, showsBankDetails, isForeign }: FormProfile,
 ) {
-  const ibanRaw = text("seller.iban", 64, needsIban);
+  const ibanRaw = showsBankDetails ? text("seller.iban", 64, needsIban) : undefined;
   const iban = ibanRaw ? normalizeIban(ibanRaw) : undefined;
   if (iban && !isValidUaIban(iban))
     errors["seller.iban"] = "Перевірте український IBAN.";
-  const bankName = text("seller.bankName", isForeign ? 120 : 200, isForeign);
+  const bankName = showsBankDetails
+    ? text("seller.bankName", isForeign ? 120 : 200, isForeign)
+    : undefined;
   const swift = isForeign
     ? text("seller.swift", 11, true)?.toUpperCase()
     : undefined;

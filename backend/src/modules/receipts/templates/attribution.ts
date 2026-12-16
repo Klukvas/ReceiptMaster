@@ -5,6 +5,7 @@ export const TOOL_CAMPAIGNS: Record<ToolDocument, string> = {
   "rakhunok-na-oplatu": "tool_rakhunok",
   "akt-vykonanykh-robit": "tool_akt",
   "invoice-fop": "tool_invoice_fop",
+  "vydatkova-nakladna": "tool_nakladna",
   "tovarnyi-chek": "tool_chek",
   "komertsiyna-propozytsiya": "tool_kp",
 };
