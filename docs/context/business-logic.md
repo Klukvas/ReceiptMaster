@@ -1,6 +1,6 @@
 # Business Logic & Domain Model
 
-**Last Updated:** 2026-12-16 21:14 EET
+**Last Updated:** 2026-12-20 10:00 EET
 
 This document describes the core business flows, entities, and rules that govern ReceiptMaster.
 
@@ -529,6 +529,26 @@ File: `backend/src/modules/telegram/telegram.controller.ts`
 
 - `User`: Email, hashed password, active/inactive status
 - Related: Products, Recipients, Orders, Receipts
+
+**Welcome email.** After `POST /auth/register` commits the account, `WelcomeEmailService.sendDetached` sends one welcome email in the `locale` of the request (`uk`, `ru`, `en`; English when absent). It is not awaited and a failure is logged only (user id and error name): registration never waits for it or fails with it. Idempotency key `welcome:<userId>`. It uses at most half of a provider's daily cap (a slot is reserved before each attempt, so a burst of registrations cannot overshoot), so it cannot starve password resets. While email is dormant nothing is sent.
+
+**Email change needs the current password.** `PATCH /auth/profile` with an email that is another mailbox than the current one (case-insensitive compare) requires `currentPassword`; a missing one is `VALIDATION_ERROR` "Current password is required to change the email", a wrong one "Current password is incorrect". The check runs before the duplicate-email check. Reason: a stolen access token alone must not move the account to a mailbox where a password reset would make the takeover permanent. Keeping the same address does not need the password.
+
+**Password reset flow** (`users/password-reset.service.ts`):
+
+1. `POST /auth/password-reset/request` with `email` (+ `locale`). The answer is always the same 202. Nothing happens when email is dormant, when a limit is reached (3 requests per address per hour, 5 per address per 24 hours, 20 per client IP per 24 hours, an IPv6 client counted by its /64 prefix and an IPv4-mapped one as its IPv4 address; counters keyed by an HMAC, never the raw address or IP), or when no active account has that address. Before answering, every request does the same work (counters, then the account lookup, which runs even over a limit); storing the link and sending happen afterwards, so the response time does not tell a real account from an unknown one.
+2. Otherwise, after the response, a random 32-byte token is made; only its SHA-256 is stored in Redis for 30 minutes together with the user id and a fingerprint of the account's current password hash and email. The email, sent in the background, carries `{FRONTEND_URL}/reset-password#token=<token>` (the token is in the fragment, so it is not sent to servers or in `Referer`). Several links of one account may be live; each works once.
+3. `POST /auth/password-reset/confirm` with `token` and `password`. The link is consumed first (one atomic `GETDEL`), then in one transaction the account row is locked, the stored fingerprint is compared with the account's current one (a changed password or email retires the link; an inactive account is refused), the password is replaced, the token version is bumped and every refresh token is revoked. All failures of the link are one `PASSWORD_RESET_TOKEN_INVALID`.
+4. Every session ends, including other devices; no tokens are issued, the user signs in with the new password. An audit row `PASSWORD_RESET` and a log line `password_reset.completed user=<id>` are written.
+5. If Redis is unreachable: the request still answers 202 (and sends nothing; a failure to store the link after the response is logged only), confirm answers 503 `PASSWORD_RESET_UNAVAILABLE` and changes nothing.
+
+**Known limits of the reset flow.**
+
+- Links live only in Redis: a Redis restart without persistence kills every outstanding link (the user requests a new one).
+- A consumed token is not restored if the transaction fails afterwards (database error): the link stays spent and the user requests a new one.
+- Rare cross-provider duplicates are accepted: when the first provider's answer is lost (timeout, even after the same-key retry 1.5 s later) and the message is then sent through the other provider, the user may get two emails (Resend's idempotency key covers only Resend). Any 2xx answer, with or without a message id, counts as sent and is never re-sent elsewhere.
+- Registration still reveals whether an account exists (`409 USER_ALREADY_EXISTS`); only the reset request hides it.
+- A fresh request does not invalidate older unused links of the same account.
 
 ### Counterparty requisites and typed documents
 

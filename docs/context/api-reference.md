@@ -1,8 +1,8 @@
 # API Reference
 
-**Last Updated:** 2026-12-16 21:14 EET
+**Last Updated:** 2026-12-20 10:00 EET
 
-**Total Endpoints:** 113 HTTP operations across 18 controllers; 112 operations on 84 paths are in the OpenAPI contract (the signed Creem webhook is excluded from Swagger). This reference covers all controllers exhaustively.
+**Total Endpoints:** 115 HTTP operations across 19 controllers; 114 operations on 86 paths are in the OpenAPI contract (the signed Creem webhook is excluded from Swagger). This reference covers all controllers exhaustively.
 
 ReceiptMaster API follows REST conventions. All endpoints require JWT authentication (Bearer token) unless noted otherwise. The document generator at `POST /public/tools/documents` accepts anonymous requests.
 
@@ -34,6 +34,7 @@ Creates a new user account.
 |-------|------|----------|-------|
 | email | string | yes | Must be unique. Trimmed and lowercased before validation, so `A@x.com` and `a@x.com` are one account; login accepts any casing (also for older accounts stored with capitals). The same applies to `POST /auth/login` and profile email updates |
 | password | string | yes | Min 8 characters (`MIN_PASSWORD_LENGTH`, `users/dto/password-policy.ts`), at most 72 bytes in UTF-8 (`MAX_PASSWORD_BYTES`, `@MaxPasswordBytes()`: bcrypt hashes only the first 72 bytes; a Cyrillic letter is 2 bytes, so 36 Cyrillic letters fit and 37 do not). Login still accepts shorter input so accounts created under the old minimum of 6 can sign in; changing a password requires 8+ for the new one only |
+| locale | `"uk"` \| `"ru"` \| `"en"` | no | Language of the welcome email; English when absent. Any other value is a 400 |
 
 **Response** (201):
 ```typescript
@@ -49,6 +50,8 @@ Creates a new user account.
 - 409 `USER_ALREADY_EXISTS` — Email already registered; also the answer when two registrations race and the unique email index rejects the loser's insert (never a 500)
 - 400 `VALIDATION_ERROR` — Invalid input
 - 429 `RATE_LIMITED` — more than 5 registrations in 60 s from this client IP (with `retryAfterSeconds`)
+
+After the account is committed, a welcome email is queued without being awaited: the 201 never waits for it and never fails with it. While email is dormant (no provider key) nothing is sent. See `business-logic.md` → Transactional email.
 
 ---
 
@@ -169,21 +172,24 @@ Returns authenticated user profile without password field.
 
 **PATCH** `/auth/profile` (requires auth)
 
-Updates user profile information.
+Updates the account email.
 
 **Request Body:**
 ```typescript
 {
-  // See backend/src/modules/users/dto/update-profile.dto.ts
-  // All fields optional
+  email: string,            // trimmed and lowercased before validation
+  currentPassword?: string  // required when email names another mailbox than the current one
 }
 ```
+
+Changing the email to another mailbox requires `currentPassword`; keeping it (in any casing) does not, and then `currentPassword` is ignored. The password is checked before the duplicate-email check, so that check cannot be used to probe addresses without the password.
 
 **Response** (200): User object (without password)
 
 **Errors:**
-- 400 `VALIDATION_ERROR` — Invalid input
+- 400 `VALIDATION_ERROR` — `currentPassword` missing for an email change (field `currentPassword`, "Current password is required to change the email"), or wrong ("Current password is incorrect", the same text as in change-password); or a malformed email
 - 401 `UNAUTHORIZED` — Invalid JWT
+- 409 `USER_ALREADY_EXISTS` — another account uses this email
 
 ---
 
@@ -221,6 +227,67 @@ client must store the returned pair the way it stores a login's.
 - 400 `VALIDATION_ERROR` — with an English detail: "New password and confirmation do not match", "Current password is incorrect" (field `currentPassword`) or "New password must be different from the current one"
 - 400 (global validation pipe) — `newPassword` shorter than 8 characters, or longer than 72 bytes in UTF-8 ("Password must be at most 72 bytes in UTF-8 (…)"; the same rule and message apply to `password` at registration)
 - 401 `UNAUTHORIZED` — Invalid JWT
+
+---
+
+### Request Password Reset
+
+**POST** `/auth/password-reset/request` (no auth required)
+
+Emails a reset link to the address if it has an active account. Controller: `users/password-reset.controller.ts`. The body must be sent as `application/json` (see Errors).
+
+| Field  | Type                       | Required | Notes                                                         |
+| ------ | -------------------------- | -------- | ------------------------------------------------------------- |
+| email  | string                     | yes      | Trimmed and lowercased; valid address, at most 254 characters |
+| locale | `"uk"` \| `"ru"` \| `"en"` | no       | Language of the email; English when absent                    |
+
+**Response** (202), always the same body — whether or not the address has an active account, email is configured, or a request limit below is reached:
+
+```typescript
+{
+  message: "If an account with this email exists, we have sent it a link to reset the password.";
+}
+```
+
+The link is `{FRONTEND_URL}/reset-password#token=<token>`, valid for 30 minutes, works once; several links can be valid at the same time. While email is dormant no link is stored and nothing is sent. Storing the link, rendering and sending the email all happen after the response, so a known and an unknown address take the same time to answer. Throttled to 5 requests per 60 s per client IP (429). Beyond that, three daily-budget limits make a request a silent no-op with the same 202: 3 per address per hour, 5 per address per 24 hours, 20 per client IP per 24 hours (the IP is `req.ip` behind the trusted proxy, as the throttler sees it, else the socket peer; an IPv4-mapped IPv6 address counts as its IPv4 address and any other IPv6 address by its /64 prefix; a request with no address at all is held only to the per-address limits). Every request counts against all of them, refused ones included, and a refused request still looks the account up, so it answers in the same time.
+
+**Errors:**
+
+- 400 (global validation pipe) — email missing, invalid or longer than 254 characters, or `locale` not one of `uk`, `ru`, `en`
+- 415 `UNSUPPORTED_MEDIA_TYPE` — "Content-Type must be application/json"
+- 429 `RATE_LIMITED` — more than 5 requests in 60 s from this client IP (with `retryAfterSeconds`)
+
+---
+
+### Confirm Password Reset
+
+**POST** `/auth/password-reset/confirm` (no auth required)
+
+Consumes the link, sets the new password and ends every session of the account: the token version is bumped (every access token stops working) and all refresh tokens are revoked, in one transaction. Issues no tokens; the user signs in with the new password. Writes an audit row `PASSWORD_RESET` with the user id.
+
+| Field    | Type   | Required | Notes                                                                        |
+| -------- | ------ | -------- | ---------------------------------------------------------------------------- |
+| token    | string | yes      | From the `#token=` fragment of the link: 43 base64url characters             |
+| password | string | yes      | At least 8 characters, at most 72 bytes in UTF-8 (same rule as registration) |
+
+**Response** (200):
+
+```typescript
+{
+  message: "Your password has been changed. Sign in with the new password.";
+}
+```
+
+Throttled to 10 attempts per 60 s per client IP.
+
+**Errors:**
+
+- 400 `PASSWORD_RESET_TOKEN_INVALID` — "This password reset link is invalid or has expired. Request a new one." One answer for an expired, used, unknown or forged link, a link superseded because the password or email changed since it was issued, and an inactive account. A malformed body (token not 43 base64url characters, password too short or over 72 bytes) is a global-validation-pipe 400 instead
+- 415 `UNSUPPORTED_MEDIA_TYPE` — "Content-Type must be application/json"
+- 429 `RATE_LIMITED` — more than 10 attempts in 60 s from this client IP (with `retryAfterSeconds`)
+- 503 `PASSWORD_RESET_UNAVAILABLE` — "Password reset is temporarily unavailable. Try again in a few minutes." The link store (Redis) is unreachable; nothing was changed and the link was not consumed
+
+Both reset routes answer 400 and not 401 for a bad link on purpose: the client's refresh interceptor must not run.
 
 ---
 

@@ -107,6 +107,29 @@ export const ApiErrors = {
       "INVALID_CREDENTIALS",
       401,
     ),
+  /**
+   * One answer for an expired, used, forged or superseded link and for an inactive account,
+   * so a link reveals nothing. 400, not 401: the client's refresh interceptor must not run.
+   */
+  PASSWORD_RESET_TOKEN_INVALID: () =>
+    new ApiErrorResponse(
+      "This password reset link is invalid or has expired. Request a new one.",
+      "PASSWORD_RESET_TOKEN_INVALID",
+      400,
+    ),
+  /** The link store is unreachable; confirm fails closed instead of guessing. */
+  PASSWORD_RESET_UNAVAILABLE: () =>
+    new ApiErrorResponse(
+      "Password reset is temporarily unavailable. Try again in a few minutes.",
+      "PASSWORD_RESET_UNAVAILABLE",
+      503,
+    ),
+  UNSUPPORTED_MEDIA_TYPE: (expected: string) =>
+    new ApiErrorResponse(
+      `Content-Type must be ${expected}`,
+      "UNSUPPORTED_MEDIA_TYPE",
+      415,
+    ),
 
   IDEMPOTENCY_KEY_REUSED: () =>
     new ApiErrorResponse(

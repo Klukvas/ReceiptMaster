@@ -1,6 +1,6 @@
 # Backend Patterns & Architecture
 
-**Last Updated:** 2026-12-16 21:14 EET
+**Last Updated:** 2026-12-20 10:00 EET
 
 This document describes how the ReceiptMaster backend is structured, the patterns used, and how to build new features.
 
@@ -687,6 +687,7 @@ export class AuditLogInterceptor implements NestInterceptor {
 - Sanitizes the body recursively: passwords/tokens and counterparty/bank requisites (any key containing `iban`, `taxId`, `legalName`, `legalAddress`, `bankName`, `vatId`, `signatory`, `contractRef`, `companyAddress`, snake or camel case) are stored as `***`, so `audit_logs` shows that a field changed but not its value
 - A multipart document request carries its JSON in one `payload` string field; the interceptor parses it first so the same masking applies inside (a `payload` that is not JSON is stored as `***`, never raw)
 - Personal data is masked too, by where the key sits: a recipient's `name`/`email`/`phone`/`address` (the top level of a `RecipientsController` body, or any object under a `recipient`/`recipients` key), a supplier's `name`/`email`/`phone`/`address`/`contactPerson`/`notes` (the top level of a `SuppliersController` body, or under `supplier`/`suppliers`), `companyEmail`/`companyPhone`/`*swift*` and `recipientName|Email|Phone|Address` anywhere, `reason`/`completionText`/`paymentTerms`/`deliveryTerms` inside `details`, and the top-level `reason` of a void body (any `void*` handler). These personal-data keys are masked whatever the JSON type of the value (string, number, object); only `null`/absent values and booleans stay readable, so the visibility switches of a document configuration still show. A product `name` stays readable
+- Password reset: the body key `token` is masked everywhere (`SECRET_KEYS`), and `PasswordResetController` has its own scope `account`, so the top-level `email` of a reset request is masked (the address typed there may not be the caller's). A completed reset is also written explicitly by `PasswordResetService` as action `PASSWORD_RESET` with the user id
 - Webhook calls (all of `TelegramController` and `CreemController`, i.e. `/tg/*` and `/creem/*` outside the API prefix) are recorded without a body (`newValues` empty). Matched by controller class, not by path, because Express routes are case-insensitive (`/TG/webhook` reaches the same handler)
 - Runs after the handler returns (in `tap()`), so it has the response data. The change is committed
   by then, so building the entry is wrapped in try/catch: a failure is logged and the client still
@@ -1064,6 +1065,17 @@ export const envSchema = z.object({
   AWS_SECRET_ACCESS_KEY: z.string().optional(),
   LOGOS_BUCKET: z.string().optional(),
   RECEIPTS_BUCKET: z.string().optional(),
+
+  // Transactional email: optional strings where "" reads as unset
+  // (const optionalSetting = z.preprocess((v) => (v === "" ? undefined : v), z.string().optional())).
+  // The email module validates them; no value here can stop the app from booting.
+  RESEND_API_KEY: optionalSetting,
+  BREVO_API_KEY: optionalSetting,
+  EMAIL_FROM: optionalSetting, // "address", "Name <address>" or "\"Name\" <address>"
+  EMAIL_REPLY_TO: optionalSetting, // one address
+  EMAIL_PRIMARY_PROVIDER: optionalSetting, // "resend" (default) or "brevo"
+  EMAIL_RESEND_DAILY_CAP: optionalSetting, // whole number, default 100
+  EMAIL_BREVO_DAILY_CAP: optionalSetting, // whole number, default 300
 });
 
 export type EnvConfig = z.infer<typeof envSchema>;
@@ -1181,6 +1193,45 @@ Use these instead of ad-hoc handling when a DTO or query touches the same kind o
 - `@Trimmed()`, `PHONE_PATTERN` and `MAX_INT4` (`common/dto/trimmed-string.ts`): reject names of only spaces, malformed phones, and integers above the Postgres `integer` limit (otherwise the database answers 500).
 - `containsPattern(text)` (`common/utils/like-pattern.util.ts`) wraps text for an `ILIKE` "contains" search and escapes `%`, `_` and `\`; searching for `%` must not match everything.
 - `DateRangeDto.endDateParsed` treats a date-only end as the whole day.
+
+---
+
+## Transactional email
+
+Directory `backend/src/modules/email/`. Sends account email (password reset, welcome) through Resend first and Brevo as the fallback. It never throws at boot: a missing or unusable setting leaves it dormant.
+
+**Layout.**
+
+- `email.module.ts` — `EmailModule` provides `EmailSenderService` and exports the `EMAIL_SENDER` token. It imports no domain module.
+- `email.types.ts` — `EmailMessage`, `EmailSendResult`, the `EmailSender` interface, `EMAIL_SENDER`, kinds (`password_reset`, `welcome`), locales (`uk`, `ru`, `en`).
+- `email.config.ts` — `resolveEmailConfig(env)`: reads the seven keys, returns the config plus a list of problems (key name only, never the value).
+- `email-sender.service.ts` — the failover loop; `provider-circuit.ts` — the per-provider skip window; `daily-budget.ts` — the daily budget guard; `retry-pause.ts` — the pause before a same-key retry (`EMAIL_RETRY_PAUSE` optional provider, so specs can pass an instant one); `email-address.ts` — the recipient/sender address rule.
+- `providers/` — `resend.provider.ts`, `brevo.provider.ts`, `provider-http.ts`, the `EmailProvider` contract.
+- `templates/` — `render-email.ts`, `email-copy.ts`, `email-layout.ts`; `email-locale.ts` resolves a requested locale (English when absent or unknown); `email-message.validation.ts`; `email-log.ts`; `email.errors.ts`.
+
+**Environment keys** (all optional, empty = unset): `RESEND_API_KEY`, `BREVO_API_KEY`, `EMAIL_FROM` (`address` or `Name <address>`; one pair of double quotes around the name is stripped, so `"Name" <address>` works too), `EMAIL_REPLY_TO` (one address), `EMAIL_PRIMARY_PROVIDER` (`resend` or `brevo`, default `resend`; anything else is reported and ignored), `EMAIL_RESEND_DAILY_CAP` (default 100), `EMAIL_BREVO_DAILY_CAP` (default 300). Caps are whole numbers from 1 to 1,000,000. The try order is the primary first, then the other, and only providers that have a key.
+
+**How to send.** Import `EmailModule`, inject `@Inject(EMAIL_SENDER) sender: EmailSender`, render with a function from `templates/render-email.ts` and call `sender.send({ kind, locale, to: { email, userId }, subject, html, text, idempotencyKey })`. `idempotencyKey` must match `/^[A-Za-z0-9:._-]{1,128}$/` and be stable for one logical email (Resend gets it as `Idempotency-Key`). `send` resolves with `{ status: "sent" | "dormant" | "skipped" }` and rejects only with `EmailMessageInvalidError` (caller bug), `EmailPermanentError` (a provider rejected the message) or `EmailTransientError` (every provider tried failed; carries `retryAfterMs`). The callers (`PasswordResetService`, `WelcomeEmailService`) do not await `send` in the request path and log failures with the user id and the error name only. Link origin comes from `FRONTEND_URL` (`users/frontend-origin.ts`), never from request headers.
+
+**Addresses.** Recipients, `EMAIL_FROM` and `EMAIL_REPLY_TO` are checked by `isDeliverableAddress` (`email-address.ts`): the same validator.js rule the registration and reset DTOs use (`@IsEmail()`, so `a&b@example.com` or `user@пошта.укр` can be mailed), plus exactly one plain mailbox (no whitespace, `,`, `<`, `>` or quotes); the 254-character limit is `isEmail`'s own. The mailer is deliberately stricter for quoted local parts: `"john doe"@example.com` passes the DTOs but is never mailed, so such an account gets no email.
+
+**Outcome classification.** Each provider attempt ends as one of: `sent` (any 2xx, even when the body carries no readable message id — then `providerMessageId: null`; an accepted message is never offered to the other provider); `permanent` (the message itself was rejected: recipient or payload); `provider_failure` (carries a class such as `auth` or `quota`, and optionally `retryAfterMs`); `ambiguous` (timeout or lost connection: the provider may have accepted it).
+
+**Failover rule** (`email-sender.service.ts`): `permanent` stops at once, no failover. `ambiguous` on a provider that honours idempotency keys (Resend) is retried once with the same key after a 1.5 s pause (`SAME_KEY_RETRY_DELAY_MS`: an immediate retry would usually meet 409 `concurrent_idempotent_requests` while the first request is still processed); then, like any `provider_failure`, the next provider is tried. If all fail, `EmailTransientError`. The provider that sent it is not the primary → `failedOver: true`.
+
+**Skip window** (`provider-circuit.ts`, in process memory): a failed provider is skipped until a time that depends on the failure — `auth` 15 min; `quota` until the next UTC midnight, at most 6 h; anything else at least 1 min, or the provider's `Retry-After`, at most 15 min. A success clears it only if that attempt started after the window was last opened, so a slow success from earlier cannot cancel a fresh cooldown (e.g. a quota answer to a concurrent send). If every affordable provider is cooling down, the send still tries them rather than not sending.
+
+**Daily budget** (`daily-budget.ts`, in process memory, UTC day): counts sends per provider. A provider is skipped for a kind once its count reaches `cap × share`; share is 1 for `password_reset` and 0.5 for `welcome`, so welcome mail cannot use up the allowance resets depend on. A slot is reserved right before each provider attempt (`tryReserve`: check and count with nothing awaited between), so a concurrent burst cannot overshoot. The slot is released after a provider-side failure or a permanent rejection, but **kept** when any attempt on that provider was `ambiguous` (the provider may have accepted the message and spent its quota); a slot reserved before UTC midnight is not given back to the new day. Each provider passed over for budget logs `email.budget.provider_skipped` at warn level (another provider may still deliver). Only when no provider had budget is the result `{ status: "skipped", reason: "budget" }`, logged once as `email.budget.skipped` at error level, the only sign that real users get no mail. Counters reset on restart.
+
+**Dormant mode.** No API key, no `EMAIL_FROM`, or an invalid `EMAIL_FROM` → `isEnabled()` is false, `send` resolves `{ status: "dormant" }`, one `email.dormant` warning is logged at boot. In dormant mode the password-reset request stores no link and still answers 202.
+
+**Logging.** One line per event, `<event> {json}` (`email-log.ts`), scalars only. The recipient appears as `***@domain`, the message as a 12-character hash of its idempotency key. Never logged: an API key, the address, a reset link or token, the subject or body, a provider's response body, an error object. Config problems name the key only.
+
+**Password-reset store** (`users/password-reset-store.ts`, `password-reset-redis.ts`). Links live in Redis as `pwreset:t:<sha256 of token>` with a 30-minute TTL. Request counters are fixed windows, `pwreset:rate:email:1h:<id>` (limit 3), `pwreset:rate:email:24h:<id>` (5) and `pwreset:rate:ip:24h:<id>` (20), all incremented in one `MULTI` (`countRequests`); the per-IP counter is left out when the request has no address (`req.ip`, else `req.socket.remoteAddress`). `<id>` is an HMAC-SHA256 of the normalised address or the client IP subject (`users/client-ip-subject.ts`: IPv4 as is, IPv4-mapped IPv6 as its IPv4, other IPv6 by its /64 prefix) under a key derived as HMAC(`JWT_SECRET`, `"password-reset-rate:v1"`) (`password-reset-rate-limit.ts`), so Redis holds neither, and a known address cannot be matched by hashing it. It has its own `ioredis` client (`PASSWORD_RESET_REDIS`): offline queue off, command timeout 500 ms, connect timeout 2 s, one retry — unlike the shared cache client, which queues offline and swallows errors. Consuming a link is one `GETDEL`. A Redis error is a `PasswordResetStoreError`: the request route still answers 202, confirm answers 503 `PASSWORD_RESET_UNAVAILABLE`. A link carries a fingerprint of the account's password hash and email; a changed password or email retires every older link.
+
+**JSON-only guard.** `PasswordResetController` uses `JsonContentTypeGuard` after `ThrottlerGuard`: any `Content-Type` other than `application/json` is `415 UNSUPPORTED_MEDIA_TYPE`. It stops plain cross-site HTML form posts only; it is not a CORS defence, since production nginx answers every `/api/` preflight with `Access-Control-Allow-Origin: *`.
+
+**Module rule.** `Email*` modules must not import Users, Subscription or Receipts modules (or any other domain module): domain modules import `EmailModule`, never the reverse, so there is no import cycle.
 
 ---
 

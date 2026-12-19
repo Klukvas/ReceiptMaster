@@ -76,6 +76,8 @@ import type {
   InventoryValue,
   LoginRequest,
   RegisterRequest,
+  PasswordResetRequest,
+  PasswordResetConfirmRequest,
   AuthResponse,
   ChangePasswordRequest,
   ChangePasswordResponse,
@@ -217,6 +219,7 @@ api.interceptors.response.use(
     const isAuthEndpoint =
       url.includes("/auth/login") ||
       url.includes("/auth/register") ||
+      url.includes("/auth/password-reset/") ||
       url.includes("/auth/refresh");
 
     if (
@@ -283,7 +286,13 @@ export const authApi = {
 
   getProfile: () => api.get<User>("/auth/profile"),
 
-  updateProfile: (data: { email: string }) =>
+  requestPasswordReset: (data: PasswordResetRequest) =>
+    api.post<{ message: string }>("/auth/password-reset/request", data),
+
+  confirmPasswordReset: (data: PasswordResetConfirmRequest) =>
+    api.post<{ message: string }>("/auth/password-reset/confirm", data),
+
+  updateProfile: (data: { email: string; currentPassword?: string }) =>
     api.patch<User>("/auth/profile", data),
 
   changePassword: (data: ChangePasswordRequest) =>

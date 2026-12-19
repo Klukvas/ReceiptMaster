@@ -8,6 +8,11 @@ const isPublicOrigin = (value: string | undefined): boolean => {
   return protocol === "https:" && hostname !== "localhost" && origin === value;
 };
 
+const optionalSetting = z.preprocess(
+  (value) => (value === "" ? undefined : value),
+  z.string().optional(),
+);
+
 export const envSchema = z
   .object({
     NODE_ENV: z
@@ -81,6 +86,16 @@ export const envSchema = z
       (value) => (value === "" ? undefined : value),
       z.string().url().optional(),
     ),
+
+    // Transactional email. Plain optional strings on purpose: no email value may stop the app
+    // from booting. The email module validates them and stays dormant when they are unusable.
+    RESEND_API_KEY: optionalSetting,
+    BREVO_API_KEY: optionalSetting,
+    EMAIL_FROM: optionalSetting,
+    EMAIL_REPLY_TO: optionalSetting,
+    EMAIL_PRIMARY_PROVIDER: optionalSetting,
+    EMAIL_RESEND_DAILY_CAP: optionalSetting,
+    EMAIL_BREVO_DAILY_CAP: optionalSetting,
   })
   .superRefine((config, context) => {
     if (config.NODE_ENV !== "production") return;

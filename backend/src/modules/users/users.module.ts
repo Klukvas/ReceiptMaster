@@ -8,11 +8,21 @@ import { UsersService } from "./users.service";
 import { User } from "./entities/user.entity";
 import { RefreshToken } from "./entities/refresh-token.entity";
 import { JwtStrategy } from "./strategies/jwt.strategy";
+import { AuditLog } from "../../common/entities/audit-log.entity";
+import { AuditLogService } from "../../common/services/audit-log.service";
+import { EmailModule } from "../email/email.module";
+import { PasswordResetController } from "./password-reset.controller";
+import { PasswordResetService } from "./password-reset.service";
+import { PasswordResetStore } from "./password-reset-store";
+import { passwordResetRedisProvider } from "./password-reset-redis";
+import { WelcomeEmailService } from "./welcome-email.service";
 
 @Module({
   imports: [
-    TypeOrmModule.forFeature([User, RefreshToken]),
+    // AuditLog: a completed password reset is recorded explicitly, with its user id.
+    TypeOrmModule.forFeature([User, RefreshToken, AuditLog]),
     PassportModule,
+    EmailModule,
     JwtModule.registerAsync({
       imports: [ConfigModule],
       useFactory: async (configService: ConfigService) => ({
@@ -24,8 +34,16 @@ import { JwtStrategy } from "./strategies/jwt.strategy";
       inject: [ConfigService],
     }),
   ],
-  controllers: [UsersController],
-  providers: [UsersService, JwtStrategy],
+  controllers: [UsersController, PasswordResetController],
+  providers: [
+    UsersService,
+    JwtStrategy,
+    AuditLogService,
+    PasswordResetService,
+    PasswordResetStore,
+    passwordResetRedisProvider,
+    WelcomeEmailService,
+  ],
   exports: [UsersService],
 })
 export class UsersModule {}

@@ -11,6 +11,7 @@ import { FieldError } from "../ui/FieldError";
 import { Modal } from "../ui/Modal";
 import { PasswordToggleButton } from "./PasswordToggleButton";
 import toast from "react-hot-toast";
+import { Link } from "react-router-dom";
 
 interface LoginModalProps {
   isOpen: boolean;
@@ -158,6 +159,14 @@ export const LoginModal: React.FC<LoginModalProps> = ({
             />
           </div>
           <FieldError id="password-error" message={messageFor("password")} />
+          <div className="mt-2 text-right">
+            <Link
+              to="/forgot-password"
+              className="text-sm font-medium text-accent-base hover:text-accent-base-hover transition-colors"
+            >
+              {t("auth.forgotPassword")}
+            </Link>
+          </div>
         </div>
 
         {/* Submit Button */}

@@ -4,6 +4,7 @@ import { navigateOutOfDialogs } from '../hooks/useBackClosesDialog';
 import { clearTablePreferences } from '../lib/table-preferences';
 import { isAxiosError } from 'axios';
 import React, { useState, useEffect, type ReactNode } from 'react';
+import { currentApiLocale } from '../lib/api-locale';
 import { authApi, type ChangePasswordRequest, type User } from '../lib/api';
 import {
  ACCESS_TOKEN_KEY,
@@ -108,7 +109,7 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
  };
 
  const register = async (email: string, password: string) => {
- const response = await authApi.register({ email, password });
+ const response = await authApi.register({ email, password, locale: currentApiLocale() });
  const { access_token, refresh_token, user: userData } = response.data;
 
  storeSession({ accessToken: access_token, refreshToken: refresh_token });

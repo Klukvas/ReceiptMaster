@@ -27,11 +27,15 @@ import { JwtAuthGuard } from "./guards/jwt-auth.guard";
 import { RefreshTokenDto } from "./dto/refresh-token.dto";
 import { User } from "./entities/user.entity";
 import { ApiFailureResponses } from "../../openapi/api-docs.decorators";
+import { WelcomeEmailService } from "./welcome-email.service";
 
 @ApiTags("auth")
 @Controller("auth")
 export class UsersController {
-  constructor(private readonly usersService: UsersService) {}
+  constructor(
+    private readonly usersService: UsersService,
+    private readonly welcomeEmails: WelcomeEmailService,
+  ) {}
 
   @Post("register")
   @UseGuards(ThrottlerGuard)
@@ -52,7 +56,10 @@ export class UsersController {
       "More than 5 attempts a minute from this client IP (RATE_LIMITED, with retryAfterSeconds)",
   })
   async register(@Body() registerDto: RegisterDto): Promise<AuthResponseDto> {
-    return this.usersService.register(registerDto);
+    const response = await this.usersService.register(registerDto);
+    // After the account is committed, and never awaited: mail must not slow or fail sign-up.
+    this.welcomeEmails.sendDetached(response.user, registerDto.locale);
+    return response;
   }
 
   @Post("login")
@@ -123,9 +130,17 @@ export class UsersController {
   @Patch("profile")
   @UseGuards(JwtAuthGuard)
   @ApiBearerAuth("bearer")
-  @ApiOperation({ summary: "Update current user profile" })
+  @ApiOperation({
+    summary: "Update current user profile",
+    description:
+      "Changing the email to another mailbox requires currentPassword; keeping it (any casing) does not.",
+  })
   @ApiResponse({ status: 200, description: "Profile updated", type: User })
-  @ApiResponse({ status: 401, description: "Unauthorized" })
+  @ApiFailureResponses({
+    400: 'VALIDATION_ERROR: currentPassword missing for an email change ("Current password is required to change the email") or wrong ("Current password is incorrect", as in change-password); or a malformed email',
+    401: "Unauthorized",
+    409: "USER_ALREADY_EXISTS: another account uses this email",
+  })
   async updateProfile(
     @Request() req,
     @Body() updateProfileDto: UpdateProfileDto,

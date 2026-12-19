@@ -57,6 +57,29 @@ describe("ApiErrors", () => {
       expect(error.statusCode).toBe(401);
       expect(error.errorCode).toBe("INVALID_CREDENTIALS");
     });
+
+    it("PASSWORD_RESET_TOKEN_INVALID is a 400, so the client never tries a token refresh", () => {
+      const error = ApiErrors.PASSWORD_RESET_TOKEN_INVALID();
+      expect(error.statusCode).toBe(400);
+      expect(error.toJSON()).toEqual({
+        error:
+          "This password reset link is invalid or has expired. Request a new one.",
+        errorCode: "PASSWORD_RESET_TOKEN_INVALID",
+      });
+    });
+
+    it("PASSWORD_RESET_UNAVAILABLE should return 503", () => {
+      const error = ApiErrors.PASSWORD_RESET_UNAVAILABLE();
+      expect(error.statusCode).toBe(503);
+      expect(error.errorCode).toBe("PASSWORD_RESET_UNAVAILABLE");
+    });
+
+    it("UNSUPPORTED_MEDIA_TYPE should return 415 naming the expected type", () => {
+      const error = ApiErrors.UNSUPPORTED_MEDIA_TYPE("application/json");
+      expect(error.statusCode).toBe(415);
+      expect(error.errorCode).toBe("UNSUPPORTED_MEDIA_TYPE");
+      expect(error.error).toBe("Content-Type must be application/json");
+    });
   });
 
   describe("Order errors", () => {

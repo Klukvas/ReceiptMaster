@@ -13,6 +13,8 @@ export const ErrorCode = {
   USER_ALREADY_EXISTS: "USER_ALREADY_EXISTS",
   USER_NOT_FOUND: "USER_NOT_FOUND",
   INVALID_CREDENTIALS: "INVALID_CREDENTIALS",
+  PASSWORD_RESET_TOKEN_INVALID: "PASSWORD_RESET_TOKEN_INVALID",
+  PASSWORD_RESET_UNAVAILABLE: "PASSWORD_RESET_UNAVAILABLE",
 
   // Order errors
   ORDER_NOT_FOUND: "ORDER_NOT_FOUND",
@@ -94,6 +96,10 @@ const ERROR_MESSAGES: Record<string, string> = {
   [ErrorCode.USER_ALREADY_EXISTS]: "User with this email already exists",
   [ErrorCode.USER_NOT_FOUND]: "User not found",
   [ErrorCode.INVALID_CREDENTIALS]: "Invalid email or password",
+  [ErrorCode.PASSWORD_RESET_UNAVAILABLE]:
+    "Password reset is temporarily unavailable. Try again in a few minutes.",
+  [ErrorCode.PASSWORD_RESET_TOKEN_INVALID]:
+    "The password reset link is invalid or has expired. Request a new one.",
 
   // Order errors
   [ErrorCode.ORDER_NOT_FOUND]: "Order not found",

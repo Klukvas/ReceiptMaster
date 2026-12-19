@@ -1,9 +1,11 @@
 import { UsersController } from "./users.controller";
 import { UsersService } from "./users.service";
+import { WelcomeEmailService } from "./welcome-email.service";
 
 describe("UsersController", () => {
   let controller: UsersController;
   let usersService: jest.Mocked<UsersService>;
+  let welcomeEmails: { sendDetached: jest.Mock };
 
   const mockAuthResponse = {
     access_token: "jwt-token",
@@ -21,7 +23,12 @@ describe("UsersController", () => {
       changePassword: jest.fn().mockResolvedValue(mockAuthResponse),
     } as any;
 
-    controller = new UsersController(usersService);
+    welcomeEmails = { sendDetached: jest.fn() };
+
+    controller = new UsersController(
+      usersService,
+      welcomeEmails as unknown as WelcomeEmailService,
+    );
   });
 
   describe("register", () => {
@@ -32,6 +39,35 @@ describe("UsersController", () => {
 
       expect(usersService.register).toHaveBeenCalledWith(dto);
       expect(result).toEqual(mockAuthResponse);
+    });
+
+    it("sends the welcome email once, after the account is created, in the asked language", async () => {
+      const dto = {
+        email: "new@test.com",
+        password: "Password123!",
+        locale: "uk" as const,
+      };
+
+      await controller.register(dto);
+
+      expect(welcomeEmails.sendDetached).toHaveBeenCalledTimes(1);
+      expect(welcomeEmails.sendDetached).toHaveBeenCalledWith(
+        mockAuthResponse.user,
+        "uk",
+      );
+      expect(usersService.register.mock.invocationCallOrder[0]).toBeLessThan(
+        welcomeEmails.sendDetached.mock.invocationCallOrder[0],
+      );
+    });
+
+    it("sends no welcome email when registration fails", async () => {
+      usersService.register.mockRejectedValueOnce(new Error("conflict"));
+
+      await expect(
+        controller.register({ email: "dup@test.com", password: "Password1" }),
+      ).rejects.toThrow("conflict");
+
+      expect(welcomeEmails.sendDetached).not.toHaveBeenCalled();
     });
   });
 

@@ -40,22 +40,43 @@ export const validateLogin = (values: {
   ...(!values.password && { password: "required" as const }),
 });
 
+const newPasswordProblem = (password: string): AuthFieldErrors => {
+  if (!password.trim()) return { password: "required" };
+  if (password.length < MIN_PASSWORD_LENGTH)
+    return { password: "passwordTooShort" };
+  if (exceedsPasswordBytes(password)) return { password: "passwordTooLong" };
+  return {};
+};
+
+const confirmationProblem = (values: {
+  password: string;
+  confirmPassword: string;
+}): AuthFieldErrors =>
+  values.password !== values.confirmPassword
+    ? { confirmPassword: "passwordsDoNotMatch" }
+    : {};
+
 export const validateRegister = (values: {
   email: string;
   password: string;
   confirmPassword: string;
 }): AuthFieldErrors => ({
   ...(emailProblem(values.email) && { email: emailProblem(values.email) }),
-  ...(!values.password.trim()
-    ? { password: "required" as const }
-    : values.password.length < MIN_PASSWORD_LENGTH
-      ? { password: "passwordTooShort" as const }
-      : exceedsPasswordBytes(values.password)
-        ? { password: "passwordTooLong" as const }
-        : {}),
-  ...(values.password !== values.confirmPassword && {
-    confirmPassword: "passwordsDoNotMatch" as const,
-  }),
+  ...newPasswordProblem(values.password),
+  ...confirmationProblem(values),
+});
+
+export const validateEmailOnly = (email: string): AuthFieldErrors => {
+  const problem = emailProblem(email);
+  return problem ? { email: problem } : {};
+};
+
+export const validateNewPassword = (values: {
+  password: string;
+  confirmPassword: string;
+}): AuthFieldErrors => ({
+  ...newPasswordProblem(values.password),
+  ...confirmationProblem(values),
 });
 
 export const firstInvalidField = (

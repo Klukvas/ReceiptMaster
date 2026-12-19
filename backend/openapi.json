@@ -5030,6 +5030,7 @@
       "patch": {
         "operationId": "UsersController_updateProfile",
         "summary": "Update current user profile",
+        "description": "Changing the email to another mailbox requires currentPassword; keeping it (any casing) does not.",
         "parameters": [],
         "requestBody": {
           "required": true,
@@ -5052,8 +5053,35 @@
               }
             }
           },
+          "400": {
+            "description": "VALIDATION_ERROR: currentPassword missing for an email change (\"Current password is required to change the email\") or wrong (\"Current password is incorrect\", as in change-password); or a malformed email",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
           "401": {
-            "description": "Unauthorized"
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "USER_ALREADY_EXISTS: another account uses this email",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
           }
         },
         "tags": [
@@ -5106,6 +5134,142 @@
           {
             "bearer": []
           }
+        ]
+      }
+    },
+    "/auth/password-reset/request": {
+      "post": {
+        "operationId": "PasswordResetController_request",
+        "summary": "Email a password reset link",
+        "description": "Always the same 202 body, whether or not the address has an active account, the email service is configured, or a limit is reached: 3 requests per address per hour, 5 per address per 24 hours, 20 per client IP per 24 hours, an IPv6 client counted by its /64 prefix (above any of them nothing is sent). The link is valid for 30 minutes and works once; several links can be valid at the same time.",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PasswordResetRequestDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "202": {
+            "description": "Accepted. A link was emailed if the address has an active account",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MessageResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed body: email missing, invalid or longer than 254 characters, or locale not one of uk, ru, en",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "Content-Type is not application/json (UNSUPPORTED_MEDIA_TYPE)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "More than 5 requests a minute from this client IP (RATE_LIMITED, with retryAfterSeconds)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "auth"
+        ]
+      }
+    },
+    "/auth/password-reset/confirm": {
+      "post": {
+        "operationId": "PasswordResetController_confirm",
+        "summary": "Set a new password with a reset link token",
+        "description": "Consumes the link, sets the password and signs out every session (access tokens through the token version, refresh tokens by revocation). Issues no tokens: the user signs in with the new password.",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PasswordResetConfirmDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Password changed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MessageResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "PASSWORD_RESET_TOKEN_INVALID for an expired, used, unknown or superseded link (the password or email changed since) or an inactive account; or a malformed body (token not 43 base64url characters, password shorter than 8 characters or longer than 72 bytes in UTF-8)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "Content-Type is not application/json (UNSUPPORTED_MEDIA_TYPE)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "More than 10 attempts a minute from this client IP (RATE_LIMITED, with retryAfterSeconds)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The link store is unreachable (PASSWORD_RESET_UNAVAILABLE); nothing was changed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "auth"
         ]
       }
     },
@@ -6684,7 +6848,31 @@
       },
       "RegisterDto": {
         "type": "object",
-        "properties": {}
+        "properties": {
+          "email": {
+            "type": "string",
+            "description": "Address of the new account. Trimmed and lowercased",
+            "example": "user@example.com"
+          },
+          "password": {
+            "type": "string",
+            "description": "Password: at least 8 characters and at most 72 bytes in UTF-8",
+            "minLength": 8
+          },
+          "locale": {
+            "type": "string",
+            "description": "Language of the welcome email; English when absent",
+            "enum": [
+              "uk",
+              "ru",
+              "en"
+            ]
+          }
+        },
+        "required": [
+          "email",
+          "password"
+        ]
       },
       "AuthResponseDto": {
         "type": "object",
@@ -6712,7 +6900,19 @@
       },
       "UpdateProfileDto": {
         "type": "object",
-        "properties": {}
+        "properties": {
+          "email": {
+            "type": "string",
+            "description": "Trimmed and lowercased before validation"
+          },
+          "currentPassword": {
+            "type": "string",
+            "description": "Required when `email` names another mailbox than the current one; ignored otherwise"
+          }
+        },
+        "required": [
+          "email"
+        ]
       },
       "ChangePasswordDto": {
         "type": "object",
@@ -6744,6 +6944,47 @@
       "ChangePasswordResponseDto": {
         "type": "object",
         "properties": {}
+      },
+      "PasswordResetRequestDto": {
+        "type": "object",
+        "properties": {
+          "email": {
+            "type": "string",
+            "description": "Address of the account. Trimmed and lowercased; the answer is the same whether or not an account exists",
+            "maxLength": 254
+          },
+          "locale": {
+            "type": "string",
+            "description": "Language of the email; English when absent",
+            "enum": [
+              "uk",
+              "ru",
+              "en"
+            ]
+          }
+        },
+        "required": [
+          "email"
+        ]
+      },
+      "PasswordResetConfirmDto": {
+        "type": "object",
+        "properties": {
+          "token": {
+            "type": "string",
+            "description": "Token from the reset link (the #token= fragment): 43 base64url characters",
+            "pattern": "^[A-Za-z0-9_-]{43}$"
+          },
+          "password": {
+            "type": "string",
+            "description": "New password: at least 8 characters and at most 72 bytes in UTF-8",
+            "minLength": 8
+          }
+        },
+        "required": [
+          "token",
+          "password"
+        ]
       },
       "CreateSupplierDto": {
         "type": "object",

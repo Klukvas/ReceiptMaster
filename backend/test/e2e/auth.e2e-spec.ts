@@ -128,7 +128,7 @@ describe("Auth (e2e)", () => {
       const res = await request(server)
         .patch("/api/v1/auth/profile")
         .set(authHeader(auth.access_token))
-        .send({ email: "updated@example.com" })
+        .send({ email: "updated@example.com", currentPassword: "password123" })
         .expect(200);
 
       expect(res.body.email).toBe("updated@example.com");
