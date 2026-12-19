@@ -5,6 +5,7 @@ import { ThrottlerModule } from "@nestjs/throttler";
 import * as request from "supertest";
 import { UsersController } from "./users.controller";
 import { UsersService } from "./users.service";
+import { WelcomeEmailService } from "./welcome-email.service";
 import { JwtAuthGuard } from "./guards/jwt-auth.guard";
 import { trustReverseProxy } from "../../config/trusted-proxy";
 import { GlobalExceptionFilter } from "../../common/filters/GlobalExceptionFilter";
@@ -27,7 +28,10 @@ describe("POST /auth/refresh throttling behind the reverse proxy", () => {
     const module = await Test.createTestingModule({
       imports: [ThrottlerModule.forRoot([{ ttl: 60000, limit: 30 }])],
       controllers: [UsersController],
-      providers: [{ provide: UsersService, useValue: service }],
+      providers: [
+        { provide: UsersService, useValue: service },
+        { provide: WelcomeEmailService, useValue: { sendDetached: jest.fn() } },
+      ],
     })
       .overrideGuard(JwtAuthGuard)
       .useValue({ canActivate: () => true })
@@ -80,13 +84,24 @@ describe("POST /auth/refresh throttling behind the reverse proxy", () => {
 // The login form reads errorCode RATE_LIMITED and retryAfterSeconds (frontend api-errors.ts).
 describe("login and register 429 body", () => {
   let app: NestExpressApplication;
-  const service = { login: jest.fn(), register: jest.fn() };
+  const session = {
+    access_token: "access",
+    refresh_token: "c".repeat(128),
+    user: { id: "user-1", email: "user@example.com" },
+  };
+  const service = {
+    login: jest.fn().mockResolvedValue(session),
+    register: jest.fn().mockResolvedValue(session),
+  };
 
   beforeAll(async () => {
     const module = await Test.createTestingModule({
       imports: [ThrottlerModule.forRoot([{ ttl: 60000, limit: 30 }])],
       controllers: [UsersController],
-      providers: [{ provide: UsersService, useValue: service }],
+      providers: [
+        { provide: UsersService, useValue: service },
+        { provide: WelcomeEmailService, useValue: { sendDetached: jest.fn() } },
+      ],
     }).compile();
     app = module.createNestApplication<NestExpressApplication>({
       logger: false,

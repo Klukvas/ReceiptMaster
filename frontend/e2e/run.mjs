@@ -49,6 +49,7 @@ const SPECS = [
   { name: "blog-prerender", load: () => import("./blog-prerender.spec.mjs") },
   { name: "a11y-names", load: () => import("./a11y-names.spec.mjs") },
   { name: "uiq-auth", load: () => import("./uiq-auth.spec.mjs") },
+  { name: "password-reset", load: () => import("./password-reset.spec.mjs") },
   { name: "uiq-dashboard", load: () => import("./uiq-dashboard.spec.mjs") },
   { name: "uiq-receipts", load: () => import("./uiq-receipts.spec.mjs") },
   { name: "uiq-orders", load: () => import("./uiq-orders.spec.mjs") },

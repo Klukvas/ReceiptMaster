@@ -31,6 +31,27 @@ Concretely:
 Bump the `Last Updated:` date at the top of any doc you edit. If a change makes a doc's
 statement false and you can't fix it now, note the drift rather than leaving it silently wrong.
 
+## Transactional email — waiting on the owner's keys (delete this section when done)
+
+As of 2026-12-20 the email code (Resend first, Brevo as fallback; password reset and welcome
+email) is shipped **dormant**: production has no provider keys, so nothing is sent. The
+"Forgot password?" pages are visible and `POST /auth/password-reset/request` answers 202, but
+no link is emailed. Any session that touches email, auth, onboarding or growth work must
+remind the owner that these steps are still open:
+
+1. **Keys (owner only):** create the Resend and Brevo accounts, verify the sender domain
+   (DNS records), issue the API keys. Sessions never create accounts, keys or DNS records.
+2. **Deploy plumbing (separate PR, needs the owner's OK — it changes CI/CD):** production
+   does not yet pass `RESEND_API_KEY`, `BREVO_API_KEY`, `EMAIL_FROM` (and the optional
+   `EMAIL_REPLY_TO`, `EMAIL_PRIMARY_PROVIDER`, `EMAIL_RESEND_DAILY_CAP`,
+   `EMAIL_BREVO_DAILY_CAP`) to the backend container.
+3. **Brevo:** before its key goes live, check with a real send that click/open tracking is off
+   and the reset link arrives unrewritten.
+4. **Legal copy:** the privacy and cookie pages must name Resend and Brevo as processors
+   before the first real send.
+
+Details: `docs/context/backend-patterns.md` (email module) and `docs/growth/first-100-paying.md`.
+
 ## Deploy
 
 - **Deploy:** merging to `main` (push) runs `.github/workflows/ci.yml` → `build-and-deploy`

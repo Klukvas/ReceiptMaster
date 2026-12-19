@@ -335,33 +335,84 @@ describe("UsersService", () => {
   });
 
   describe("updateProfile", () => {
-    it("should update user email", async () => {
+    it("changes the email when the current password is right", async () => {
       userRepo.findOne
-        .mockResolvedValueOnce(null) // check for existing email
+        .mockResolvedValueOnce({ ...mockUser }) // the account itself
+        .mockResolvedValueOnce(null) // nobody else uses the new email
         .mockResolvedValueOnce({ ...mockUser, email: "new@test.com" });
+      (bcrypt.compare as jest.Mock).mockResolvedValueOnce(true);
 
       const result = await service.updateProfile("user-1", {
         email: "new@test.com",
+        currentPassword: "right-pw",
       });
 
+      expect(bcrypt.compare).toHaveBeenCalledWith(
+        "right-pw",
+        "hashed-password",
+      );
+      expect(userRepo.update).toHaveBeenCalledWith("user-1", {
+        email: "new@test.com",
+      });
       expect(result.email).toBe("new@test.com");
       expect(result).not.toHaveProperty("password");
     });
 
-    it("should throw if email is taken by another user", async () => {
-      userRepo.findOne.mockResolvedValue({
-        id: "other-user",
-        email: "taken@test.com",
+    it("refuses an email change without the current password (400 VALIDATION_ERROR)", async () => {
+      userRepo.findOne.mockResolvedValueOnce({ ...mockUser });
+
+      const refusal = service.updateProfile("user-1", {
+        email: "new@test.com",
       });
 
-      await expect(
-        service.updateProfile("user-1", { email: "taken@test.com" }),
-      ).rejects.toThrow(ApiErrorResponse);
+      await expect(refusal).rejects.toMatchObject({
+        statusCode: 400,
+        errorCode: "VALIDATION_ERROR",
+        error:
+          "Validation error for currentPassword: Current password is required to change the email",
+      });
+      expect(userRepo.update).not.toHaveBeenCalled();
     });
 
-    it("should allow keeping the same email", async () => {
+    it("refuses a wrong current password with exactly the change-password error", async () => {
+      userRepo.findOne.mockResolvedValueOnce({ ...mockUser });
+      (bcrypt.compare as jest.Mock).mockResolvedValueOnce(false);
+
+      const refusal = service.updateProfile("user-1", {
+        email: "new@test.com",
+        currentPassword: "wrong-pw",
+      });
+
+      await expect(refusal).rejects.toMatchObject({
+        statusCode: 400,
+        errorCode: "VALIDATION_ERROR",
+        error:
+          "Validation error for currentPassword: Current password is incorrect",
+      });
+      expect(userRepo.update).not.toHaveBeenCalled();
+      // Checked before the duplicate lookup, so taken addresses cannot be probed without it.
+      expect(userRepo.findOne).toHaveBeenCalledTimes(1);
+    });
+
+    it("should throw if email is taken by another user", async () => {
       userRepo.findOne
-        .mockResolvedValueOnce({ ...mockUser }) // same user owns email
+        .mockResolvedValueOnce({ ...mockUser })
+        .mockResolvedValueOnce({ id: "other-user", email: "taken@test.com" });
+      (bcrypt.compare as jest.Mock).mockResolvedValueOnce(true);
+
+      await expect(
+        service.updateProfile("user-1", {
+          email: "taken@test.com",
+          currentPassword: "right-pw",
+        }),
+      ).rejects.toMatchObject({ errorCode: "USER_ALREADY_EXISTS" });
+    });
+
+    it("keeps the same email (any casing) without asking for the password", async () => {
+      (bcrypt.compare as jest.Mock).mockClear();
+      userRepo.findOne
+        .mockResolvedValueOnce({ ...mockUser, email: "Test@Test.com" }) // legacy capitals
+        .mockResolvedValueOnce({ ...mockUser }) // same user owns the email
         .mockResolvedValueOnce({ ...mockUser });
 
       const result = await service.updateProfile("user-1", {
@@ -369,6 +420,15 @@ describe("UsersService", () => {
       });
 
       expect(result).toBeDefined();
+      expect(bcrypt.compare).not.toHaveBeenCalled();
+    });
+
+    it("answers 404 for an account that no longer exists", async () => {
+      userRepo.findOne.mockResolvedValueOnce(null);
+
+      await expect(
+        service.updateProfile("user-1", { email: "new@test.com" }),
+      ).rejects.toMatchObject({ errorCode: "USER_NOT_FOUND" });
     });
   });
 

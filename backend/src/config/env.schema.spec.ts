@@ -130,3 +130,55 @@ describe("explicit billing switch", () => {
     ).toBe(false);
   });
 });
+
+describe("transactional email settings", () => {
+  const production = { ...base, ...publicOrigin, NODE_ENV: "production" };
+  const emailKeys = [
+    "RESEND_API_KEY",
+    "BREVO_API_KEY",
+    "EMAIL_FROM",
+    "EMAIL_REPLY_TO",
+    "EMAIL_PRIMARY_PROVIDER",
+    "EMAIL_RESEND_DAILY_CAP",
+    "EMAIL_BREVO_DAILY_CAP",
+  ];
+
+  const valueOf = (parsed: object, key: string): unknown =>
+    (parsed as Record<string, unknown>)[key];
+
+  it("starts production with no email settings at all", () => {
+    const parsed = envSchema.parse(production);
+    for (const key of emailKeys) expect(valueOf(parsed, key)).toBeUndefined();
+  });
+
+  it("reads empty values as unset", () => {
+    const empty = Object.fromEntries(emailKeys.map((key) => [key, ""]));
+    const parsed = envSchema.parse({ ...production, ...empty });
+    for (const key of emailKeys) expect(valueOf(parsed, key)).toBeUndefined();
+  });
+
+  it("never refuses to boot over a malformed email value", () => {
+    const malformed = {
+      EMAIL_FROM: "not an address <",
+      EMAIL_REPLY_TO: "nobody",
+      EMAIL_PRIMARY_PROVIDER: "postfix",
+      EMAIL_RESEND_DAILY_CAP: "lots",
+      EMAIL_BREVO_DAILY_CAP: "-3",
+    };
+    const parsed = envSchema.parse({ ...production, ...malformed });
+    expect(parsed).toMatchObject(malformed);
+  });
+
+  it("keeps the configured values as given", () => {
+    expect(
+      envSchema.parse({
+        ...production,
+        RESEND_API_KEY: "re_test_value",
+        EMAIL_FROM: "ReceiptMaster <no-reply@example.test>",
+      }),
+    ).toMatchObject({
+      RESEND_API_KEY: "re_test_value",
+      EMAIL_FROM: "ReceiptMaster <no-reply@example.test>",
+    });
+  });
+});

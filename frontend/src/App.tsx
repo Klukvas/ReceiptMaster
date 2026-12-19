@@ -48,6 +48,16 @@ const PublicReceiptPage = React.lazy(() =>
     default: m.PublicReceiptPage,
   })),
 );
+const ForgotPasswordPage = React.lazy(() =>
+  import("./pages/ForgotPasswordPage").then((m) => ({
+    default: m.ForgotPasswordPage,
+  })),
+);
+const ResetPasswordPage = React.lazy(() =>
+  import("./pages/ResetPasswordPage").then((m) => ({
+    default: m.ResetPasswordPage,
+  })),
+);
 const NotFoundPage = React.lazy(() =>
   import("./pages/NotFoundPage").then((m) => ({ default: m.NotFoundPage })),
 );
@@ -169,6 +179,8 @@ const AppRoutes: React.FC = () => {
           }
         />
         <Route path="/r/:token" element={<PublicReceiptPage />} />
+        <Route path="/forgot-password" element={<ForgotPasswordPage />} />
+        <Route path="/reset-password" element={<ResetPasswordPage />} />
         {prerenderedRouteElements}
         <Route path="*" element={<NotFoundRoute />} />
       </Routes>

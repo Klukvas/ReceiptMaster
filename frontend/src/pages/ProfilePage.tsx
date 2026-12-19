@@ -55,6 +55,10 @@ export const ProfilePage: React.FC = () => {
   const [formData, setFormData] = useState({
     email: user?.email || "",
   });
+  // Asked only when the email is edited: a stolen session alone must not be able to take over the account.
+  const [emailChangePassword, setEmailChangePassword] = useState("");
+  const [showEmailChangePassword, setShowEmailChangePassword] = useState(false);
+  const isEmailChanged = isEditing && formData.email.trim() !== (user?.email ?? "");
   const [passwordData, setPasswordData] = useState({
     currentPassword: "",
     newPassword: "",
@@ -75,14 +79,25 @@ export const ProfilePage: React.FC = () => {
       return;
     }
 
+    if (isEmailChanged && !emailChangePassword) {
+      toast.error(t("profile.fillAllFields"));
+      document.getElementById("emailChangePassword")?.focus();
+      return;
+    }
+
     if (inFlight.current) return;
     inFlight.current = true;
     setIsLoading(true);
     try {
-      await authApi.updateProfile(formData);
+      await authApi.updateProfile(
+        isEmailChanged
+          ? { ...formData, currentPassword: emailChangePassword }
+          : formData,
+      );
       await refreshProfile();
       toast.success(t("profile.profileUpdated"));
       setIsEditing(false);
+      resetEmailChangePassword();
     } catch (error: unknown) {
       toast.error(refusalText(error, "profile.updateFailed"));
     } finally {
@@ -91,10 +106,16 @@ export const ProfilePage: React.FC = () => {
     }
   };
 
+  const resetEmailChangePassword = () => {
+    setEmailChangePassword("");
+    setShowEmailChangePassword(false);
+  };
+
   const handleCancel = () => {
     setFormData({
       email: user?.email || "",
     });
+    resetEmailChangePassword();
     setIsEditing(false);
   };
 
@@ -356,6 +377,47 @@ export const ProfilePage: React.FC = () => {
                       />
                     </div>
                   </div>
+
+                  {/* Current password: only for an email change */}
+                  {isEmailChanged && (
+                    <div>
+                      <label
+                        htmlFor="emailChangePassword"
+                        className="block text-sm font-medium text-content-secondary mb-2"
+                      >
+                        {t("profile.currentPassword")}
+                      </label>
+                      <div className="relative">
+                        <Lock className="absolute left-3 top-1/2 transform -translate-y-1/2 h-5 w-5 text-content-tertiary" />
+                        <input
+                          type={showEmailChangePassword ? "text" : "password"}
+                          autoComplete="current-password"
+                          id="emailChangePassword"
+                          name="emailChangePassword"
+                          value={emailChangePassword}
+                          onChange={(event) =>
+                            setEmailChangePassword(event.target.value)
+                          }
+                          aria-describedby="emailChangePassword-hint"
+                          className="w-full pl-10 pr-10 py-2 border border-[var(--color-border)] rounded-md shadow-sm bg-elevated text-content focus:outline-none focus:ring-2 focus:ring-[var(--color-ring)] focus:border-accent-base"
+                          placeholder={t("profile.currentPassword")}
+                          required
+                        />
+                        <PasswordToggleButton
+                          isVisible={showEmailChangePassword}
+                          onToggle={() =>
+                            setShowEmailChangePassword((previous) => !previous)
+                          }
+                        />
+                      </div>
+                      <p
+                        id="emailChangePassword-hint"
+                        className="mt-1 text-xs text-content-tertiary"
+                      >
+                        {t("profile.emailChangePasswordHint")}
+                      </p>
+                    </div>
+                  )}
 
                   {/* Action Buttons */}
                   {isEditing && (

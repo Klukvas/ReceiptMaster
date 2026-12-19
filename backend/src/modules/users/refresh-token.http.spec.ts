@@ -4,6 +4,7 @@ import { ThrottlerGuard } from "@nestjs/throttler";
 import * as request from "supertest";
 import { UsersController } from "./users.controller";
 import { UsersService } from "./users.service";
+import { WelcomeEmailService } from "./welcome-email.service";
 import { JwtAuthGuard } from "./guards/jwt-auth.guard";
 import { GlobalExceptionFilter } from "../../common/filters/GlobalExceptionFilter";
 import { ApiErrors } from "../../common/errors/ApiError";
@@ -14,7 +15,10 @@ describe("refresh token HTTP validation", () => {
   beforeAll(async () => {
     const module = await Test.createTestingModule({
       controllers: [UsersController],
-      providers: [{ provide: UsersService, useValue: service }],
+      providers: [
+        { provide: UsersService, useValue: service },
+        { provide: WelcomeEmailService, useValue: { sendDetached: jest.fn() } },
+      ],
     })
       .overrideGuard(ThrottlerGuard)
       .useValue({ canActivate: () => true })

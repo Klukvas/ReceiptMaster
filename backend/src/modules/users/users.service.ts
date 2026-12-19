@@ -1,8 +1,7 @@
 import { Injectable, Logger } from "@nestjs/common";
 import { ApiErrors } from "../../common/errors/ApiError";
 import { InjectRepository } from "@nestjs/typeorm";
-import { EntityManager, Raw, Repository } from "typeorm";
-import { normalizeEmail } from "../../common/dto/normalized-email";
+import { EntityManager, Repository } from "typeorm";
 import { JwtService } from "@nestjs/jwt";
 import { ConfigService } from "@nestjs/config";
 import * as bcrypt from "bcrypt";
@@ -13,6 +12,7 @@ import { LoginDto } from "./dto/login.dto";
 import { UpdateProfileDto } from "./dto/update-profile.dto";
 import { ChangePasswordDto } from "./dto/change-password.dto";
 import { AuthResponseDto } from "./dto/auth-response.dto";
+import { emailEquals, isSameEmail } from "./user-email";
 
 import { isUniqueViolationOnColumn } from "../../common/utils/unique-violation.util";
 import { REFRESH_TOKEN_PATTERN } from "./dto/refresh-token.dto";
@@ -43,12 +43,6 @@ type RefreshOutcome =
     };
 
 const REJECTED: RefreshOutcome = { kind: "rejected" };
-
-// Accounts created before emails were normalised may still be stored with capitals.
-const emailEquals = (email: string) =>
-  Raw((alias) => `LOWER(${alias}) = :email`, {
-    email: normalizeEmail(email),
-  });
 
 @Injectable()
 export class UsersService {
@@ -285,7 +279,25 @@ export class UsersService {
     userId: string,
     updateProfileDto: UpdateProfileDto,
   ): Promise<Omit<User, "password">> {
-    const { email } = updateProfileDto;
+    const { email, currentPassword } = updateProfileDto;
+
+    const user = await this.userRepository.findOne({ where: { id: userId } });
+    if (!user) {
+      throw ApiErrors.USER_NOT_FOUND(userId);
+    }
+
+    // A stolen access token alone must not move the account to another mailbox, where a
+    // password reset would make the takeover permanent. Checked before the duplicate check
+    // so that check cannot be used to probe addresses without the password.
+    if (!isSameEmail(user.email, email)) {
+      if (!currentPassword) {
+        throw ApiErrors.VALIDATION_ERROR(
+          "currentPassword",
+          "Current password is required to change the email",
+        );
+      }
+      await this.assertCurrentPassword(currentPassword, user.password);
+    }
 
     const existingUser = await this.userRepository.findOne({
       where: { email: emailEquals(email) },
@@ -335,16 +347,7 @@ export class UsersService {
       throw ApiErrors.USER_NOT_FOUND(userId);
     }
 
-    const isCurrentPasswordValid = await bcrypt.compare(
-      currentPassword,
-      user.password,
-    );
-    if (!isCurrentPasswordValid) {
-      throw ApiErrors.VALIDATION_ERROR(
-        "currentPassword",
-        "Current password is incorrect",
-      );
-    }
+    await this.assertCurrentPassword(currentPassword, user.password);
 
     const isSamePassword = await bcrypt.compare(newPassword, user.password);
     if (isSamePassword) {
@@ -373,5 +376,18 @@ export class UsersService {
         token_version: tokenVersion,
       });
     });
+  }
+
+  /** The frontend maps this exact text for both a password change and an email change. */
+  private async assertCurrentPassword(
+    candidate: string,
+    passwordHash: string,
+  ): Promise<void> {
+    if (!(await bcrypt.compare(candidate, passwordHash))) {
+      throw ApiErrors.VALIDATION_ERROR(
+        "currentPassword",
+        "Current password is incorrect",
+      );
+    }
   }
 }

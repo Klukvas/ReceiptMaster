@@ -1,6 +1,6 @@
 # ReceiptMaster — Agent Context
 
-**Last Updated:** 2026-12-16 20:53 EET
+**Last Updated:** 2026-12-19 23:50 EET
 
 Start here. This folder is the engineering context set for **AI coding agents** working on
 ReceiptMaster. Read the one or two documents relevant to your task (routing table below) — you
@@ -37,7 +37,8 @@ Multi-tenancy is enforced by `user_id` scoping **plus** post-auth tenant context
 |---|---|
 | A backend module, guard, interceptor, job, auth, tenancy, "how do we do X in Nest" | [**backend-patterns.md**](./backend-patterns.md) |
 | A domain flow — orders, receipt/PDF generation, billing, subscriptions, notifications | [**business-logic.md**](./business-logic.md) |
-| Calling / changing an HTTP endpoint (all 113 HTTP operations, 112 on 84 paths in the OpenAPI contract, request/response shapes, webhooks) | [**api-reference.md**](./api-reference.md) |
+| Calling / changing an HTTP endpoint (all 115 HTTP operations, 114 on 86 paths in the OpenAPI contract, request/response shapes, webhooks) | [**api-reference.md**](./api-reference.md) |
+| Transactional email (Resend/Brevo failover, dormant mode), password reset, welcome email, email change with the current password | [backend-patterns.md](./backend-patterns.md) ("Transactional email"), [business-logic.md](./business-logic.md) (user management), [api-reference.md](./api-reference.md) (`/auth/password-reset/*`), [frontend.md](./frontend.md) (`/forgot-password`, `/reset-password`) |
 | Anonymous invoice, act, primary waybill, sales receipt and quote generators (`receipts/public-tools/`) | [API contract](./api-reference.md#public-tools), [rendering and limits](./backend-patterns.md), [document rules](./business-logic.md) |
 | Ukrainian tool directory and `/tools/vydatkova-nakladna`, PDF forms and blog links | [Frontend routes and prerendering](./frontend.md), [public tools API](./api-reference.md#public-tools) |
 | Any frontend work — pages, localized landing routes, prerendering and sitemap generation, data fetching, hooks, contexts, checkout, i18n, order documents (standard and primary waybill/quote/invoice/act/sales receipt/packing list/return note), requisites forms, the `/documents` list, document numbering and signature/stamp settings | [**frontend.md**](./frontend.md) |
@@ -56,7 +57,8 @@ market/
 │   └── src/
 │       ├── main.ts, app.module.ts
 │       ├── modules/         # orders, products, receipts, recipients, settings,
-│       │                    #   subscription, suppliers, users, creem, telegram
+│       │                    #   subscription, suppliers, users, creem, telegram,
+│       │                    #   email (provider failover; imports no domain module)
 │       ├── common/          # guards, interceptors, filters, pipes, subscribers,
 │       │                    #   tenancy (ALS/interceptor/query runners), idempotency (keyed creates),
 │       │                    #   middleware, services, utils, entities, dto

@@ -69,6 +69,20 @@ export interface LoginRequest {
 export interface RegisterRequest {
   email: string;
   password: string;
+  /** Language of the welcome email. */
+  locale?: ApiLocale;
+}
+
+export type ApiLocale = "uk" | "ru" | "en";
+
+export interface PasswordResetRequest {
+  email: string;
+  locale: ApiLocale;
+}
+
+export interface PasswordResetConfirmRequest {
+  token: string;
+  password: string;
 }
 
 export interface AuthResponse {

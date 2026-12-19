@@ -19,10 +19,14 @@ const AUDIT_METHODS = new Set(["POST", "PUT", "PATCH", "DELETE"]);
 const UNAUDITED_CONTROLLERS = new Set(["PublicToolsController"]);
 const WEBHOOK_CONTROLLERS = new Set(["TelegramController", "CreemController"]);
 
-/** Bodies whose top level is a person or a business contact: its contact fields are personal data. */
+/**
+ * Bodies whose top level is a person or a business contact: its contact fields are personal data.
+ * A password reset request is anonymous: the address typed into it may not be the caller's.
+ */
 const BODY_SCOPE_BY_CONTROLLER: Readonly<Record<string, MaskScope>> = {
   RecipientsController: "recipient",
   SuppliersController: "supplier",
+  PasswordResetController: "account",
 };
 
 /** A void body is `{ reason }`: free text about why, often naming the customer. */
@@ -137,6 +141,7 @@ const SECRET_KEYS = new Set([
   "newpassword",
   "confirmpassword",
   "refreshtoken",
+  "token",
 ]);
 // Counterparty and bank requisites: kept out of the log, the field name still shows that it changed.
 const REQUISITE_KEY =
@@ -151,9 +156,16 @@ const CONTACT_KEY =
  * Where a key sits decides what it means: `name` of a recipient is a person, of a product
  * it is not; `reason` in document details is free text about the customer.
  */
-type MaskScope = "plain" | "recipient" | "supplier" | "details" | "void";
+type MaskScope =
+  | "plain"
+  | "recipient"
+  | "supplier"
+  | "details"
+  | "void"
+  | "account";
 const SCOPED_KEYS: Record<MaskScope, ReadonlySet<string>> = {
   plain: new Set(),
+  account: new Set(["email"]),
   recipient: new Set(["name", "email", "phone", "address"]),
   supplier: new Set([
     "name",

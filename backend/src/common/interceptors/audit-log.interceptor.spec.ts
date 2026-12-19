@@ -554,4 +554,63 @@ describe("AuditLogInterceptor", () => {
       expect(errors).toEqual([]);
     });
   });
+
+  describe("password reset routes", () => {
+    const TOKEN = "Tok3n_LEAKCHECK_reset_value_43_chars_long_abcde";
+
+    const auditedBody = (handler: string, body: Record<string, unknown>) => {
+      interceptor
+        .intercept(
+          createMockContext(
+            "POST",
+            "PasswordResetController",
+            handler,
+            undefined,
+            {},
+            body,
+          ),
+          createMockNext({ message: "ok" }),
+        )
+        .subscribe();
+      return auditLogService.log.mock.calls[0][0];
+    };
+
+    it("never stores the typed address of an anonymous reset request", () => {
+      const entry = auditedBody("request", {
+        email: "victim@example.com",
+        locale: "uk",
+      });
+
+      expect(entry.newValues).toEqual({ email: "***", locale: "uk" });
+      expect(JSON.stringify(entry)).not.toContain("victim@example.com");
+    });
+
+    it("masks the reset token and the new password", () => {
+      const entry = auditedBody("confirm", {
+        token: TOKEN,
+        password: "new-secret-123",
+      });
+
+      expect(entry.newValues).toEqual({ token: "***", password: "***" });
+      expect(JSON.stringify(entry)).not.toContain(TOKEN);
+      expect(JSON.stringify(entry)).not.toContain("new-secret-123");
+    });
+
+    it("masks a field named token on any route", () => {
+      const context = createMockContext(
+        "POST",
+        "OrdersController",
+        "create",
+        { id: "u1" },
+        {},
+        { nested: { Token: TOKEN } },
+      );
+
+      interceptor.intercept(context, createMockNext()).subscribe();
+
+      expect(auditLogService.log.mock.calls[0][0].newValues).toEqual({
+        nested: { Token: "***" },
+      });
+    });
+  });
 });

@@ -146,6 +146,15 @@ export const LoginForm: React.FC = () => {
             </div>
           )}
 
+          <div className="text-right">
+            <Link
+              to="/forgot-password"
+              className="text-sm font-medium text-accent-base hover:text-accent-base-hover transition-colors duration-200"
+            >
+              {t("auth.forgotPassword")}
+            </Link>
+          </div>
+
           <div>
             <Button type="submit" className="w-full" disabled={isLoading}>
               {isLoading ? t("common.loading") : t("auth.login")}
