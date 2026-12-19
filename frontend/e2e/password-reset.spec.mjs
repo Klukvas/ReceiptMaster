@@ -56,6 +56,8 @@ const forgotLinksAndConfirmation = async (results) => {
     results.check("login dialog: has a Forgot password? link", true);
     await link.click();
     await page.waitForURL("**/forgot-password");
+    // The URL changes before the lazy page mounts; until then #email is the sign-in dialog's field.
+    await page.getByRole("heading", { name: "Reset your password" }).waitFor();
 
     await page.locator("#email").fill("someone@example.com");
     await page.locator("button[type=submit]").click();
