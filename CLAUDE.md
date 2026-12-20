@@ -41,10 +41,12 @@ remind the owner that these steps are still open:
 
 1. **Keys (owner only):** create the Resend and Brevo accounts, verify the sender domain
    (DNS records), issue the API keys. Sessions never create accounts, keys or DNS records.
-2. **Deploy plumbing (separate PR, needs the owner's OK — it changes CI/CD):** production
-   does not yet pass `RESEND_API_KEY`, `BREVO_API_KEY`, `EMAIL_FROM` (and the optional
-   `EMAIL_REPLY_TO`, `EMAIL_PRIMARY_PROVIDER`, `EMAIL_RESEND_DAILY_CAP`,
-   `EMAIL_BREVO_DAILY_CAP`) to the backend container.
+2. **Deploy plumbing: done.** The release override maps the seven email settings to the
+   backend. Remaining for the owner: put `EMAIL_FROM` and `RESEND_API_KEY` and/or
+   `BREVO_API_KEY` (plus the optional `EMAIL_REPLY_TO`, `EMAIL_PRIMARY_PROVIDER`,
+   `EMAIL_RESEND_DAILY_CAP`, `EMAIL_BREVO_DAILY_CAP`) into the server env file and run a
+   normal release. No `$` in the values; changing or removing an active value needs the
+   rotation procedure. See the production email runbook in `docs/context/backend-patterns.md`.
 3. **Brevo:** before its key goes live, check with a real send that click/open tracking is off
    and the reset link arrives unrewritten.
 4. **Legal copy:** the privacy and cookie pages must name Resend and Brevo as processors

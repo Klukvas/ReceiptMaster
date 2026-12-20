@@ -90,12 +90,42 @@ def require_billing_configuration(envfiles):
     if missing:
         raise RuntimeError('Billing is enabled but the production environment lacks ' + ', '.join(missing))
 
-def release_override(images, billing=False):
+EMAIL_KEYS = ('RESEND_API_KEY', 'BREVO_API_KEY', 'EMAIL_FROM', 'EMAIL_REPLY_TO',
+              'EMAIL_PRIMARY_PROVIDER', 'EMAIL_RESEND_DAILY_CAP', 'EMAIL_BREVO_DAILY_CAP')
+# Match the app's String.trim() so dormant settings stay pinned to empty. Python's default
+# strip misses U+FEFF and also strips U+001C–U+001F and U+0085, which JavaScript preserves.
+ECMASCRIPT_TRIM_CHARS = ('\t\n\v\f\r \u00a0\u1680\u2000\u2001\u2002\u2003\u2004\u2005\u2006'
+                         '\u2007\u2008\u2009\u200a\u2028\u2029\u202f\u205f\u3000\ufeff')
+
+def email_presence(original):
+    # A separate service sees Compose's interpolation sources even when the last backend override
+    # pinned a key to empty. Only its seven presence flags may leave this probe.
+    environment = {key: '${' + key + ':-}' for key in EMAIL_KEYS}
+    overlay = {'services': {'email-probe': {'image': 'scratch', 'environment': environment}}}
+    command = original + ['-f', '-', 'config', '--format', 'json', 'email-probe']
+    try:
+        values = json.loads(run(command, data=json.dumps(overlay).encode()))['services']['email-probe']['environment']
+        if not isinstance(values, dict) or any(not isinstance(values.get(key), str) for key in EMAIL_KEYS):
+            raise ValueError
+        return {key: bool(values[key].strip(ECMASCRIPT_TRIM_CHARS)) for key in EMAIL_KEYS}
+    except Exception:
+        raise RuntimeError('Could not resolve email configuration with Compose') from None
+
+def email_environment(present):
+    if present['EMAIL_FROM'] != (present['RESEND_API_KEY'] or present['BREVO_API_KEY']):
+        print('WARNING: email dormant: EMAIL_FROM and at least one of RESEND_API_KEY or BREVO_API_KEY are required')
+    # Precheck renders this chain again with the next release's env files. Pin unused keys to
+    # empty so adding a value later cannot change the running release or revive an older mapping.
+    return {key: '${' + key + ':-}' if present[key] else '' for key in EMAIL_KEYS}
+
+def release_override(images, billing=False, *, email):
     # The server's Compose file is not updated by releases, so role separation and the public origin live here.
     # Credentials stay ${...} placeholders: this file is kept on disk and must never hold a secret.
     # postgres and db-backup are only ever recreated by an operator; --no-deps keeps the release off them.
     return {'services': {
-        'backend': {'image': images['backend'], 'environment': {**billing_environment(billing), 'AUTO_RUN_MIGRATIONS': 'false', 'FRONTEND_URL': PUBLIC_ORIGIN}},
+        'backend': {'image': images['backend'], 'environment': {
+            **billing_environment(billing), **email_environment(email),
+            'AUTO_RUN_MIGRATIONS': 'false', 'FRONTEND_URL': PUBLIC_ORIGIN}},
         'frontend': {'image': images['frontend']},
         'postgres': {'environment': {
             'POSTGRES_USER': '${POSTGRES_BOOTSTRAP_USER:-postgres}',
@@ -344,6 +374,9 @@ try:
         backend, frontend, pg, redis, project, work, configs, envfiles, network, history, database_identity = state
         if billing:
             require_billing_configuration(envfiles)
+        base = ['docker', 'compose', '--project-name', project, '--project-directory', str(work)] + sum((['--env-file', str(path)] for path in envfiles), [])
+        original = base + sum((['-f', path] for path in configs), [])
+        email = email_presence(original)
         old_images = {'backend': backend['Image'], 'frontend': frontend['Image']}
         for service, image in old_images.items():
             run(['docker', 'tag', image, 'receiptmaster-rollback-' + service + ':' + run_id])
@@ -354,9 +387,7 @@ try:
             if labels.get('org.opencontainers.image.version') != sha:
                 raise RuntimeError('Published image version mismatch')
         override = release / 'release.override.json'
-        override.write_text(json.dumps(release_override(images, billing)))
-        base = ['docker', 'compose', '--project-name', project, '--project-directory', str(work)] + sum((['--env-file', str(path)] for path in envfiles), [])
-        original = base + sum((['-f', path] for path in configs), [])
+        override.write_text(json.dumps(release_override(images, billing, email=email)))
         new = original + ['-f', str(override)]
         migration_code = r"""
 const ds=require('./dist/config/ormconfig').default;

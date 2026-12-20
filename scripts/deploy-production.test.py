@@ -3,6 +3,7 @@ import contextlib
 import fcntl
 import io
 import json
+import os
 import pathlib
 import sys
 import tempfile
@@ -15,6 +16,24 @@ SCRIPT = pathlib.Path(__file__).with_name('deploy-production.sh').read_text().sp
 PREFIX = SCRIPT.split('phase, workdir, sha, run_id, registry,', 1)[0]
 MAIN = SCRIPT[len(PREFIX):]
 
+EMAIL_VALUES = {
+    'RESEND_API_KEY': 'test-resend-key-000', 'BREVO_API_KEY': 'test-brevo-key-111',
+    'EMAIL_FROM': 'Billing <noreply@example.test>', 'EMAIL_REPLY_TO': 'support@example.test',
+    'EMAIL_PRIMARY_PROVIDER': 'brevo', 'EMAIL_RESEND_DAILY_CAP': '125', 'EMAIL_BREVO_DAILY_CAP': '275',
+}
+NO_EMAIL = dict.fromkeys(EMAIL_VALUES, False)
+# Short caps and provider names can also occur in paths, arguments or another fixture value.
+EMAIL_MARKERS = {**EMAIL_VALUES, 'EMAIL_PRIMARY_PROVIDER': 'test-primary-provider-444',
+                 'EMAIL_RESEND_DAILY_CAP': 'test-resend-cap-555', 'EMAIL_BREVO_DAILY_CAP': 'test-brevo-cap-666'}
+
+def email_render(values):
+    return json.dumps({'services': {'email-probe': {'environment': values}}}).encode()
+
+def compose_environment(**values):
+    # Keep Docker CLI/plugin discovery working without letting runner settings override --env-file.
+    paths = {key: os.environ[key] for key in ('PATH', 'HOME', 'DOCKER_CONFIG') if key in os.environ}
+    return {**paths, **values}
+
 class ReleasePrecheckTests(unittest.TestCase):
     def setUp(self):
         self.space = tempfile.TemporaryDirectory(dir=pathlib.Path(__file__).resolve().parent)
@@ -24,6 +43,7 @@ class ReleasePrecheckTests(unittest.TestCase):
         labels = {'com.docker.compose.config-hash': 'a' * 64, 'com.docker.compose.project': 'existing', 'com.docker.compose.project.working_dir': str(self.work), 'com.docker.compose.project.config_files': str(config)}
         self.containers = {service: {'Id': service, 'Image': 'sha256:old-' + service, 'Config': {'Labels': labels.copy(), 'Env': ['DB_NAME=fixture','DB_USERNAME=fixture'] if service == 'backend' else ['POSTGRES_DB=fixture','POSTGRES_USER=fixture']}, 'Mounts': [{}], 'NetworkSettings': {'Networks': {'existing-network': {}}, 'Ports': {'80/tcp': [{}]}}} for service in ('backend', 'frontend', 'postgres', 'redis')}
         self.ns = {}; exec(compile(PREFIX, '<release>', 'exec'), self.ns)
+        self.compose_run = self.ns['run']
         self.history = [name for name in self.ns['KNOWN_MIGRATIONS'] if name not in self.ns['EXPECTED_MIGRATIONS']]
         self.calls = []
         self.image_env = {'backend': [], 'frontend': []}
@@ -205,7 +225,7 @@ class ReleasePrecheckTests(unittest.TestCase):
             'frontend': {'image':'synthetic-frontend:fixed','environment':dict(item.split('=',1) for item in self.containers['frontend']['Config']['Env']), 'ports':['443:443']},
         }
         def real_hash():
-            return subprocess.run(['docker','compose','--env-file','/dev/null','-p','release-hash-fixture','-f','-','config','--hash','backend,frontend'],input=json.dumps({'services':services}).encode(),capture_output=True,check=True).stdout
+            return subprocess.run(['docker','compose','--env-file','/dev/null','-p','release-hash-fixture','-f','-','config','--hash','backend,frontend'],input=json.dumps({'services':services}).encode(),env=compose_environment(),capture_output=True,check=True).stdout
         hashes = dict(line.split() for line in real_hash().decode().splitlines())
         for service in ('backend','frontend'): self.containers[service]['Config']['Labels']['com.docker.compose.config-hash'] = hashes[service]
         original_run = self.ns['run']
@@ -226,8 +246,134 @@ class ReleasePrecheckTests(unittest.TestCase):
     def test_missing_config_hash_fails_closed(self):
         del self.containers['backend']['Config']['Labels']['com.docker.compose.config-hash']
         with self.assertRaisesRegex(RuntimeError, 'configuration hash differs'): self.check()
+    def email_compose_fixture(self):
+        import shutil
+        if not shutil.which('docker'): self.skipTest('Docker Compose CLI is unavailable')
+        environment = patch.dict(os.environ, compose_environment(), clear=True)
+        environment.start(); self.addCleanup(environment.stop)
+        base = self.work / 'compose.yml'
+        base.write_text(json.dumps({'services': {
+            'backend': {'image': 'old-backend', 'environment': {'DB_NAME': 'fixture', 'DB_USERNAME': 'fixture'}},
+            'frontend': {'image': 'old-frontend'},
+            'postgres': {'image': 'postgres:15-alpine'},
+            'db-backup': {'image': 'synthetic-backup'},
+        }, 'networks': {'marketflow-network': {}}}))
+        first = self.work / 'first.env'; first.write_text('DB_NAME=fixture\nDB_USERNAME=fixture\nDB_PASSWORD=fixture\n')
+        last = self.work / 'last.env'; last.write_text('')
+        for service in ('backend', 'frontend'):
+            self.containers[service]['Config']['Labels']['com.docker.compose.project.environment_file'] = str(first) + ',' + str(last)
+        fake_run = self.ns['run']
+        def run(args, **kwargs):
+            if args[1] != 'compose': return fake_run(args, **kwargs)
+            self.calls.append(args)
+            return self.compose_run(args, **kwargs)
+        self.ns['run'] = run
+        command = ['docker', 'compose', '--project-name', 'existing', '--project-directory', str(self.work),
+                   '--env-file', str(first), '--env-file', str(last), '-f', str(base)]
+        return command, first, last
+    def freeze_running_apps(self, command):
+        # Snapshot once, so subsequent env edits affect Compose but never the simulated containers.
+        services = json.loads(self.ns['run'](command + ['config', '--format', 'json']))['services']
+        hashes = self.ns['run'](command + ['config', '--hash', 'backend,frontend'])
+        files = [command[i + 1] for i, arg in enumerate(command) if arg == '-f']
+        for line in hashes.decode().splitlines():
+            service, digest = line.split()
+            config = self.containers[service]['Config']
+            config['Labels']['com.docker.compose.project.config_files'] = ','.join(files)
+            config['Labels']['com.docker.compose.config-hash'] = digest
+            config['Env'] = [key + '=' + value for key, value in (services[service].get('environment') or {}).items()]
+        return services['backend']['environment']
+    def freeze_email_release(self, command, unconditional=False):
+        presence = dict.fromkeys(EMAIL_VALUES, True) if unconditional else self.ns['email_presence'](command)
+        override = self.ns['release_override']({'backend':'new-backend','frontend':'new-frontend'}, email=presence)
+        path = self.work / (str(command.count('-f')) + '.override.json')
+        path.write_text(json.dumps(override))
+        command.extend(['-f', str(path)])
+        return self.freeze_running_apps(command)
+    def test_real_compose_email_activation_second_provider_and_drift(self):
+        command, first, last = self.email_compose_fixture()
+        self.freeze_running_apps(command)
+        self.check()
+        dormant = self.freeze_email_release(command)
+        self.assertEqual({key: dormant[key] for key in EMAIL_VALUES}, dict.fromkeys(EMAIL_VALUES, ''))
+        first.write_text(first.read_text() + 'RESEND_API_KEY=test-resend-key-000\nBREVO_API_KEY=shadowed-value\n')
+        settings = 'EMAIL_FROM="Billing <noreply@example.test>"\nEMAIL_RESEND_DAILY_CAP=125\nEMAIL_BREVO_DAILY_CAP=275\n'
+        last.write_text(settings + 'BREVO_API_KEY="   "\n')
+        self.assertEqual(self.check()[7], [first, last])
+        active = self.freeze_email_release(command)
+        for key in ('RESEND_API_KEY', 'EMAIL_FROM', 'EMAIL_RESEND_DAILY_CAP', 'EMAIL_BREVO_DAILY_CAP'):
+            self.assertEqual(active[key], EMAIL_VALUES[key])
+        self.assertEqual(active['BREVO_API_KEY'], '')
+        settings += 'EMAIL_PRIMARY_PROVIDER=brevo\nEMAIL_REPLY_TO=support@example.test\n'
+        last.write_text(settings + 'BREVO_API_KEY=test-brevo-key-111\n')
+        self.calls.clear()
+        self.check()
+        self.assertEqual([args for args in self.calls if args[1] == 'compose'], [
+            command + ['config', '--format', 'json'], command + ['config', '--hash', 'backend,frontend'],
+        ])
+        both = self.freeze_email_release(command)
+        self.assertEqual({key: both[key] for key in EMAIL_VALUES}, EMAIL_VALUES)
+        self.check()
+        for replacement in ('test-rotated-key-222', ''):
+            with self.subTest(replacement=bool(replacement)):
+                last.write_text(settings + 'BREVO_API_KEY=' + replacement + '\n')
+                with self.assertRaisesRegex(RuntimeError, 'configuration hash differs from running backend'): self.check()
+        # A controlled recreate reconciles removal. A release must then mask the older placeholder.
+        last.write_text(settings + 'BREVO_API_KEY=\n')
+        self.freeze_running_apps(command)
+        self.check()
+        self.assertEqual(self.freeze_email_release(command)['BREVO_API_KEY'], '')
+        last.write_text(settings + 'BREVO_API_KEY=test-brevo-key-111\n')
+        self.check()
+        self.assertEqual(self.freeze_email_release(command)['BREVO_API_KEY'], EMAIL_VALUES['BREVO_API_KEY'])
+    def test_real_compose_unchanged_dollar_value_fails_environment_precheck(self):
+        command, _, last = self.email_compose_fixture()
+        last.write_text("RESEND_API_KEY='test-resend-$-000'\nEMAIL_FROM=\"Billing <noreply@example.test>\"\n")
+        rendered = self.freeze_email_release(command)
+        # Docker receives one dollar sign. Copying config JSON here would hide the mismatch.
+        runtime = {**dict.fromkeys(EMAIL_VALUES, ''), 'RESEND_API_KEY': 'test-resend-$-000',
+                   'EMAIL_FROM': EMAIL_VALUES['EMAIL_FROM'], 'DB_NAME': 'fixture', 'DB_USERNAME': 'fixture',
+                   'BILLING_ENABLED': 'false', 'AUTO_RUN_MIGRATIONS': 'false', 'FRONTEND_URL': self.ns['PUBLIC_ORIGIN']}
+        self.assertEqual(rendered, {**runtime, 'RESEND_API_KEY': 'test-resend-$$-000'})
+        self.containers['backend']['Config']['Env'] = [key + '=' + value for key, value in runtime.items()]
+        with self.assertRaisesRegex(RuntimeError, 'environment differs from running backend'): self.check()
+    def test_real_compose_unconditional_email_placeholders_block_activation(self):
+        command, _, last = self.email_compose_fixture()
+        self.freeze_email_release(command, unconditional=True)
+        self.check()
+        last.write_text('EMAIL_FROM="Billing <noreply@example.test>"\nRESEND_API_KEY=test-resend-key-000\n')
+        with self.assertRaisesRegex(RuntimeError, 'configuration hash differs from running backend'): self.check()
+    def test_email_override_maps_only_populated_backend_keys(self):
+        empty = dict.fromkeys(EMAIL_VALUES, '')
+        cases = [(dict.fromkeys(EMAIL_VALUES, blank), set()) for blank in ('', ' \t ', '\ufeff')]
+        cases.append((EMAIL_VALUES, set(EMAIL_VALUES)))
+        for provider in ('RESEND_API_KEY', 'BREVO_API_KEY'):
+            cases.append(({**empty, provider: EMAIL_VALUES[provider], 'EMAIL_FROM': EMAIL_VALUES['EMAIL_FROM']},
+                          {provider, 'EMAIL_FROM'}))
+        for key in ('EMAIL_REPLY_TO', 'EMAIL_PRIMARY_PROVIDER', 'EMAIL_RESEND_DAILY_CAP', 'EMAIL_BREVO_DAILY_CAP'):
+            cases.append(({**empty, key: EMAIL_VALUES[key]}, {key}))
+        for values, populated in cases:
+            with self.subTest(populated=populated):
+                self.ns['run'] = lambda args, **kwargs: email_render(values)
+                presence = self.ns['email_presence'](['docker', 'compose'])
+                self.assertEqual(presence, {key: key in populated for key in EMAIL_VALUES})
+                self.assertTrue(all(type(flag) is bool for flag in presence.values()))
+                override = self.ns['release_override']({'backend':'new-backend','frontend':'new-frontend'}, email=presence)
+                for name, service in override['services'].items():
+                    env = service.get('environment', {})
+                    if name == 'backend':
+                        expected = {key: '${' + key + ':-}' if key in populated else '' for key in EMAIL_VALUES}
+                        self.assertEqual({key: env[key] for key in EMAIL_VALUES}, expected)
+                    else:
+                        self.assertFalse(set(EMAIL_VALUES).intersection(env))
+    def test_email_probe_exceptions_never_expose_values(self):
+        def fail(args, **kwargs): raise RuntimeError(EMAIL_VALUES['RESEND_API_KEY'])
+        self.ns['run'] = fail
+        with self.assertRaises(RuntimeError) as caught: self.ns['email_presence'](['docker', 'compose'])
+        self.assertEqual(str(caught.exception), 'Could not resolve email configuration with Compose')
+        self.assertTrue(caught.exception.__suppress_context__)
     def test_actual_command_construction_preserves_checked_interpolation_context(self):
-        import ast, json, os, shutil, subprocess
+        import ast, json, shutil, subprocess
         if not shutil.which('docker'): self.skipTest('Docker Compose CLI is unavailable')
         config = self.work / 'interpolation-compose.json'
         config.write_text(json.dumps({'services': {
@@ -236,7 +382,12 @@ class ReleasePrecheckTests(unittest.TestCase):
             'postgres': {'image':'postgres:15-alpine'},
             'db-backup': {'image':'market-db-backup'},
         }, 'networks': {'marketflow-network': {}}}))
-        envfile = self.work / 'original-synthetic.env'; envfile.write_text('IMAGE_TAG=file-default\nDOCKERHUB_USERNAME=file-registry\n')
+        envfile = self.work / 'original-synthetic.env'
+        envfile.write_text('IMAGE_TAG=file-default\nDOCKERHUB_USERNAME=file-registry\nRESEND_API_KEY=test-resend-key-000\nBREVO_API_KEY=shadowed-value\n')
+        last = self.work / 'last.env'; last.write_text('BREVO_API_KEY=\nEMAIL_FROM="Billing <noreply@example.test>"\n')
+        older = self.work / 'older.override.json'; newer = self.work / 'newer.override.json'
+        for path, value in ((older, 'older'), (newer, 'newer')):
+            path.write_text(json.dumps({'services': {'backend': {'environment': {'RETAINED_SETTING': value}}}}))
         def resolve(command):
             return json.loads(subprocess.run(command + ['config','--format','json'],capture_output=True,check=True).stdout)
         tree = ast.parse(SCRIPT)
@@ -245,20 +396,37 @@ class ReleasePrecheckTests(unittest.TestCase):
         for node in lock.body:
             if isinstance(node,ast.Assign):
                 target = node.targets[0]
-                if isinstance(target,ast.Name) and target.id in ('images','override','base','original','new'):
+                if isinstance(target,ast.Name) and target.id in ('images','override','base','original','email','new'):
                     selected.append(node)
                 elif isinstance(target,ast.Subscript) and isinstance(target.value,ast.Attribute) and isinstance(target.value.value,ast.Name) and target.value.value.id == 'os' and target.value.attr == 'environ':
                     selected.append(node)
             elif isinstance(node,ast.Expr) and isinstance(node.value,ast.Call) and isinstance(node.value.func,ast.Attribute) and isinstance(node.value.func.value,ast.Name) and node.value.func.value.id == 'override' and node.value.func.attr == 'write_text':
                 selected.append(node)
-        with patch.dict(os.environ,{'IMAGE_TAG':'checked-original','DOCKERHUB_USERNAME':'checked-registry'}):
-            command = ['docker','compose','--project-name','context-fixture','--project-directory',str(self.work),'--env-file',str(envfile),'-f',str(config)]
+        def run(args, **kwargs):
+            self.calls.append(args)
+            return self.compose_run(args, **kwargs)
+        self.ns['run'] = run
+        context = compose_environment(IMAGE_TAG='checked-original', DOCKERHUB_USERNAME='checked-registry')
+        with patch.dict(os.environ, context, clear=True):
+            command = ['docker','compose','--project-name','context-fixture','--project-directory',str(self.work),
+                       '--env-file',str(envfile),'--env-file',str(last),'-f',str(config),'-f',str(older),'-f',str(newer)]
             before = resolve(command)
-            scope = {'os':os,'json':json,'project':'context-fixture','work':self.work,'envfiles':[envfile],'configs':[str(config)],'release':self.work,'sha':'b'*40,'registry':'new-registry','old_images':{'backend':'old-backend','frontend':'old-frontend'},'billing':False,'release_override':self.ns['release_override']}
+            scope = {'os':os,'json':json,'project':'context-fixture','work':self.work,'envfiles':[envfile,last],
+                     'configs':[str(config),str(older),str(newer)],'release':self.work,'sha':'b'*40,'registry':'new-registry',
+                     'old_images':{'backend':'old-backend','frontend':'old-frontend'},'billing':False,
+                     'email_presence':self.ns['email_presence'],'release_override':self.ns['release_override']}
             exec(compile(ast.Module(body=selected,type_ignores=[]),'<actual-release-command-construction>','exec'),scope)
+            self.assertEqual(scope['original'], command)
+            self.assertEqual(self.calls, [command + ['-f', '-', 'config', '--format', 'json', 'email-probe']])
+            self.assertEqual(scope['new'], command + ['-f', str(self.work / 'release.override.json')])
             after = resolve(scope['original'])
             deployed = resolve(scope['new'])
             self.assertEqual(before,after)
+            backend = deployed['services']['backend']['environment']
+            self.assertEqual(backend['RETAINED_SETTING'], 'newer')
+            self.assertEqual(backend['RESEND_API_KEY'], EMAIL_VALUES['RESEND_API_KEY'])
+            self.assertEqual(backend['EMAIL_FROM'], EMAIL_VALUES['EMAIL_FROM'])
+            self.assertEqual(backend['BREVO_API_KEY'], '')
             self.assertEqual(deployed['services']['backend']['volumes'],before['services']['backend']['volumes'])
             self.assertEqual(deployed['services']['backend']['environment']['CUSTOM_RELEASE_CONTEXT'],'checked-original')
             self.assertEqual(deployed['services']['backend']['image'],'new-registry/receiptmaster-backend:'+'b'*40)
@@ -275,11 +443,11 @@ class ReleasePrecheckTests(unittest.TestCase):
             'db-backup': {'image':'market-db-backup','environment':['DB_USERNAME=${DB_USERNAME}','PGPASSWORD=${DB_PASSWORD}']},
         }, 'networks': {'marketflow-network': {}}}))
         override = self.work / 'release.override.json'
-        override.write_text(json.dumps(self.ns['release_override']({'backend':'new-backend','frontend':'new-frontend'})))
+        override.write_text(json.dumps(self.ns['release_override']({'backend':'new-backend','frontend':'new-frontend'}, email=NO_EMAIL)))
         def services(env):
             envfile = self.work / 'resolved.env'; envfile.write_text(env)
             command = ['docker','compose','--project-name','roles-fixture','--project-directory',str(self.work),'--env-file',str(envfile),'-f',str(base),'-f',str(override),'--profile','release-migrate','config','--format','json']
-            return json.loads(subprocess.run(command,capture_output=True,check=True).stdout)['services']
+            return json.loads(subprocess.run(command,env=compose_environment(),capture_output=True,check=True).stdout)['services']
         legacy = services('DB_NAME=market\nDB_USERNAME=legacy-user\nDB_PASSWORD=legacy-secret\n')
         self.assertEqual(legacy['migrate']['environment']['DB_USERNAME'],'legacy-user')
         self.assertEqual(legacy['migrate']['environment']['DB_PASSWORD'],'legacy-secret')
@@ -297,15 +465,15 @@ class ReleasePrecheckTests(unittest.TestCase):
         self.assertNotIn('owner-secret',json.dumps(split['backend']))
     def test_override_on_disk_holds_placeholders_never_values(self):
         import json
-        text = json.dumps(self.ns['release_override']({'backend':'new-backend','frontend':'new-frontend'}))
+        text = json.dumps(self.ns['release_override']({'backend':'new-backend','frontend':'new-frontend'}, email=NO_EMAIL))
         self.assertIn('${DB_OWNER_PASSWORD:-${DB_PASSWORD}}',text)
         self.assertIn('${DB_BACKUP_PASSWORD:-${DB_PASSWORD}}',text)
     def test_billing_stays_off_unless_the_release_asks_for_it(self):
-        backend = self.ns['release_override']({'backend':'new-backend','frontend':'new-frontend'})['services']['backend']['environment']
+        backend = self.ns['release_override']({'backend':'new-backend','frontend':'new-frontend'}, email=NO_EMAIL)['services']['backend']['environment']
         self.assertEqual(backend['BILLING_ENABLED'],'false')
         self.assertFalse([key for key in backend if key.startswith('CREEM_')])
     def test_billing_release_maps_the_keys_as_placeholders(self):
-        backend = self.ns['release_override']({'backend':'new-backend','frontend':'new-frontend'}, True)['services']['backend']['environment']
+        backend = self.ns['release_override']({'backend':'new-backend','frontend':'new-frontend'}, True, email=NO_EMAIL)['services']['backend']['environment']
         self.assertEqual(backend['BILLING_ENABLED'],'true')
         self.assertEqual(backend['CREEM_ENVIRONMENT'],'production')
         for key in self.ns['BILLING_SECRETS']: self.assertEqual(backend[key],'${' + key + '}')
@@ -318,13 +486,13 @@ class ReleasePrecheckTests(unittest.TestCase):
         self.assertEqual(str(caught.exception),'Billing is enabled but the production environment lacks CREEM_WEBHOOK_SECRET')
         self.assertNotIn('synthetic',str(caught.exception))
     def test_release_gives_the_backend_the_public_origin(self):
-        services = self.ns['release_override']({'backend':'new-backend','frontend':'new-frontend'})['services']
+        services = self.ns['release_override']({'backend':'new-backend','frontend':'new-frontend'}, email=NO_EMAIL)['services']
         self.assertEqual(services['backend']['environment']['FRONTEND_URL'],'https://receiptmaster.org')
     def test_real_compose_applies_the_public_origin_over_whatever_the_server_holds(self):
         import json, shutil, subprocess
         if not shutil.which('docker'): self.skipTest('Docker Compose CLI is unavailable')
         override = self.work / 'release.override.json'
-        override.write_text(json.dumps(self.ns['release_override']({'backend':'new-backend','frontend':'new-frontend'})))
+        override.write_text(json.dumps(self.ns['release_override']({'backend':'new-backend','frontend':'new-frontend'}, email=NO_EMAIL)))
         envfile = self.work / 'origin.env'; envfile.write_text('DB_NAME=market\nDB_USERNAME=fixture\nDB_PASSWORD=fixture\nFRONTEND_URL=http://localhost:5173\n')
         # The frozen server file omits the key entirely; the repository's file forwards it.
         for name, environment in (('frozen server file',['DB_USERNAME=${DB_USERNAME}']), ('repository file',['FRONTEND_URL=${FRONTEND_URL:-}'])):
@@ -332,7 +500,7 @@ class ReleasePrecheckTests(unittest.TestCase):
                 base = self.work / 'origin-compose.json'
                 base.write_text(json.dumps({'services': {'backend': {'image':'old-backend','environment':environment}, 'frontend': {'image':'old-frontend'}, 'postgres': {'image':'postgres:15-alpine'}, 'db-backup': {'image':'market-db-backup'}}, 'networks': {'marketflow-network': {}}}))
                 command = ['docker','compose','--project-name','origin-fixture','--project-directory',str(self.work),'--env-file',str(envfile),'-f',str(base),'-f',str(override),'config','--format','json']
-                resolved = json.loads(subprocess.run(command,capture_output=True,check=True).stdout)['services']
+                resolved = json.loads(subprocess.run(command,env=compose_environment(),capture_output=True,check=True).stdout)['services']
                 self.assertEqual(resolved['backend']['environment']['FRONTEND_URL'],'https://receiptmaster.org')
     def test_migration_command_uses_validated_compose_without_raw_env_source(self):
         compose = ['docker','compose','--env-file','recorded-custom.env','-f','original.yml','-f','release.override.json']
@@ -661,9 +829,9 @@ class ImageRetentionTests(unittest.TestCase):
         removed_id = 'sha256:' + 'e' * 64
         layers = [
             {'services': {'backend': {'image':'base/backend:gone','environment':{'DB_USERNAME':'${DB_USERNAME}'}}, 'frontend': {'image':'base/frontend:gone'}, 'postgres': {'image':'postgres:15-alpine'}, 'db-backup': {'image':'market-db-backup'}}, 'networks': {'marketflow-network': {}}},
-            release_override({'backend':'old/backend:gone','frontend':'old/frontend:gone'}),
+            release_override({'backend':'old/backend:gone','frontend':'old/frontend:gone'}, email=NO_EMAIL),
             {'services': {'backend': {'image':removed_id}, 'frontend': {'image':removed_id}}},
-            release_override({'backend':'new/backend:live','frontend':'new/frontend:live'}),
+            release_override({'backend':'new/backend:live','frontend':'new/frontend:live'}, email=NO_EMAIL),
         ]
         with tempfile.TemporaryDirectory(dir=pathlib.Path(__file__).resolve().parent) as space:
             work = pathlib.Path(space)
@@ -671,7 +839,7 @@ class ImageRetentionTests(unittest.TestCase):
             files = sum((['-f', str(work / (str(index) + '.json'))] for index in range(len(layers))), [])
             for index, layer in enumerate(layers): (work / (str(index) + '.json')).write_text(json.dumps(layer))
             command = ['docker','compose','--project-name','chain-fixture','--project-directory',str(work),'--env-file',str(work / 'chain.env')] + files + ['--profile','release-migrate','config','--format','json']
-            resolved = subprocess.run(command,capture_output=True,check=True).stdout.decode()
+            resolved = subprocess.run(command,env=compose_environment(),capture_output=True,check=True).stdout.decode()
         self.assertNotIn('gone', resolved)
         self.assertNotIn(removed_id, resolved)
         services = json.loads(resolved)['services']
@@ -690,13 +858,29 @@ class ReleaseFlowCleanupTests(unittest.TestCase):
         (self.release / 'release.sha').write_text(self.SHA + '\n')
         self.override = self.release / 'release.override.json'
         self.earlier = root / 'releases' / ('a' * 40 + '-1-1'); self.earlier.mkdir()
-        (self.earlier / 'release.override.json').write_text('{}')
+        base = self.work / 'compose.yml'; base.write_text('services: {}\n')
+        earlier = self.earlier / 'release.override.json'; earlier.write_text('{}')
+        retained = self.earlier / 'rollback.override.json'; retained.write_text('{}')
+        first = self.work / 'first.env'; first.write_text('BREVO_API_KEY=shadowed-value\n')
+        last = self.work / '.env'; last.write_text('BREVO_API_KEY=\n')
+        self.original = ['docker', 'compose', '--project-name', 'existing', '--project-directory', str(self.work),
+                         '--env-file', str(first), '--env-file', str(last), '-f', str(base), '-f', str(earlier), '-f', str(retained)]
         self.ns = {'__file__': 'deploy-production.sh'}; exec(compile(PREFIX, '<release>', 'exec'), self.ns)
         self.commands = []; self.fails = lambda args: False; self.lock_held_during_cleanup = None
+        self.capture_run = self.ns['run']
+        self.probe_result = types.SimpleNamespace(returncode=0, stdout=email_render(dict.fromkeys(EMAIL_VALUES, '')),
+                                                  stderr=b'test-probe-stderr-333')
+        self.probes = []; self.events = []
         self.running = dict(self.OLD); self.public_sha = self.SHA; self.output = ''; self.billing = []; self.public_billing = False
         self.listing = '\n'.join(['klukvas/receiptmaster-backend:' + self.SHA + ' sha256:new', 'klukvas/receiptmaster-frontend:' + self.SHA + ' sha256:new', 'klukvas/receiptmaster-backend:' + 'f' * 40 + ' sha256:stale']).encode()
         def container(name, env=()): return {'Id': name, 'Image': self.OLD.get(name, 'sha256:' + name), 'Config': {'Env': list(env)}}
-        state = (container('backend', ['DB_USERNAME=rm_app']), container('frontend'), container('postgres'), container('redis'), 'existing', self.work, [str(self.earlier / 'release.override.json')], [self.work / '.env'], 'existing-network', [], 'a' * 32)
+        def precheck(workdir, check_lock=True):
+            self.events.append(('precheck', check_lock, self.deploy_lock_is_held()))
+            # A release between checks can change the recorded Compose sources.
+            configs = [str(base), str(earlier)] if check_lock else [str(base), str(earlier), str(retained)]
+            envfiles = [last] if check_lock else [first, last]
+            return (container('backend', ['DB_USERNAME=rm_app']), container('frontend'), container('postgres'), container('redis'),
+                    'existing', self.work, configs, envfiles, 'existing-network', [], 'a' * 32)
         class Response:
             status = 200
             def __init__(self, body): self.body = body
@@ -708,24 +892,38 @@ class ReleaseFlowCleanupTests(unittest.TestCase):
             if 'release.json' in url: return Response(json.dumps({'sha': self.public_sha, 'billingEnabled': self.public_billing}).encode())
             return Response(b'<script type="module" src="/assets/app.js"></script>')
         def docker_exec(args, **kwargs):
+            if args[1] == 'compose':
+                self.events.append(('probe', self.deploy_lock_is_held()))
+                self.probes.append((args, kwargs))
+                return self.probe_result
+            self.commands.append(args)
             if args[-1].endswith('-Fc'): kwargs['stdout'].write(b'archive')
             return types.SimpleNamespace(returncode=0)
         self.ns['subprocess'] = types.SimpleNamespace(run=docker_exec, PIPE=-1, DEVNULL=-3)
-        self.ns.update(precheck=lambda workdir, check_lock=True: state, discover=lambda service: {'Image': self.running[service]}, run=self.docker, health=lambda url: None, open_https=open_https)
+        self.ns.update(precheck=precheck, discover=lambda service: {'Image': self.running[service]}, run=self.docker, health=lambda url: None, open_https=open_https)
     def tearDown(self): self.space.cleanup()
     def docker(self, args, **kwargs):
         self.commands.append(args)
         if self.fails(args): raise RuntimeError('Command failed: ' + ' '.join(args[:3]))
+        if args[1] == 'compose' and 'config' in args:
+            return self.capture_run(args, **kwargs)
         if args[:3] == ['docker','image','inspect']:
             return json.dumps([{'Id': 'sha256:new', 'Config': {'Labels': {'org.opencontainers.image.version': self.SHA}}}]).encode()
         if args[:3] == ['docker','image','ls']:
             self.lock_held_during_cleanup = self.deploy_lock_is_held()
             return self.listing
         if 'up' in args:
-            self.running[args[-1]] = 'sha256:new' if str(self.override) in args else self.OLD[args[-1]]
+            service = args[-1]
+            override = pathlib.Path(args[args.index('up') - 1])
+            if override == self.override:
+                self.running[service] = 'sha256:new'
+            else:
+                self.running[service] = json.loads(override.read_text())['services'][service]['image']
         return b''
     def deploy_lock_is_held(self):
-        with open(self.work.parent / '.receiptmaster-deploy.lock') as lock:
+        path = self.work.parent / '.receiptmaster-deploy.lock'
+        if not path.exists(): return False
+        with path.open() as lock:
             try:
                 fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
             except BlockingIOError:
@@ -745,6 +943,55 @@ class ReleaseFlowCleanupTests(unittest.TestCase):
         self.assertEqual(caught.exception.code, 1)
         self.assertIn('RELEASE BLOCKED', self.output)
         self.assertEqual(self.cleanup_commands(), [])
+    def assert_email_redacted(self):
+        files = [path.read_text() for path in self.release.glob('*.override.json')]
+        for value in (*EMAIL_MARKERS.values(), 'test-probe-stderr-333'):
+            self.assertNotIn(value, self.output)
+            self.assertNotIn(value, json.dumps(self.commands))
+            for content in files: self.assertNotIn(value, content)
+    def assert_email_release(self, values, warning):
+        self.probe_result.stdout = email_render({**dict.fromkeys(EMAIL_VALUES, ''), **values})
+        self.deploy()
+        self.assertIn('DEPLOY PASS', self.output)
+        warnings = [line for line in self.output.splitlines() if 'WARNING' in line]
+        message = 'WARNING: email dormant: EMAIL_FROM and at least one of RESEND_API_KEY or BREVO_API_KEY are required'
+        self.assertEqual(warnings, [message] if warning else [])
+        self.assert_locked_probe()
+        backend = json.loads(self.override.read_text())['services']['backend']['environment']
+        for key in EMAIL_VALUES:
+            self.assertEqual(backend[key], '${' + key + ':-}' if values.get(key, '').strip() else '')
+        self.assert_email_redacted()
+    def assert_locked_probe(self):
+        self.assertEqual(self.events, [('precheck', True, False), ('precheck', False, True), ('probe', True)])
+        self.assertEqual(len(self.probes), 1)
+        command, options = self.probes[0]
+        self.assertEqual(self.commands[0], command)
+        self.assertEqual(command, self.original + ['-f', '-', 'config', '--format', 'json', 'email-probe'])
+        self.assertEqual((options['stdout'], options['stderr']), (-1, -1))
+        overlay = json.loads(options['input'])['services']['email-probe']['environment']
+        self.assertEqual(overlay, {key: '${' + key + ':-}' for key in EMAIL_VALUES})
+    def test_dormant_email_release_has_no_warning(self):
+        self.assert_email_release({}, warning=False)
+    def test_complete_email_release_keeps_values_private(self):
+        self.assert_email_release(EMAIL_MARKERS, warning=False)
+    def test_email_key_without_sender_warns_once_and_deploys(self):
+        self.assert_email_release({'BREVO_API_KEY': EMAIL_VALUES['BREVO_API_KEY'], 'EMAIL_FROM': '   '}, warning=True)
+    def test_email_sender_without_key_warns_once_and_deploys(self):
+        self.assert_email_release({'EMAIL_FROM': EMAIL_VALUES['EMAIL_FROM']}, warning=True)
+    def test_failed_malformed_or_incomplete_email_probe_blocks_before_mutation(self):
+        incomplete = EMAIL_MARKERS.copy(); del incomplete['EMAIL_REPLY_TO']
+        cases = [(1, email_render(EMAIL_MARKERS)), (0, b'broken test-resend-key-000'),
+                 (0, email_render(incomplete)), (0, email_render({**EMAIL_MARKERS, 'EMAIL_FROM': None}))]
+        for index, (code, output) in enumerate(cases):
+            with self.subTest(case=index):
+                self.commands.clear(); self.probes.clear(); self.events.clear()
+                self.probe_result.returncode = code; self.probe_result.stdout = output
+                self.assert_release_failed_without_cleanup()
+                self.assertEqual(self.output.strip(), 'RELEASE BLOCKED: Could not resolve email configuration with Compose')
+                self.assert_locked_probe()
+                self.assertEqual(self.commands, [self.probes[0][0]])
+                self.assertFalse(self.override.exists())
+                self.assert_email_redacted()
     def test_verified_release_cleans_up_under_the_lock_after_deploy_pass(self):
         self.deploy()
         self.assertLess(self.output.index('DEPLOY PASS'), self.output.index('IMAGE CLEANUP: removed 1 of 1'))
@@ -787,9 +1034,23 @@ class ReleaseFlowCleanupTests(unittest.TestCase):
         self.assert_release_failed_without_cleanup()
         self.assertIn('ROLLBACK VERIFIED', self.output)
     def test_rolled_back_start_failure_never_cleans_up(self):
-        self.fails = lambda args: 'up' in args and str(self.override) in args
+        self.probe_result.stdout = email_render(EMAIL_MARKERS)
+        # Fail after the backend has switched images so rollback must actually restore it.
+        self.fails = lambda args: 'up' in args and str(self.override) in args and args[-1] == 'frontend'
         self.assert_release_failed_without_cleanup()
         self.assertIn('ROLLBACK VERIFIED', self.output)
+        rollback = self.release / 'rollback.override.json'
+        self.assertEqual(json.loads(rollback.read_text()), {
+            'services': {service: {'image': image} for service, image in self.OLD.items()},
+        })
+        self.assertEqual(self.running, self.OLD)
+        self.assertTrue(self.override.is_file())
+        restored = [args for args in self.commands if 'up' in args and str(rollback) in args]
+        self.assertEqual([args[-1] for args in restored], ['backend', 'frontend'])
+        for args in restored:
+            self.assertEqual(args[:args.index('up')], self.original + ['-f', str(rollback)])
+            self.assertNotIn(str(self.override), args)
+        self.assert_email_redacted()
     def test_unverified_public_release_rolls_back_without_cleanup(self):
         clock = [0]
         self.ns['time'] = types.SimpleNamespace(time=lambda: clock[0], monotonic=lambda: clock[0], sleep=lambda seconds: clock.__setitem__(0, clock[0] + seconds))
