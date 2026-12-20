@@ -138,6 +138,7 @@ export const ResetPasswordPage: React.FC = () => {
   return (
     <AuthPageLayout
       title={t("auth.resetPasswordTitle")}
+      formStage="reset"
       subtitle={t("auth.resetPasswordSubtitle")}
       path="/reset-password"
       headingRef={headingRef}

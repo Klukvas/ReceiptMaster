@@ -45,6 +45,34 @@ const fillNewPassword = async (page, password, confirmation = password) => {
   await page.locator("#confirmPassword").fill(confirmation);
 };
 
+const checkFocusRing = async (results, page, id, stage) => {
+  const field = page.locator(`#${id}`);
+  await field.focus();
+  const shadow = await field.evaluate((input) => getComputedStyle(input).boxShadow);
+  results.check(
+    `${stage}: ${id} has a 2px focus ring`,
+    /0px 0px 0px 2px(?:,|$)/.test(shadow),
+    shadow,
+  );
+};
+
+const formTops = (page) =>
+  page.evaluate(async () => {
+    await document.fonts.ready;
+    return ["h1", "form input"].map(
+      (selector) => document.querySelector(selector).getBoundingClientRect().top + window.scrollY,
+    );
+  });
+
+const checkFormPosition = async (results, page, before, stage) => {
+  const after = await formTops(page);
+  results.check(
+    `${stage}: heading and first input stay in place`,
+    after.every((top, index) => Math.abs(top - before[index]) <= 1),
+    JSON.stringify({ before, after }),
+  );
+};
+
 const forgotLinksAndConfirmation = async (results) => {
   await withPage(DESKTOP, async (page) => {
     page.setDefaultTimeout(6000);
@@ -88,10 +116,17 @@ const forgotLinksAndConfirmation = async (results) => {
       json(route, 429, { error: "ThrottlerException: Too Many Requests", errorCode: "HTTP_EXCEPTION" }),
     );
     await page.goto(`${BASE_URL}/forgot-password`);
+    await checkFocusRing(results, page, "email", "forgot password");
+    const before = await formTops(page);
+    await page.locator("#email").fill("invalid");
+    await page.locator("button[type=submit]").click();
+    await page.locator("#email-error").waitFor();
+    await checkFormPosition(results, page, before, "forgot password validation");
     await page.locator("#email").fill("someone@example.com");
     await page.locator("button[type=submit]").click();
     const alert = page.getByRole("alert").first();
     await alert.waitFor();
+    await checkFormPosition(results, page, before, "forgot password 429");
     results.check(
       "forgot password: a 429 shows the throttling message, not the confirmation",
       (await alert.innerText()).includes("Too many attempts") &&
@@ -105,6 +140,8 @@ const forgotLinksAndConfirmation = async (results) => {
     await page.goto(`${BASE_URL}/dashboard`);
     await page.getByRole("link", { name: "Forgot password?" }).waitFor();
     results.check("in-place sign-in form: has a Forgot password? link", true);
+    await checkFocusRing(results, page, "email", "in-place sign-in");
+    await checkFocusRing(results, page, "password", "in-place sign-in");
   });
 };
 
@@ -130,9 +167,13 @@ const resetHappyPath = async (results) => {
       !storage.includes(TOKEN),
     );
 
+    await checkFocusRing(results, page, "password", "reset page");
+    await checkFocusRing(results, page, "confirmPassword", "reset page");
+    const before = await formTops(page);
     await fillNewPassword(page, NEW_PASSWORD, "something-else-entirely");
     await page.locator("button[type=submit]").click();
     await page.locator("#confirmPassword-error").waitFor();
+    await checkFormPosition(results, page, before, "reset page mismatch");
     results.check(
       "reset page: mismatching passwords are refused before any request",
       seen.confirmBodies.length === 0,

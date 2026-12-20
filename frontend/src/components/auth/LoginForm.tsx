@@ -90,7 +90,7 @@ export const LoginForm: React.FC = () => {
                 required
                 aria-invalid={errors.email ? true : undefined}
                 aria-describedby={errors.email ? "email-error" : undefined}
-                className={`appearance-none relative block w-full px-3 py-2 border ${borderFor("email")} placeholder-content-tertiary text-content bg-elevated rounded-md focus:outline-none focus:ring-[var(--color-ring)] focus:border-accent-base sm:text-sm transition-colors duration-200`}
+                className={`appearance-none relative block w-full px-3 py-2 border ${borderFor("email")} placeholder-content-tertiary text-content bg-elevated rounded-md focus:outline-none focus:ring-2 focus:ring-[var(--color-ring)] focus:border-accent-base sm:text-sm transition-colors duration-200`}
                 placeholder={t("auth.email")}
                 value={email}
                 onChange={(e) => {
@@ -116,7 +116,7 @@ export const LoginForm: React.FC = () => {
                   aria-describedby={
                     errors.password ? "password-error" : undefined
                   }
-                  className={`appearance-none relative block w-full px-3 py-2 border ${borderFor("password")} placeholder-content-tertiary text-content bg-elevated rounded-md focus:outline-none focus:ring-[var(--color-ring)] focus:border-accent-base sm:text-sm transition-colors duration-200 pr-11`}
+                  className={`appearance-none relative block w-full px-3 py-2 border ${borderFor("password")} placeholder-content-tertiary text-content bg-elevated rounded-md focus:outline-none focus:ring-2 focus:ring-[var(--color-ring)] focus:border-accent-base sm:text-sm transition-colors duration-200 pr-11`}
                   placeholder={t("auth.password")}
                   value={password}
                   onChange={(e) => {

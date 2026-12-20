@@ -81,6 +81,7 @@ export const ForgotPasswordPage: React.FC = () => {
   return (
     <AuthPageLayout
       title={t("auth.forgotPasswordTitle")}
+      formStage="forgot"
       subtitle={t("auth.forgotPasswordSubtitle")}
       path="/forgot-password"
     >

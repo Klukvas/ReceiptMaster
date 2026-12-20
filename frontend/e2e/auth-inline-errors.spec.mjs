@@ -247,6 +247,63 @@ const publicReceiptDefaults = async (results) => {
   });
 };
 
+const profileEmailChangeErrors = async (results) => {
+  await withPage(VIEWPORT, async (page) => {
+    page.setDefaultTimeout(6000);
+    await installApiMocks(page, createState());
+    await page.route("**/api/v1/auth/profile", (route) => {
+      if (route.request().method() !== "PATCH") return route.fallback();
+      return json(route, 400, {
+        error: "Validation error for currentPassword: Current password is incorrect",
+        errorCode: "VALIDATION_ERROR",
+      });
+    });
+    await page.goto(`${BASE_URL}/profile`);
+    await page.getByRole("button", { name: "Edit Profile" }).click();
+    const save = page.getByRole("button", { name: "Save", exact: true });
+    const email = page.locator("#email");
+    const password = page.locator("#emailChangePassword");
+    const alert = fieldAlert(page, "emailChangePassword");
+
+    await email.fill("");
+    await save.click();
+    const toast = page.getByText("Please fill in all fields", { exact: true });
+    await toast.waitFor();
+    await email.fill("changed@example.com");
+    await toast.waitFor({ state: "hidden", timeout: 3000 });
+    results.check("profile: correcting the email dismisses the validation toast", true);
+
+    await save.click();
+    results.check(
+      "profile: missing current password has a focused field and inline error",
+      (await textOf(alert)) === "Enter your current password" &&
+        (await isInvalid(page, "emailChangePassword")) &&
+        (await password.evaluate((input) => document.activeElement === input)),
+    );
+
+    await password.fill("wrong-password");
+    await save.click();
+    await alert.waitFor();
+    results.check(
+      "profile: wrong current password links the focused field to the alert and hint",
+      (await textOf(alert)) === "The current password is incorrect" &&
+        (await alert.getAttribute("role")) === "alert" &&
+        (await isInvalid(page, "emailChangePassword")) &&
+        (await password.getAttribute("aria-describedby")) ===
+          "emailChangePassword-error emailChangePassword-hint" &&
+        (await password.evaluate((input) => document.activeElement === input)),
+    );
+    await password.fill("corrected-password");
+    results.check(
+      "profile: typing clears the error, keeps the hint and leaves no stale toast",
+      (await alert.count()) === 0 &&
+        !(await isInvalid(page, "emailChangePassword")) &&
+        (await password.getAttribute("aria-describedby")) === "emailChangePassword-hint" &&
+        (await page.getByRole("alert").count()) === 0,
+    );
+  });
+};
+
 const profilePasswordBytes = async (results) => {
   await withPage(VIEWPORT, async (page) => {
     page.setDefaultTimeout(6000);
@@ -519,6 +576,7 @@ export const run = async () => {
   await registerErrors(results);
   await publicReceiptDefaults(results);
   await profilePasswordBytes(results);
+  await profileEmailChangeErrors(results);
   await loginErrors(results);
   await publicReceiptLanguage(results);
   await productFormErrors(results);
