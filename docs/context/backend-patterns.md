@@ -1,6 +1,6 @@
 # Backend Patterns & Architecture
 
-**Last Updated:** 2026-12-20 10:00 EET
+**Last Updated:** 2026-12-20 15:00 EET
 
 This document describes how the ReceiptMaster backend is structured, the patterns used, and how to build new features.
 
@@ -1233,6 +1233,74 @@ Directory `backend/src/modules/email/`. Sends account email (password reset, wel
 
 **Module rule.** `Email*` modules must not import Users, Subscription or Receipts modules (or any other domain module): domain modules import `EmailModule`, never the reverse, so there is no import cycle.
 
+### Production email runbook
+
+**Where settings come from.** Use the running backend's Compose labels. The
+`com.docker.compose.project.environment_file` label records the server env file, normally
+`/opt/market/market/.env`. Preserve all files in order if it lists several. Without the label,
+precheck accepts `.env` in the recorded working directory only if the rendered configuration
+matches both running applications. **Never edit or replace the frozen server Compose base.**
+The copy in a release bundle is for reference. Keep every historical override on disk.
+
+After precheck, under the deploy lock, `scripts/deploy-production.sh` uses Compose to resolve
+the seven email settings privately. A failed or incomplete render stops deployment before
+image changes. Each `release.override.json` maps all seven keys on the backend only. A value
+that is nonempty after trimming gets a placeholder such as `${RESEND_API_KEY:-}`. An absent,
+empty or whitespace-only value gets a literal `""`, masking any older mapping. A sender
+without a provider key, or a key without a sender, produces one warning and the release
+continues. The application validates the sender and decides whether to send.
+
+**First activation**
+
+1. Record the last healthy release and securely back up the server env files. Deploy the
+   mapping with all seven settings empty. Check application health and the `email.dormant`
+   boot warning.
+2. Set up the provider accounts, verify the sender domain and DNS records, and update
+   privacy and cookie disclosures before the first real send. Before enabling Brevo in
+   production, disable tracking and verify that a test reset link arrives unchanged.
+3. Confirm the label paths again. Preserve file permissions and unrelated settings. Set
+   `EMAIL_FROM` to a verified sender and add `RESEND_API_KEY`, `BREVO_API_KEY` or both in the
+   effective server env file. Optionally set `EMAIL_REPLY_TO`, `EMAIL_PRIMARY_PROVIDER`,
+   `EMAIL_RESEND_DAILY_CAP` and `EMAIL_BREVO_DAILY_CAP` there. No separate enable flag is needed.
+   **Keep dollar signs out of all seven values.** Compose renders a literal `$` as `$$`,
+   so the next release can fail the exact backend environment comparison even if nothing
+   changed. If this happens, use the rotation procedure below to replace the affected value
+   with one that contains no `$`.
+4. Run a normal main release. Check health and boot logs for dormant or invalid settings.
+   Verify welcome mail with a controlled account and follow a password-reset link through
+   completion. Release health checks alone cannot confirm delivery.
+
+**Adding a second provider.** Complete its verification steps, add the previously empty key
+and run a normal release. Check delivery again. Precheck renders the retained chain against
+the current env files. The previous literal empty string still matches the running backend,
+so only the new override starts using the key. Leave already mapped settings unchanged,
+including the primary provider and caps, unless following the procedure below.
+
+**Rotation or removal.** Changing or clearing an interpolated value changes the effective
+configuration. The next precheck rejects a different Compose hash or application environment.
+
+1. Pause releases and hold the host lock with `flock -n /opt/market/.receiptmaster-deploy.lock bash`.
+   In that shell, save the previous values securely and apply the edit. If the edit already
+   blocked a release, restore the previous values or reconcile the running applications below.
+2. Reuse the exact project, working directory, ordered `--env-file` arguments and every
+   `-f` file from the running backend's `com.docker.compose.project`, `.working_dir`,
+   `.environment_file` and `.config_files` labels, including rollback overrides. With those
+   Compose arguments, run `up -d --no-deps --no-build --pull never --force-recreate backend`,
+   then repeat for `frontend` to refresh nginx's backend DNS. Check API and frontend health,
+   logs and expected email behaviour before exiting the lock shell.
+3. After removal, run a normal release with the cleared setting still empty **before adding it
+   back**. This dormant release for that setting replaces its placeholder with `""`. Another
+   configured provider can continue sending throughout.
+
+**Rollback.** Automatic image rollback uses the original Compose chain and does not restore
+edited server env values. Restore the saved values under the lock. A controlled recreate
+and health checks are sufficient only for settings that still have active placeholders.
+If a completed dormant release pinned a setting to `""`, recreating the applications keeps
+it empty. After restoring the value and releasing the lock, run a normal release to
+reactivate it and verify delivery. To switch email off, clear **both** provider keys,
+reconcile the applications under the lock and confirm `email.dormant`. Complete a dormant
+release before reactivation.
+
 ---
 
 ## Recipe: Add a New Endpoint
@@ -1384,6 +1452,8 @@ from them belongs in `release_override()` in that script. `FRONTEND_URL` is set 
 `PUBLIC_ORIGIN`, the same way as `BILLING_ENABLED`; credentials stay `${...}` placeholders. A new
 required backend setting has to ship in the same change as its override entry, because the image and
 the script deploy together and a backend that fails validation rolls the release back.
+The [production email runbook](#production-email-runbook) explains why the override pins
+unused email settings to empty strings and how to activate or rotate them.
 
 After `DEPLOY PASS`, still under the deploy lock, the gate removes old application images so the
 root disk does not fill up. It never runs in the precheck phase or on a failure or rollback path. It
