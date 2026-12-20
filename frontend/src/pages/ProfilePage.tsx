@@ -13,6 +13,7 @@ import {
 } from "lucide-react";
 import { clsx } from "clsx";
 import { Button } from "../components/ui/Button";
+import { FieldError } from "../components/ui/FieldError";
 import { PasswordToggleButton } from "../components/auth/PasswordToggleButton";
 import { useAuth } from "../hooks/useAuth";
 import { useTranslation } from "../hooks/useTranslation";
@@ -25,6 +26,8 @@ import { profileError } from "../lib/profile-errors";
 import { SUPPORT_EMAIL } from "../lib/support";
 import { MAX_PASSWORD_BYTES, MIN_PASSWORD_LENGTH, exceedsPasswordBytes } from "../lib/password-policy";
 import { PasswordBytesHint } from "../components/auth/PasswordBytesHint";
+
+const PROFILE_VALIDATION_TOAST = "profile-edit-validation";
 
 export const ProfilePage: React.FC = () => {
   const { user, refreshProfile, changePassword } = useAuth();
@@ -57,6 +60,8 @@ export const ProfilePage: React.FC = () => {
   });
   // Asked only when the email is edited: a stolen session alone must not be able to take over the account.
   const [emailChangePassword, setEmailChangePassword] = useState("");
+  const [emailChangePasswordError, setEmailChangePasswordError] = useState("");
+  const passwordRevision = useRef(0);
   const [showEmailChangePassword, setShowEmailChangePassword] = useState(false);
   const isEmailChanged = isEditing && formData.email.trim() !== (user?.email ?? "");
   const [passwordData, setPasswordData] = useState({
@@ -65,8 +70,16 @@ export const ProfilePage: React.FC = () => {
     confirmPassword: "",
   });
 
+  const clearEmailChangePasswordError = () => {
+    // Ignore a pending refusal even if the same password is typed again.
+    passwordRevision.current += 1;
+    setEmailChangePasswordError("");
+  };
+
   const handleInputChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const { name, value } = e.target;
+    toast.dismiss(PROFILE_VALIDATION_TOAST);
+    if (value.trim() === (user?.email ?? "")) clearEmailChangePasswordError();
     setFormData((prev) => ({
       ...prev,
       [name]: value,
@@ -74,18 +87,21 @@ export const ProfilePage: React.FC = () => {
   };
 
   const handleSave = async () => {
+    if (inFlight.current) return;
+    toast.dismiss(PROFILE_VALIDATION_TOAST);
     if (!formData.email.trim()) {
-      toast.error(t("profile.fillAllFields"));
+      toast.error(t("profile.fillAllFields"), { id: PROFILE_VALIDATION_TOAST });
       return;
     }
 
     if (isEmailChanged && !emailChangePassword) {
-      toast.error(t("profile.fillAllFields"));
+      setEmailChangePasswordError("profile.errors.currentPasswordRequired");
       document.getElementById("emailChangePassword")?.focus();
       return;
     }
 
-    if (inFlight.current) return;
+    const submittedRevision = passwordRevision.current;
+    setEmailChangePasswordError("");
     inFlight.current = true;
     setIsLoading(true);
     try {
@@ -99,7 +115,14 @@ export const ProfilePage: React.FC = () => {
       setIsEditing(false);
       resetEmailChangePassword();
     } catch (error: unknown) {
-      toast.error(refusalText(error, "profile.updateFailed"));
+      if (isEmailChanged && profileError(error)?.key === "profile.errors.currentPasswordWrong") {
+        if (submittedRevision === passwordRevision.current) {
+          setEmailChangePasswordError("profile.errors.currentPasswordWrong");
+          document.getElementById("emailChangePassword")?.focus();
+        }
+        return;
+      }
+      toast.error(refusalText(error, "profile.updateFailed"), { id: PROFILE_VALIDATION_TOAST });
     } finally {
       inFlight.current = false;
       setIsLoading(false);
@@ -107,6 +130,8 @@ export const ProfilePage: React.FC = () => {
   };
 
   const resetEmailChangePassword = () => {
+    toast.dismiss(PROFILE_VALIDATION_TOAST);
+    clearEmailChangePasswordError();
     setEmailChangePassword("");
     setShowEmailChangePassword(false);
   };
@@ -395,11 +420,23 @@ export const ProfilePage: React.FC = () => {
                           id="emailChangePassword"
                           name="emailChangePassword"
                           value={emailChangePassword}
-                          onChange={(event) =>
-                            setEmailChangePassword(event.target.value)
+                          onChange={(event) => {
+                            setEmailChangePassword(event.target.value);
+                            clearEmailChangePasswordError();
+                            toast.dismiss(PROFILE_VALIDATION_TOAST);
+                          }}
+                          aria-invalid={emailChangePasswordError ? true : undefined}
+                          aria-describedby={
+                            emailChangePasswordError
+                              ? "emailChangePassword-error emailChangePassword-hint"
+                              : "emailChangePassword-hint"
                           }
-                          aria-describedby="emailChangePassword-hint"
-                          className="w-full pl-10 pr-10 py-2 border border-[var(--color-border)] rounded-md shadow-sm bg-elevated text-content focus:outline-none focus:ring-2 focus:ring-[var(--color-ring)] focus:border-accent-base"
+                          className={clsx(
+                            "w-full pl-10 pr-10 py-2 border rounded-md shadow-sm bg-elevated text-content focus:outline-none focus:ring-2 focus:ring-[var(--color-ring)]",
+                            emailChangePasswordError
+                              ? "border-danger-base"
+                              : "border-[var(--color-border)] focus:border-accent-base",
+                          )}
                           placeholder={t("profile.currentPassword")}
                           required
                         />
@@ -416,6 +453,10 @@ export const ProfilePage: React.FC = () => {
                       >
                         {t("profile.emailChangePasswordHint")}
                       </p>
+                      <FieldError
+                        id="emailChangePassword-error"
+                        message={emailChangePasswordError ? t(emailChangePasswordError) : undefined}
+                      />
                     </div>
                   )}
 
