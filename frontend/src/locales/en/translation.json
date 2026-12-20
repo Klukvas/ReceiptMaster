@@ -666,6 +666,7 @@
     "passwordChangeFailed": "Failed to change password",
     "errors": {
       "emailInvalid": "Enter a valid email address",
+      "currentPasswordRequired": "Enter your current password",
       "currentPasswordWrong": "The current password is incorrect",
       "newPasswordSame": "The new password must be different from the current one"
     },

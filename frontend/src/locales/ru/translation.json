@@ -680,6 +680,7 @@
     "passwordChangeFailed": "Не удалось изменить пароль",
     "errors": {
       "emailInvalid": "Введите корректный адрес электронной почты",
+      "currentPasswordRequired": "Введите текущий пароль",
       "currentPasswordWrong": "Текущий пароль указан неверно",
       "newPasswordSame": "Новый пароль должен отличаться от текущего"
     },
