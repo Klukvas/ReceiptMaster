@@ -43,6 +43,10 @@ async function check(name, operation) {
       .or(page.getByRole("button", { name, exact: true }))
       .click();
   const field = (name) => page.getByLabel(name, { exact: true });
+  // The save bar can briefly show the same text while the draft is still busy.
+  const savedToast = page
+    .locator('div[role="status"][aria-live="polite"]')
+    .filter({ hasText: /^Saved settings$/ });
   // Settings > Documents shows one sub-tab at a time: the company fields on "Company details",
   // the rest of the design on "Design". One draft spans both, so switching keeps every edit.
   const section = (name) =>
@@ -232,7 +236,7 @@ async function check(name, operation) {
       .getByText("The preview shows your changes.", { exact: true })
       .waitFor();
     await tab("Save changes");
-    await page.getByText("Saved settings", { exact: true }).waitFor();
+    await savedToast.waitFor();
     await check(
       "one Save atomically commits company/design/language/formatting/logo",
       async () => {
@@ -327,8 +331,10 @@ async function check(name, operation) {
       },
     );
     await control({ failCommit: false });
+    // A fast run can still have the first save's toast in the DOM.
+    await savedToast.waitFor({ state: "detached" });
     await tab("Save changes");
-    await page.getByText("Saved settings", { exact: true }).waitFor();
+    await savedToast.waitFor();
     const stale = await state();
     await fetch(`${origin}/api/v1/settings/document-config`, {
       method: "PUT",
