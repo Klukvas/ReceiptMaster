@@ -37,6 +37,25 @@ const exerciseDocumentFunctions = async () => {
     '<!doctype html>\n<html lang="en">\n<head>\n<!-- seo:default:start (note) -->\n' +
     '<title>Default</title>\n<!-- seo:default:end -->\n</head>\n<body><div id="root"></div></body></html>';
   const goodHead = '<title>T</title><link rel="canonical" href="c"/>';
+  const robots = '<meta name="robots" content="noindex, follow"/>';
+  const excludedHead = "<title>T</title>" + robots;
+  const article = "<article><h1>T</h1></article>";
+  const excluded = { head: excludedHead, body: article };
+  const missing = {
+    head: excludedHead.replace(", follow", ", nofollow"),
+    body: "<h1>Not found</h1>",
+  };
+  const invalidExclusions = {
+    missing,
+    noArticle: { ...excluded, body: missing.body },
+    outsideHeading: { ...excluded, body: "<h1>T</h1><article>Text</article>" },
+    nofollow: { ...excluded, head: missing.head },
+    noRobots: { ...excluded, head: "<title>T</title>" },
+    duplicate: { ...excluded, head: excludedHead + robots },
+    canonical: { ...excluded, head: goodHead + robots },
+    alternate: { ...excluded, head: excludedHead + '<link rel="alternate" hreflang="uk"/>' },
+    indexable: { head: goodHead, body: article },
+  };
   const dollarParts = {
     head: '<title>Costs $& more</title><meta name="description" content="d"/><link rel="canonical" href="c"/>',
     body: "<h1>Price: $1 and $&</h1>",
@@ -46,6 +65,11 @@ const exerciseDocumentFunctions = async () => {
       '<!DOCTYPE html><html lang="en"><head><title>T</title></head><body><div>B</div></body></html>',
     ),
     splitFragment: messageOf(() => splitRenderedDocument("<div>B</div>")),
+    problemsExcluded: findRenderProblems(excluded, false),
+    acceptedInvalid: Object.keys(invalidExclusions).filter(
+      (key) => findRenderProblems(invalidExclusions[key], false).length === 0,
+    ),
+    rejectedByDefault: [excluded, missing].every((parts) => findRenderProblems(parts).length > 0),
     problemsGood: findRenderProblems({ head: goodHead, body: "<h1>x</h1>" }),
     problemsAboutNoindex: findRenderProblems({
       head: '<title>What noindex means</title><link rel="canonical" href="c"/>',
@@ -80,6 +104,11 @@ const checkDocumentFunctions = (results, got) => {
     "a complete page has no problems, and a title about noindex is not one",
     got.problemsGood.length === 0 && got.problemsAboutNoindex.length === 0,
     JSON.stringify([got.problemsGood, got.problemsAboutNoindex]),
+  );
+  results.check(
+    "only a valid excluded article passes the opt-in validator",
+    !got.problemsExcluded.length && !got.acceptedInvalid.length && got.rejectedByDefault,
+    JSON.stringify([got.problemsExcluded, got.acceptedInvalid, got.rejectedByDefault]),
   );
   results.check(
     "two titles, a robots noindex, no canonical and no h1 are each reported",
@@ -135,6 +164,8 @@ const readHead = () => ({
     (tag) => tag.content,
   ),
   canonicals: document.head.querySelectorAll('link[rel="canonical"]').length,
+  alternates: document.head.querySelectorAll('link[rel="alternate"]').length,
+  robots: [...document.head.querySelectorAll('meta[name="robots"]')].map((tag) => tag.content),
   stillMarked: document.head.querySelectorAll("[data-prerendered]").length,
   scrollY: Math.round(window.scrollY),
   postDate: document.querySelector("article time")?.textContent,
@@ -219,6 +250,37 @@ const checkHandover = async (results, browser, prerenderedHtml) => {
   }
 };
 
+const checkExcludedHandover = async (results, page, template) => {
+  const url = BASE_URL + "/blog/revenue-analytics";
+  const body = await page.evaluate(async (html) => {
+    const { composePage } = await import("/src/prerender/document.ts");
+    return composePage(html, "en", {
+      head: '<title>Static title</title><meta name="robots" content="noindex, follow"/>',
+      body: "<article><h1>Static copy</h1></article>",
+    });
+  }, template);
+  await page.route(url, (route) => route.fulfill({ contentType: "text/html", body }));
+  await page.goto(url);
+  await page.waitForSelector("article time");
+  await page.waitForFunction(() => !document.head.querySelector("[data-prerendered]"));
+  const head = await page.evaluate(readHead);
+  results.check(
+    "excluded article keeps one noindex, follow and no canonical or alternates after mount",
+    head.robots.length === 1 && head.robots[0] === "noindex, follow" &&
+      head.canonicals === 0 && head.alternates === 0,
+    JSON.stringify(head),
+  );
+  await page.locator('article a[href="/blog"]').click();
+  await page.locator(`a[href="${POST_PATH}"]`).click();
+  await page.waitForFunction((title) => document.querySelector("article h1")?.textContent === title, POST_TITLE);
+  const next = await page.evaluate(readHead);
+  results.check(
+    "navigation to an indexable article removes noindex and restores language links",
+    next.robots.length === 0 && next.canonicals === 1 && next.alternates === 3,
+    JSON.stringify(next),
+  );
+};
+
 export const run = async () => {
   const results = new Results("blog prerender");
   const browser = await launchBrowser();
@@ -246,7 +308,19 @@ export const run = async () => {
         (await page.locator("aside " + link).count()) === 1,
       );
     }
+    await page.goto(BASE_URL + "/blog/act-of-completed-work");
+    await page.locator("article h2").first().waitFor();
+    results.check(
+      "English act links to the generator exactly once before the first h2",
+      await page.locator("article").evaluate((article) => {
+        const links = article.querySelectorAll('a[href="/tools/akt-vykonanykh-robit"]');
+        return links.length === 1 && Boolean(
+          links[0].compareDocumentPosition(article.querySelector("h2")) & Node.DOCUMENT_POSITION_FOLLOWING,
+        );
+      }),
+    );
     const template = await (await page.request.get(`${BASE_URL}/index.html`)).text();
+    await checkExcludedHandover(results, page, template);
     const prerenderedHtml = await page.evaluate(
       async ({ html, parts }) => {
         const { composePage } = await import("/src/prerender/document.ts");

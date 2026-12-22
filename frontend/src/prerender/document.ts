@@ -37,7 +37,24 @@ export function splitRenderedDocument(html: string): RenderedParts {
  * What is wrong with a rendered page, if anything. A page that came out as "not found" or lost
  * its tags must fail the build instead of being published.
  */
-export function findRenderProblems({ head, body }: RenderedParts): string[] {
+export function findRenderProblems({ head, body }: RenderedParts, indexable = true): string[] {
+  if (!indexable) {
+    const problems: string[] = [];
+    const robots = head.match(/<meta\b[^>]*\sname="robots"[^>]*>/gi) ?? [];
+    const article = body.match(/<article\b[^>]*>([\s\S]*?)<\/article>/)?.[1];
+    if (head.split("<title").length !== 2) problems.push("expected exactly one <title>");
+    if (robots.length !== 1 || !/\scontent="noindex, follow"/.test(robots[0])) {
+      problems.push("expected exactly one noindex, follow robots tag");
+    }
+    if (/<link\b[^>]*\srel="(?:canonical|alternate)"/i.test(head)) {
+      problems.push("unexpected canonical or alternate link");
+    }
+    if (!article || !/<h1\b[^>]*>[\s\S]+?<\/h1>/.test(article)) {
+      problems.push("expected an article with an <h1>");
+    }
+    return problems;
+  }
+
   const checks: ReadonlyArray<readonly [isWrong: boolean, problem: string]> = [
     [head.split("<title").length !== 2, "expected exactly one <title>"],
     [!head.includes('rel="canonical"'), "no canonical link"],

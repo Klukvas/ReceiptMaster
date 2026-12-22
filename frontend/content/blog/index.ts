@@ -94,5 +94,20 @@ export const blogPosts: BlogPost[] = ALL_POSTS
 export const getPostBySlug = (slug: string): BlogPost | undefined =>
   blogPosts.find((p) => p.slug === slug);
 
+export const EXCLUDED_BASE_SLUGS: readonly string[] = [
+  'multi-language-receipts',
+  'inventory-tracking-guide',
+  'revenue-analytics',
+  'customer-management-crm',
+  'order-management-tips',
+  'automate-business-finances',
+  'digital-invoicing-eu',
+  'pdf-receipt-templates',
+  'sha256-receipt-verification',
+];
+
+export const isIndexablePost = (post: BlogPost): boolean =>
+  !EXCLUDED_BASE_SLUGS.includes(post.slug.replace(/-uk$/, ''));
+
 export const getPostsByLang = (lang: string): BlogPost[] =>
-  blogPosts.filter((p) => p.lang === lang);
+  blogPosts.filter((p) => p.lang === lang && isIndexablePost(p));

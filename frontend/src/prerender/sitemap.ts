@@ -1,4 +1,4 @@
-import { blogPosts } from "../../content/blog";
+import { blogPosts, isIndexablePost } from "../../content/blog";
 import { SITE_URL } from "../components/seo/constants";
 import { LANDING_PATHS } from "../lib/landing-locale";
 import { BLOG_LIST_PATH, LEGAL_PATHS } from "./routes";
@@ -13,7 +13,7 @@ export function buildSitemap(): string {
     ...LANDING_PATHS.map((path) => entry(path)),
     ...[hub, ...tools].map(tool => entry(tool.path, tool.updated)),
     entry(BLOG_LIST_PATH),
-    ...blogPosts.map(({ slug, date }) => entry(`${BLOG_LIST_PATH}/${slug}`, date)),
+    ...blogPosts.filter(isIndexablePost).map(({ slug, date }) => entry(`${BLOG_LIST_PATH}/${slug}`, date)),
     ...LEGAL_PATHS.map((path) => entry(path)),
     "</urlset>",
     "",

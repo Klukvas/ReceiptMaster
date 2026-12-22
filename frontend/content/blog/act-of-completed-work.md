@@ -12,6 +12,8 @@ An act of completed work (in Ukrainian, акт виконаних робіт or 
 
 To fill one in, you need four groups of information: who did the work and who accepted it, what exactly was done and when, how much it costs, and who signs on each side. Below, each field is explained, followed by a filled-in example and the mistakes that most often make an accountant send an act back.
 
+Once you’ve agreed on the work and the amount, [fill in a free act of completed work and download the PDF](/tools/akt-vykonanykh-robit). The form is in Ukrainian and requires no registration.
+
 ## What an act of completed work must contain
 
 Ukrainian accounting law lists the details a primary document has to carry. For an act, in practice that means:

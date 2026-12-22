@@ -2,7 +2,7 @@
 // target. It never runs in the browser.
 import { renderToString } from "react-dom/server";
 import { generatePath, Routes, StaticRouter } from "react-router-dom";
-import { blogPosts } from "../../content/blog";
+import { blogPosts, isIndexablePost } from "../../content/blog";
 import { AuthContext, type AuthContextType } from "../contexts/AuthContext.types";
 import { ThemeContext } from "../contexts/ThemeContextInstance";
 import type { ThemeContextType } from "../contexts/ThemeContext";
@@ -27,6 +27,7 @@ export interface PrerenderTarget {
   readonly path: string;
   /** Language of the content, which is also the language the page chrome is rendered in. */
   readonly lang: LanguageCode;
+  readonly indexable?: boolean;
 }
 
 export const prerenderTargets: readonly PrerenderTarget[] = [
@@ -37,6 +38,7 @@ export const prerenderTargets: readonly PrerenderTarget[] = [
   ...blogPosts.map((post) => ({
     path: generatePath(BLOG_POST_PATH, { slug: post.slug }),
     lang: post.lang,
+    indexable: isIndexablePost(post),
   })),
 ];
 
@@ -68,7 +70,7 @@ const LIGHT_THEME: ThemeContextType = {
 /** The complete HTML file for `target`, built from the app's own index.html (`template`). */
 export async function renderToDocument(
   template: string,
-  { path, lang }: PrerenderTarget,
+  { path, lang, indexable }: PrerenderTarget,
 ): Promise<string> {
   const route = findPrerenderedRoute(path);
   if (!route) throw new Error(`No prerendered route matches ${path}`);
@@ -96,7 +98,7 @@ export async function renderToDocument(
     ),
   );
 
-  const problems = findRenderProblems(rendered);
+  const problems = findRenderProblems(rendered, indexable);
   if (problems.length > 0) {
     throw new Error(`Prerendered ${path} looks wrong: ${problems.join("; ")}`);
   }
