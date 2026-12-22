@@ -74,6 +74,18 @@ const missingChunkEndsOnFallback = async (results) => {
   await withTab(async (page) => {
     const loads = countDocumentLoads(page);
     let isChunkGone = true;
+    await page.route("**/src/lib/sentry.ts*", (route) =>
+      route.fulfill({
+        contentType: "application/javascript",
+        body: `
+          export async function initSentry() {}
+          export function captureFrontendError() {
+            sessionStorage.captureAttempts = Number(sessionStorage.captureAttempts || 0) + 1;
+            throw new Error("reporting failed");
+          }
+        `,
+      }),
+    );
     await page.route(LAZY_CHUNK, (route) =>
       isChunkGone ? route.abort() : route.continue(),
     );
@@ -89,6 +101,10 @@ const missingChunkEndsOnFallback = async (results) => {
       `document loads: ${loads.count}`,
     );
     const text = await fallback.innerText();
+    results.check(
+      "only the failed retry attempts reporting and a throwing reporter leaves the fallback intact",
+      (await page.evaluate(() => sessionStorage.captureAttempts)) === "1",
+    );
     results.check(
       "the fallback is friendly and leaks no error detail",
       text.includes("Something went wrong") &&
@@ -198,6 +214,220 @@ const guardAndWording = async (results) => {
   });
 };
 
+const SENTRY_CONFIG = {
+  sentryDsn: "https://abc@o123.ingest.de.sentry.io/1",
+  release: "a".repeat(40),
+  cfBeaconToken: null,
+  attributionEnabled: false,
+};
+const INGEST = new URL(SENTRY_CONFIG.sentryDsn).origin;
+
+// Use a blank same-origin document so app boot cannot initialize the module first.
+const withReportingTab = (run) =>
+  withTab(async (page) => {
+    const url = `${BASE_URL}/reporting-fixture`;
+    await page.route(`${INGEST}/**`, (route) => route.abort());
+    await page.route(url, (route) =>
+      route.fulfill({ contentType: "text/html", body: "<!doctype html>" }),
+    );
+    await page.goto(url);
+    await run(page);
+  });
+
+const manualCapture = async (results) => {
+  await withReportingTab(async (page) => {
+    await page.route(/\/@sentry(?:_react\.js|\/react\/)/, (route) =>
+      route.fulfill({
+        contentType: "application/javascript",
+        body: `
+          window.calls = [];
+          export function init(options) {
+            window.calls.push("init");
+            window.options = options;
+            return {};
+          }
+          export function captureException(error) {
+            window.calls.push(error.message);
+            throw new Error("transport failed");
+          }
+        `,
+      }),
+    );
+    const outcome = await page.evaluate(async (config) => {
+      const { initSentry, captureFrontendError } = await import("/src/lib/sentry.ts");
+      for (const sentryDsn of [null, "invalid", config.sentryDsn.replace("https:", "http:")]) {
+        await initSentry({ ...config, sentryDsn });
+      }
+      const error = new Error("boundary");
+      captureFrontendError(error);
+      const dormant = !window.calls;
+      await Promise.all([initSentry(config), initSentry(config)]);
+      captureFrontendError(error);
+      window.dispatchEvent(new ErrorEvent("error", { error }));
+      window.dispatchEvent(new ErrorEvent("error", { error: new Error("window") }));
+      window.dispatchEvent(new PromiseRejectionEvent("unhandledrejection", {
+        reason: new Error("rejection"),
+        promise: Promise.resolve(),
+      }));
+      const { sendDefaultPii, defaultIntegrations, integrations, beforeSend } = window.options;
+      return {
+        dormant,
+        calls: window.calls,
+        tracingAbsent: !("tracesSampleRate" in window.options) &&
+          !("tracesSampler" in window.options) &&
+          !("enableTracing" in window.options) &&
+          !("tracePropagationTargets" in window.options),
+        manual: sendDefaultPii === false && defaultIntegrations === false &&
+          Array.isArray(integrations) && integrations.length === 0 && typeof beforeSend === "function",
+      };
+    }, SENTRY_CONFIG);
+    results.check("invalid settings and pre-init errors stay dormant", outcome.dormant);
+    results.check("Sentry omits tracing options", outcome.tracingAbsent);
+    results.check(
+      "manual reporting starts once and contains SDK failures without duplicate captures",
+      outcome.manual &&
+        JSON.stringify(outcome.calls) === JSON.stringify(["init", "boundary", "window", "rejection"]),
+      JSON.stringify(outcome),
+    );
+  });
+};
+
+const privateEventData = async (results) => {
+  await withReportingTab(async (page) => {
+    const markers = [
+      "UA213223130000026007233566001",
+      "1234567890",
+      "Bearer secret-token",
+      "secret-token",
+      "customer@example.test",
+      "?key=private",
+      "#fragment",
+      "AbCdEfGhIjKlMnOp",
+      "abcdEFGHijklMNOPqrst",
+      "abcdef012345abcdef01",
+      "87654321",
+    ];
+    const send = async ({ config, markers, name }) => {
+      const { initSentry, captureFrontendError, sanitizeEvent } =
+        await import("/src/lib/sentry.ts");
+      const raw = markers.join(" ");
+      const sanitized = sanitizeEvent({
+        message: raw,
+        request: { url: raw, cookies: { session: raw }, headers: { authorization: raw }, data: raw },
+        user: { email: raw },
+        breadcrumbs: [{ message: raw }],
+        extra: { raw },
+        contexts: { custom: { raw } },
+        tags: { url: raw },
+        exception: {
+          values: [{
+            type: "TypeError",
+            value: raw,
+            stacktrace: {
+              frames: [
+                {
+                  filename: "/r/customer@example.test/app.js?key=private#fragment",
+                  function: "Orders.save",
+                  lineno: 42,
+                  colno: 999_999,
+                  in_app: true,
+                  vars: { raw },
+                  abs_path: raw,
+                  context_line: raw,
+                },
+                {
+                  filename: "secret-token.js",
+                  function: "AbCdEfGhIjKlMnOp",
+                  lineno: 1234567890,
+                  colno: 1_000_000,
+                  in_app: false,
+                },
+                {
+                  filename: "chunk-87654321.tsx",
+                  function: "abcdEFGHijklMNOPqrst",
+                  lineno: -1,
+                  colno: 1.5,
+                  in_app: raw,
+                },
+                { filename: "abcdef012345abcdef01.js", function: raw },
+                { filename: "AbCdEfGhIjKlMnOp.js", function: raw },
+                { filename: "index-A1b2_C-d.mjs", function: raw },
+              ],
+            },
+          }, { type: name, value: raw }],
+        },
+      });
+      await initSentry(config);
+      const error = Object.assign(new Error(raw), {
+        name,
+        details: { raw },
+        authorization: "Bearer secret-token",
+      });
+      error.stack = [
+        `${error.name}: ${raw}`,
+        "    at AbCdEfGhIjKlMnOp (https://example.test/AbCdEfGhIjKlMnOp.js:11:3)",
+        "    at abcdEFGHijklMNOPqrst (https://example.test/secret-token-AbCdEfGhIjKlMnOp.js:1234567890:1234567890)",
+        "    at UA213223130000026007233566001 (https://example.test/UA213223130000026007233566001.js:10:2)",
+        "    at 1234567890 (https://example.test/1234567890.js:12:4)",
+        "    at secret-token (https://example.test/secret-token.js:13:5)",
+        "    at abcdef012345abcdef01 (https://example.test/abcdef012345abcdef01.js:14:6)",
+        "    at Orders.save (https://example.test/customer@example.test/app.js?key=private#fragment:42:7)",
+      ].join("\n");
+      captureFrontendError(error);
+      return JSON.stringify(sanitized);
+    };
+    const redacted = { filename: "<file>", function: "<fn>" };
+    const names = [
+      ["token", "AbCdEfGhIjKlMnOp"],
+      ["all markers", markers.join(" ")],
+    ];
+    const positions = [[10, 2], [11, 3], [12, 4], [13, 5], [14, 6], [42, 7]];
+    for (const [label, name] of names) {
+      const [request, serialized] = await Promise.all([
+        page.waitForRequest((request) =>
+          request.method() === "POST" && new URL(request.url()).origin === INGEST,
+        ),
+        page.evaluate(send, { config: SENTRY_CONFIG, markers, name }),
+      ]);
+      const envelope = request.postData() ?? "";
+      const [exception] = JSON.parse(envelope.split("\n")[2]).exception.values;
+      const frames = exception.stacktrace.frames;
+      const [first, second] = JSON.parse(serialized).exception.values;
+      results.check(
+        `only safe exception details, positions and boolean frame flags survive serialization (${label})`,
+        markers.every((marker) => !serialized.includes(marker)) &&
+          first.type === "TypeError" && second.type === "Error" &&
+          first.value === "Unexpected frontend error" && second.value === first.value &&
+          JSON.stringify(first.stacktrace.frames) ===
+            JSON.stringify([
+              { ...redacted, lineno: 42, colno: 999_999, in_app: true },
+              { ...redacted, in_app: false },
+              redacted,
+              redacted,
+              redacted,
+              redacted,
+            ]),
+      );
+      results.check(
+        `the intercepted SDK envelope contains a generic error and no private markers (${label})`,
+        exception.type === "Error" && exception.value === "Unexpected frontend error" &&
+          frames.length === positions.length + 1 &&
+          frames.every((frame) =>
+            frame.filename === "<file>" && frame.function === "<fn>" &&
+            (!("in_app" in frame) || typeof frame.in_app === "boolean"),
+          ) &&
+          frames.some((frame) =>
+            !("lineno" in frame) && !("colno" in frame),
+          ) &&
+          positions.every(([line, column]) => frames.some((frame) =>
+            frame.lineno === line && frame.colno === column,
+          )) &&
+          markers.every((marker) => !envelope.includes(marker)),
+      );
+    }
+  });
+};
+
 export const run = async () => {
   const results = new Results("chunk recovery");
   for (const response of STALE_CHUNK_RESPONSES) {
@@ -207,5 +437,7 @@ export const run = async () => {
   await renderCrashDoesNotReload(results);
   await blockedStorageNeverLoops(results);
   await guardAndWording(results);
+  await manualCapture(results);
+  await privateEventData(results);
   return results;
 };

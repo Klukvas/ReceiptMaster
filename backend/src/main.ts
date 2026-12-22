@@ -9,6 +9,7 @@ import { EnvConfig } from "./config/env.schema";
 import { trustReverseProxy } from "./config/trusted-proxy";
 import { createOpenApiDocument } from "./openapi/openapi-document";
 import { RejectUnsafeInputPipe } from "./common/pipes/reject-unsafe-input.pipe";
+import { initSentry } from "./common/sentry";
 
 async function bootstrap() {
   const app = await NestFactory.create<NestExpressApplication>(AppModule, {
@@ -20,6 +21,10 @@ async function bootstrap() {
   app.useWebSocketAdapter(new IoAdapter(app));
 
   const configService = app.get(ConfigService<EnvConfig>);
+  initSentry(
+    configService.get<string>("SENTRY_DSN"),
+    configService.get<string>("SENTRY_RELEASE"),
+  );
   const apiPrefix = configService.get("API_PREFIX");
   const port = configService.get("PORT");
 

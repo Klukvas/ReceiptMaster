@@ -54,6 +54,7 @@
     "@nestjs/typeorm": "^10.0.1",
     "@nestjs/websockets": "^11.1.15",
     "@react-pdf/renderer": "^4.3.0",
+    "@sentry/nestjs": "10.78.2",
     "@types/handlebars": "^4.0.40",
     "@types/multer": "^2.0.0",
     "aws-sdk": "^2.1692.0",

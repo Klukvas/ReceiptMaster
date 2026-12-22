@@ -4,9 +4,17 @@ import {
   HttpStatus,
   Logger,
 } from "@nestjs/common";
+import { ThrottlerException } from "@nestjs/throttler";
+import * as Sentry from "@sentry/nestjs";
+import { initSentry } from "../sentry";
 import { QueryFailedError } from "typeorm";
 import { GlobalExceptionFilter } from "./GlobalExceptionFilter";
 import { ApiErrorResponse, ApiErrors } from "../errors/ApiError";
+
+jest.mock("@sentry/nestjs", () => ({
+  init: jest.fn(() => ({})),
+  captureException: jest.fn(),
+}));
 
 describe("GlobalExceptionFilter", () => {
   let filter: GlobalExceptionFilter;
@@ -14,9 +22,12 @@ describe("GlobalExceptionFilter", () => {
   let mockHost: any;
 
   beforeEach(() => {
+    jest.clearAllMocks();
+    initSentry("https://abc@o123.ingest.de.sentry.io/1");
     filter = new GlobalExceptionFilter();
 
     mockResponse = {
+      getHeader: jest.fn(),
       status: jest.fn().mockReturnThis(),
       json: jest.fn().mockReturnThis(),
     };
@@ -26,6 +37,47 @@ describe("GlobalExceptionFilter", () => {
         getResponse: () => mockResponse,
       }),
     };
+  });
+
+  it.each([new Error("unexpected"), "unknown", null])(
+    "reports %p once before sending the response",
+    (exception) => {
+      filter.catch(exception, mockHost);
+      expect(Sentry.captureException).toHaveBeenCalledTimes(1);
+      expect(Sentry.captureException).toHaveBeenCalledWith(exception);
+      expect(
+        jest.mocked(Sentry.captureException).mock.invocationCallOrder[0],
+      ).toBeLessThan(mockResponse.json.mock.invocationCallOrder[0]);
+    },
+  );
+
+  it.each([
+    new ApiErrorResponse("Custom error", "CUSTOM_CODE", 422),
+    new HttpException("Not found", 404),
+    new HttpException("Deliberate server error", 500),
+    new ThrottlerException(),
+    Object.assign(new Error("Body too large"), {
+      status: 413,
+      type: "entity.too.large",
+      expose: true,
+    }),
+    ApiErrors.RECEIPT_GENERATION_FAILED("order-1"),
+  ])("skips intentional and client errors (%p)", (exception) => {
+    filter.catch(exception, mockHost);
+    expect(Sentry.captureException).not.toHaveBeenCalled();
+  });
+
+  it("preserves the generic 500 response when capture fails", () => {
+    jest.mocked(Sentry.captureException).mockImplementationOnce(() => {
+      throw new Error("capture failed");
+    });
+    filter.catch(new Error("unexpected"), mockHost);
+    expect(Sentry.captureException).toHaveBeenCalledTimes(1);
+    expect(mockResponse.status).toHaveBeenCalledWith(500);
+    expect(mockResponse.json).toHaveBeenCalledWith({
+      error: "Internal server error",
+      errorCode: "INTERNAL_SERVER_ERROR",
+    });
   });
 
   it("should handle ApiErrorResponse", () => {
