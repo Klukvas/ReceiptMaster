@@ -1,6 +1,6 @@
 # ReceiptMaster Frontend — Agent Onboarding
 
-**Last Updated:** 2026-12-22 13:19 EET
+**Last Updated:** 2026-12-22
 **Stack:** React 19.1, TypeScript ~5.8, Vite 7.1, Tailwind CSS v4, TanStack React Query 5.86
 
 This document teaches an AI coding agent how the ReceiptMaster frontend works and how to build features here.
@@ -38,6 +38,47 @@ frontend/
 - Loads i18n (lines 4–5) **before** `<App />`
 - Strict mode on for dev
 - Wraps `<App />` in `AppErrorBoundary`, so nothing that throws while rendering leaves a blank page
+
+### Runtime config, public analytics and signup attribution
+
+Before router effects, `main.tsx` snapshots the initial URL and referrer and starts
+`lib/public-config.ts` independently of billing, prerender takeover and React mount.
+`getPublicConfig()` shares one promise per document for an anonymous
+`GET /api/v1/public-config` using the same `VITE_API_URL` base as the API client.
+The D2 response must contain exactly
+`{ sentryDsn: string | null, cfBeaconToken: string | null, release: string | null, attributionEnabled: boolean }`.
+A non-200, network error, three-second timeout or invalid payload disables every integration.
+The browser DSN and release are available to error reporting through that same promise.
+
+`lib/analytics.ts` matches the original pathname against the prerender route registry.
+The landing pages (`/`, `/uk`, `/ru`) include pricing anchors. Tools, legal pages
+and the blog use routes without locale prefixes. Blog articles must match
+the Markdown inventory, with Ukrainian translations using the `-uk` slug suffix.
+Receipt links, shares, password and token links, private app pages and unknown paths are excluded.
+With a nonblank token, the loader waits for window `load` and an idle callback
+(timer fallback), rechecking the original public path and token exclusions at each step.
+It inserts one deferred Cloudflare Web Analytics script with `spa: false`. Until the
+script loads, a same-document navigation away from the eligible visit strips the token
+and moves the pending script into an inert document to prevent execution. The loader
+never reinjects on navigation. Keep automatic injection off at Cloudflare.
+
+Only `attributionEnabled: true` enables capture in `lib/attribution.ts` on an eligible first visit,
+including direct traffic. The first valid `rm.attribution.v1` localStorage record wins for
+90 days. The registration request can carry `attribution` with `utmSource`, `utmMedium`,
+`utmCampaign`, `utmContent`, `utmTerm` and `ref` (128 characters each), external HTTP(S)
+`referrerOrigin` (255) and public `landingPath` (512, no query or fragment).
+The client strips controls, trims and revalidates stored fields. Corrupt, expired or
+inaccessible data never blocks registration. Signup waits up to 1.2 seconds for the shared
+boot promise. If config is still pending, failed or disabled, signup skips `getItem` and
+`setItem` for the attribution key and omits the request field. After every successful registration,
+`AuthContext` attempts one guarded `localStorage.removeItem("rm.attribution.v1")` before
+dashboard navigation, even if capture was disabled or config never arrived. Failed
+registration leaves the record intact. The signup deadline leaves the shared config
+fetch running, but a late response cannot recreate the record after success.
+Activation requires owner review after the 30-day notice period,
+including any consent requirements for device storage. The CI runner lists suites explicitly.
+Its `legal-pages` suite runs both the localized disclosures and `e2e/attribution.spec.mjs`
+against intercepted config and registration requests.
 
 ### Render failures: `components/common/AppErrorBoundary.tsx`
 
