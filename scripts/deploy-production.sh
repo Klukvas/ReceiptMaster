@@ -4,14 +4,14 @@ set -euo pipefail
 exec python3 - "$@" <<'PY'
 import contextlib, fcntl, hashlib, json, os, pathlib, re, subprocess, sys, time, urllib.request, urllib.parse
 
-EXPECTED_MIGRATIONS = ['DocumentConfiguration1792100000000', 'DocumentStorageLeases1792100000001', 'DocumentUploadFencing1792100000002', 'AddAutoGenerateReceipt1792200000000', 'AddOrderItemUnitCost1792300000000', 'BackfillOrderItemUnitCost1792310000000', 'HashRefreshTokens1792400000000', 'BackfillProductSupplierFromJoinTable1792500000000', 'AddOrderNumber1792600000000', 'PerAccountReceiptNumbers1792700000000', 'AddIdempotencyPayloadHash1792800000000', 'AddReceiptDocumentType1792850000000', 'DocumentCounters1792900000000', 'AddCounterpartyRequisites1793000000000', 'ReissueVoidedDocuments1793100000000', 'ReissueVoidedQuotes1793200000000', 'AddOrderItemReturnedQty1793300000000', 'DocumentNumberingFormat1793400000000', 'DocumentSignoffAssets1793500000000', 'DocumentArtifactCreatedAt1793600000000', 'DocumentCounterYear1793700000000', 'RecipientEmailUnique1793800000000', 'SuppliersRowLevelSecurity1793900000000', 'UserTokenVersion1794000000000', 'ReplaceBillingProviderColumns1794100000000', 'AddReceiptContentPurgedAt1794200000000']
+EXPECTED_MIGRATIONS = ['DocumentConfiguration1792100000000', 'DocumentStorageLeases1792100000001', 'DocumentUploadFencing1792100000002', 'AddAutoGenerateReceipt1792200000000', 'AddOrderItemUnitCost1792300000000', 'BackfillOrderItemUnitCost1792310000000', 'HashRefreshTokens1792400000000', 'BackfillProductSupplierFromJoinTable1792500000000', 'AddOrderNumber1792600000000', 'PerAccountReceiptNumbers1792700000000', 'AddIdempotencyPayloadHash1792800000000', 'AddReceiptDocumentType1792850000000', 'DocumentCounters1792900000000', 'AddCounterpartyRequisites1793000000000', 'ReissueVoidedDocuments1793100000000', 'ReissueVoidedQuotes1793200000000', 'AddOrderItemReturnedQty1793300000000', 'DocumentNumberingFormat1793400000000', 'DocumentSignoffAssets1793500000000', 'DocumentArtifactCreatedAt1793600000000', 'DocumentCounterYear1793700000000', 'RecipientEmailUnique1793800000000', 'SuppliersRowLevelSecurity1793900000000', 'UserTokenVersion1794000000000', 'ReplaceBillingProviderColumns1794100000000', 'AddReceiptContentPurgedAt1794200000000', 'AddSignupAttribution1794300000000']
 # Production runs as the restricted application role since 2026-10-31; a release now fails if that regresses.
 REQUIRE_RESTRICTED_APP_ROLE = True
 COMPOSE_NETWORK = 'marketflow-network'
 PUBLIC_ORIGIN = 'https://receiptmaster.org'
 RETAINED_RELEASES = 3
 IMAGE_CLEANUP_SECONDS = 120
-KNOWN_MIGRATIONS = ['AddAutoGenerateReceipt1792200000000', 'AddBrandedProformaSettings1762300000000', 'AddCompositeIndexes1761500000000', 'AddCounterpartyRequisites1793000000000', 'AddFailedReceiptStatus1762900000000', 'AddHeaderTextToUserSettings1761349000000', 'AddIdempotencyPayloadHash1792800000000', 'AddOnboardingCompleted1761800000000', 'AddOrderItemReturnedQty1793300000000', 'AddOrderItemUnitCost1792300000000', 'AddOrderNumber1792600000000', 'AddOrderSoftDeletePaymentLock1761500000001', 'AddPaddleIndexes1762200000000', 'AddPerformanceIndexes1762000000000', 'AddProductQuantity1700000000006', 'AddProductSoftDelete1762500000000', 'AddPublicTokenToReceipts1762100000000', 'AddRLSPolicies1761500000006', 'AddReceiptContentPurgedAt1794200000000', 'AddReceiptDocumentType1792850000000', 'AddReceiptHtmlTemplateVoid1761500000002', 'AddReceiptProcessingStatus1761500000005', 'AddReceiptProgressAndError1761600000000', 'AddReceiptTitleToUserSettings1761341614540', 'AddSupplierToProduct1762600000000', 'AddTelegramFields1700000000005', 'AddTemplateLanguageToUserSettings1761347647993', 'AddUserRelationsToOrdersAndReceipts1761232571111', 'AddUserRelationsToProductsAndRecipients1761176062970', 'BackfillOrderItemUnitCost1792310000000', 'BackfillProductSupplierFromJoinTable1792500000000', 'CreateAuditLogsTable1761500000004', 'CreateIdempotencyKeysTable1761400000000', 'CreateRefreshTokensTable1761500000003', 'CreateSuppliersTable1761700000000', 'CreateTables1700000000000', 'CreateUserSettingsTable1761338524008', 'CreateUserSubscriptionsTable1761900000000', 'CreateUsersTable1700000000001', 'DocumentArtifactCreatedAt1793600000000', 'DocumentConfiguration1792100000000', 'DocumentCounterYear1793700000000', 'DocumentCounters1792900000000', 'DocumentNumberingFormat1793400000000', 'DocumentSignoffAssets1793500000000', 'DocumentStorageLeases1792100000001', 'DocumentUploadFencing1792100000002', 'DropPaymentStatusFromOrders1762400000000', 'HashRefreshTokens1792400000000', 'MakeReceiptTitleNullable1762800000000', 'PerAccountReceiptNumbers1792700000000', 'ReceiptCapabilitiesAndOutbox1792000000000', 'RecipientEmailUnique1793800000000', 'ReissueVoidedDocuments1793100000000', 'ReissueVoidedQuotes1793200000000', 'RemoveFirstNameLastNameFromUsers1700000000005', 'ReplaceBillingProviderColumns1794100000000', 'SeedAdminBusinessSubscription1762700000000', 'SeedDefaultAdmin1700000000004', 'SuppliersRowLevelSecurity1793900000000', 'UpdateCurrencyToUAH1700000000003', 'UpdateProductsTable1700000000002', 'UserTokenVersion1794000000000']
+KNOWN_MIGRATIONS = ['AddAutoGenerateReceipt1792200000000', 'AddBrandedProformaSettings1762300000000', 'AddCompositeIndexes1761500000000', 'AddCounterpartyRequisites1793000000000', 'AddFailedReceiptStatus1762900000000', 'AddHeaderTextToUserSettings1761349000000', 'AddIdempotencyPayloadHash1792800000000', 'AddOnboardingCompleted1761800000000', 'AddOrderItemReturnedQty1793300000000', 'AddOrderItemUnitCost1792300000000', 'AddOrderNumber1792600000000', 'AddOrderSoftDeletePaymentLock1761500000001', 'AddPaddleIndexes1762200000000', 'AddPerformanceIndexes1762000000000', 'AddProductQuantity1700000000006', 'AddProductSoftDelete1762500000000', 'AddPublicTokenToReceipts1762100000000', 'AddRLSPolicies1761500000006', 'AddReceiptContentPurgedAt1794200000000', 'AddReceiptDocumentType1792850000000', 'AddReceiptHtmlTemplateVoid1761500000002', 'AddReceiptProcessingStatus1761500000005', 'AddReceiptProgressAndError1761600000000', 'AddReceiptTitleToUserSettings1761341614540', 'AddSignupAttribution1794300000000', 'AddSupplierToProduct1762600000000', 'AddTelegramFields1700000000005', 'AddTemplateLanguageToUserSettings1761347647993', 'AddUserRelationsToOrdersAndReceipts1761232571111', 'AddUserRelationsToProductsAndRecipients1761176062970', 'BackfillOrderItemUnitCost1792310000000', 'BackfillProductSupplierFromJoinTable1792500000000', 'CreateAuditLogsTable1761500000004', 'CreateIdempotencyKeysTable1761400000000', 'CreateRefreshTokensTable1761500000003', 'CreateSuppliersTable1761700000000', 'CreateTables1700000000000', 'CreateUserSettingsTable1761338524008', 'CreateUserSubscriptionsTable1761900000000', 'CreateUsersTable1700000000001', 'DocumentArtifactCreatedAt1793600000000', 'DocumentConfiguration1792100000000', 'DocumentCounterYear1793700000000', 'DocumentCounters1792900000000', 'DocumentNumberingFormat1793400000000', 'DocumentSignoffAssets1793500000000', 'DocumentStorageLeases1792100000001', 'DocumentUploadFencing1792100000002', 'DropPaymentStatusFromOrders1762400000000', 'HashRefreshTokens1792400000000', 'MakeReceiptTitleNullable1762800000000', 'PerAccountReceiptNumbers1792700000000', 'ReceiptCapabilitiesAndOutbox1792000000000', 'RecipientEmailUnique1793800000000', 'ReissueVoidedDocuments1793100000000', 'ReissueVoidedQuotes1793200000000', 'RemoveFirstNameLastNameFromUsers1700000000005', 'ReplaceBillingProviderColumns1794100000000', 'SeedAdminBusinessSubscription1762700000000', 'SeedDefaultAdmin1700000000004', 'SuppliersRowLevelSecurity1793900000000', 'UpdateCurrencyToUAH1700000000003', 'UpdateProductsTable1700000000002', 'UserTokenVersion1794000000000']
 
 def run(args, *, data=None, capture=True, timeout=300):
     result = subprocess.run(args, input=data, stdout=subprocess.PIPE if capture else None,
@@ -92,39 +92,42 @@ def require_billing_configuration(envfiles):
 
 EMAIL_KEYS = ('RESEND_API_KEY', 'BREVO_API_KEY', 'EMAIL_FROM', 'EMAIL_REPLY_TO',
               'EMAIL_PRIMARY_PROVIDER', 'EMAIL_RESEND_DAILY_CAP', 'EMAIL_BREVO_DAILY_CAP')
+INTEGRATION_KEYS = ('SENTRY_DSN', 'SENTRY_FRONTEND_DSN', 'CF_BEACON_TOKEN',
+                    'ATTRIBUTION_ENABLED', 'OPS_TELEGRAM_BOT_TOKEN', 'OPS_TELEGRAM_CHAT_ID')
+PROBE_KEYS = EMAIL_KEYS + INTEGRATION_KEYS
 # Match the app's String.trim() so dormant settings stay pinned to empty. Python's default
 # strip misses U+FEFF and also strips U+001C–U+001F and U+0085, which JavaScript preserves.
 ECMASCRIPT_TRIM_CHARS = ('\t\n\v\f\r \u00a0\u1680\u2000\u2001\u2002\u2003\u2004\u2005\u2006'
                          '\u2007\u2008\u2009\u200a\u2028\u2029\u202f\u205f\u3000\ufeff')
 
-def email_presence(original):
+def settings_presence(original):
     # A separate service sees Compose's interpolation sources even when the last backend override
-    # pinned a key to empty. Only its seven presence flags may leave this probe.
-    environment = {key: '${' + key + ':-}' for key in EMAIL_KEYS}
-    overlay = {'services': {'email-probe': {'image': 'scratch', 'environment': environment}}}
-    command = original + ['-f', '-', 'config', '--format', 'json', 'email-probe']
+    # pinned a key to empty. Only presence flags may leave this probe.
+    environment = {key: '${' + key + ':-}' for key in PROBE_KEYS}
+    overlay = {'services': {'settings-probe': {'image': 'scratch', 'environment': environment}}}
+    command = original + ['-f', '-', 'config', '--format', 'json', 'settings-probe']
     try:
-        values = json.loads(run(command, data=json.dumps(overlay).encode()))['services']['email-probe']['environment']
-        if not isinstance(values, dict) or any(not isinstance(values.get(key), str) for key in EMAIL_KEYS):
+        values = json.loads(run(command, data=json.dumps(overlay).encode()))['services']['settings-probe']['environment']
+        if not isinstance(values, dict) or any(not isinstance(values.get(key), str) for key in PROBE_KEYS):
             raise ValueError
-        return {key: bool(values[key].strip(ECMASCRIPT_TRIM_CHARS)) for key in EMAIL_KEYS}
+        return {key: bool(values[key].strip(ECMASCRIPT_TRIM_CHARS)) for key in PROBE_KEYS}
     except Exception:
-        raise RuntimeError('Could not resolve email configuration with Compose') from None
+        raise RuntimeError('Could not resolve optional settings with Compose') from None
 
-def email_environment(present):
+def optional_environment(present):
     if present['EMAIL_FROM'] != (present['RESEND_API_KEY'] or present['BREVO_API_KEY']):
         print('WARNING: email dormant: EMAIL_FROM and at least one of RESEND_API_KEY or BREVO_API_KEY are required')
     # Precheck renders this chain again with the next release's env files. Pin unused keys to
     # empty so adding a value later cannot change the running release or revive an older mapping.
-    return {key: '${' + key + ':-}' if present[key] else '' for key in EMAIL_KEYS}
+    return {key: '${' + key + ':-}' if present[key] else '' for key in PROBE_KEYS}
 
-def release_override(images, billing=False, *, email):
+def release_override(images, billing=False, *, present, sha):
     # The server's Compose file is not updated by releases, so role separation and the public origin live here.
     # Credentials stay ${...} placeholders: this file is kept on disk and must never hold a secret.
     # postgres and db-backup are only ever recreated by an operator; --no-deps keeps the release off them.
     return {'services': {
         'backend': {'image': images['backend'], 'environment': {
-            **billing_environment(billing), **email_environment(email),
+            **billing_environment(billing), **optional_environment(present), 'SENTRY_RELEASE': sha,
             'AUTO_RUN_MIGRATIONS': 'false', 'FRONTEND_URL': PUBLIC_ORIGIN}},
         'frontend': {'image': images['frontend']},
         'postgres': {'environment': {
@@ -376,7 +379,7 @@ try:
             require_billing_configuration(envfiles)
         base = ['docker', 'compose', '--project-name', project, '--project-directory', str(work)] + sum((['--env-file', str(path)] for path in envfiles), [])
         original = base + sum((['-f', path] for path in configs), [])
-        email = email_presence(original)
+        present = settings_presence(original)
         old_images = {'backend': backend['Image'], 'frontend': frontend['Image']}
         for service, image in old_images.items():
             run(['docker', 'tag', image, 'receiptmaster-rollback-' + service + ':' + run_id])
@@ -387,7 +390,7 @@ try:
             if labels.get('org.opencontainers.image.version') != sha:
                 raise RuntimeError('Published image version mismatch')
         override = release / 'release.override.json'
-        override.write_text(json.dumps(release_override(images, billing, email=email)))
+        override.write_text(json.dumps(release_override(images, billing, present=present, sha=sha)))
         new = original + ['-f', str(override)]
         migration_code = r"""
 const ds=require('./dist/config/ormconfig').default;

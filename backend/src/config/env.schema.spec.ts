@@ -182,3 +182,52 @@ describe("transactional email settings", () => {
     });
   });
 });
+
+describe("runtime integrations", () => {
+  const production = { ...base, ...publicOrigin, NODE_ENV: "production" };
+  const settings = {
+    SENTRY_DSN: "backend",
+    SENTRY_FRONTEND_DSN: "frontend",
+    SENTRY_RELEASE: "release",
+    CF_BEACON_TOKEN: "beacon",
+    OPS_TELEGRAM_BOT_TOKEN: "bot",
+    OPS_TELEGRAM_CHAT_ID: "chat",
+  };
+
+  it("allows missing and empty settings in production", () => {
+    const keys = Object.keys(settings);
+    const empty = Object.fromEntries(keys.map((key) => [key, ""]));
+    for (const input of [production, { ...production, ...empty }]) {
+      const parsed = envSchema.parse(input);
+      for (const key of keys) expect(Reflect.get(parsed, key)).toBeUndefined();
+      expect(parsed.ATTRIBUTION_ENABLED).toBe(false);
+    }
+  });
+
+  it.each([
+    ["", false],
+    ["false", false],
+    ["true", true],
+  ] as const)(
+    "parses attribution %p independently of billing",
+    (flag, enabled) => {
+      expect(
+        envSchema.parse({
+          ...production,
+          ...settings,
+          ATTRIBUTION_ENABLED: flag,
+        }),
+      ).toMatchObject({
+        ...settings,
+        BILLING_ENABLED: false,
+        ATTRIBUTION_ENABLED: enabled,
+      });
+    },
+  );
+
+  it.each(["yes", "0", "TRUE", 1])("rejects attribution %p", (value) => {
+    expect(
+      envSchema.safeParse({ ...base, ATTRIBUTION_ENABLED: value }).success,
+    ).toBe(false);
+  });
+});

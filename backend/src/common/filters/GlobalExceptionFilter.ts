@@ -8,6 +8,7 @@ import {
 } from "@nestjs/common";
 import { Response } from "express";
 import { ThrottlerException } from "@nestjs/throttler";
+import { captureUnexpectedException } from "../sentry";
 import { ApiError, ApiErrorResponse } from "../errors/ApiError";
 
 // The text of an unexpected error (SQL, driver detail, file paths) stays in the
@@ -117,12 +118,14 @@ export class GlobalExceptionFilter implements ExceptionFilter {
             }
           : { error: exception.message, errorCode: "HTTP_EXCEPTION" };
     } else if (exception instanceof Error) {
+      captureUnexpectedException(exception);
       // Обычные JavaScript ошибки
       errorResponse = {
         error: INTERNAL_ERROR_MESSAGE,
         errorCode: "INTERNAL_SERVER_ERROR",
       };
     } else {
+      captureUnexpectedException(exception);
       // Неизвестные ошибки
       errorResponse = {
         error: "Unknown error occurred",

@@ -1,6 +1,6 @@
 # ReceiptMaster — Agent Context
 
-**Last Updated:** 2026-12-19 23:50 EET
+**Last Updated:** 2026-12-22
 
 Start here. This folder is the engineering context set for **AI coding agents** working on
 ReceiptMaster. Read the one or two documents relevant to your task (routing table below) — you
@@ -38,6 +38,10 @@ Multi-tenancy is enforced by `user_id` scoping **plus** post-auth tenant context
 | A backend module, guard, interceptor, job, auth, tenancy, "how do we do X in Nest" | [**backend-patterns.md**](./backend-patterns.md) |
 | A domain flow — orders, receipt/PDF generation, billing, subscriptions, notifications | [**business-logic.md**](./business-logic.md) |
 | Calling / changing an HTTP endpoint (all 115 HTTP operations, 114 on 86 paths in the OpenAPI contract, request/response shapes, webhooks) | [**api-reference.md**](./api-reference.md) |
+| Sentry initialization, unexpected 5xx capture, EU DSNs and event filtering | [Sentry error reporting](./backend-patterns.md#sentry-error-reporting) |
+| `GET /api/v1/public-config`, browser settings and caching | [Public runtime configuration](./backend-patterns.md#public-runtime-configuration) |
+| Integration env variables, release overrides, attribution activation and rotation | [Integration environment variables](./backend-patterns.md#integration-environment-variables) |
+| Operator Telegram bot and chat configuration | [Operator Telegram alerts](./backend-patterns.md#operator-telegram-alerts) |
 | Transactional email (Resend/Brevo failover, dormant mode), password reset, welcome email, email change with the current password | [backend-patterns.md](./backend-patterns.md) ("Transactional email"), [business-logic.md](./business-logic.md) (user management), [api-reference.md](./api-reference.md) (`/auth/password-reset/*`), [frontend.md](./frontend.md) (`/forgot-password`, `/reset-password`) |
 | Anonymous invoice, act, primary waybill, sales receipt and quote generators (`receipts/public-tools/`) | [API contract](./api-reference.md#public-tools), [rendering and limits](./backend-patterns.md), [document rules](./business-logic.md) |
 | Ukrainian tool directory and `/tools/vydatkova-nakladna`, PDF forms and blog links | [Frontend routes and prerendering](./frontend.md), [public tools API](./api-reference.md#public-tools) |

@@ -1,6 +1,6 @@
 # Backend Patterns & Architecture
 
-**Last Updated:** 2026-12-20 15:00 EET
+**Last Updated:** 2026-12-22
 
 This document describes how the ReceiptMaster backend is structured, the patterns used, and how to build new features.
 
@@ -1300,6 +1300,91 @@ it empty. After restoring the value and releasing the lock, run a normal release
 reactivate it and verify delivery. To switch email off, clear **both** provider keys,
 reconcile the applications under the lock and confirm `email.dormant`. Complete a dormant
 release before reactivation.
+
+---
+
+## Sentry error reporting
+
+At bootstrap, `backend/src/main.ts` passes the backend DSN and release from `ConfigService`
+to `initSentry` in `backend/src/common/sentry.ts`. Use a separate HTTPS EU project DSN
+(`o<digits>.ingest.de.sentry.io`) for each application. An absent or invalid backend DSN
+leaves capture disabled. SDK initialization and delivery failures must leave HTTP responses
+unchanged.
+
+`GlobalExceptionFilter` manually reports each unexpected 5xx once. Expected API and HTTP
+exceptions bypass capture. Keep default integrations off to avoid automatic request data,
+breadcrumbs and duplicate reports. Tracing and Replay are disabled. Both `beforeSend` hooks
+allowlist event metadata, limit exception types to standard error class names (default `Error`)
+and replace messages with a fixed generic message. They replace stack filenames with `<file>`
+and function names with `<fn>`, retaining only integer line and column numbers from 0 to 999,999.
+Never forward raw messages, request bodies, headers, cookies, URLs, query strings, fragments or user context.
+
+Keep `@sentry/nestjs` and `@sentry/react` pinned to the same exact 10.x version. Version 11
+removes `sendDefaultPii: false` and changes collection defaults. Review the serialized event
+contents before upgrading.
+
+## Public runtime configuration
+
+`GET /api/v1/public-config` is unauthenticated, uses the default throttle and returns
+`Cache-Control: public, max-age=300`. The controller in `backend/src/modules/public-config/`
+returns exactly these fields:
+
+```ts
+{
+  sentryDsn: string | null;
+  cfBeaconToken: string | null;
+  release: string | null;
+  attributionEnabled: boolean;
+}
+```
+
+The browser fetches this once at startup without blocking render. A failed fetch leaves browser
+integrations disabled. Keep it independent of billing, whose fetch can be skipped. Allow five
+minutes for cached responses after changes. Only the frontend DSN is public. Never fall back
+to the backend DSN or expose either operator Telegram setting.
+
+## Integration environment variables
+
+All seven settings are optional. Empty values disable the corresponding feature or omit its
+release metadata. The release override maps them on the backend only. The browser receives
+public values through the endpoint above, without frontend build arguments.
+
+| Variable | Visibility | Purpose |
+| --- | --- | --- |
+| `SENTRY_DSN` | Private | Backend error reporting |
+| `SENTRY_FRONTEND_DSN` | Public | `sentryDsn` for browser error reporting |
+| `CF_BEACON_TOKEN` | Public | `cfBeaconToken` for Cloudflare Web Analytics |
+| `ATTRIBUTION_ENABLED` | Public | `attributionEnabled` gates browser capture, storage, submission and backend persistence. Defaults to false. |
+| `SENTRY_RELEASE` | Public | `release` identifies the deployed revision |
+| `OPS_TELEGRAM_BOT_TOKEN` | Private | Operator alert bot credential |
+| `OPS_TELEGRAM_CHAT_ID` | Private | Operator alert destination |
+
+**Deployment.** Under the deploy lock, `scripts/deploy-production.sh` probes six server settings
+in the same private Compose render as email. Only presence flags leave the probe. Each
+`release.override.json` stores a placeholder such as `${SENTRY_DSN:-}` for a nonblank value
+and a literal `""` otherwise, masking older mappings. The script writes `SENTRY_RELEASE` directly
+from the validated 40-character lowercase hexadecimal release SHA. Server env files cannot
+override it.
+
+**Activation.** Start with the six server settings absent or empty. Add previously empty
+settings to the effective server env file and run a normal release. Leave
+`ATTRIBUTION_ENABLED` empty until the owner approves activation after the privacy notice
+period. Then set it to `true`. Explicit `false` disables attribution but creates a live
+placeholder, so a later change to `true` triggers drift.
+
+**Rotation or removal.** Changing an interpolated value trips the Compose hash or environment
+check. Follow the [production email runbook](#production-email-runbook) for the same locked
+recreation of backend and frontend with the recorded Compose chain. Avoid literal dollar
+signs in values. Verify health and the affected integration. After removal, complete a release
+with the value empty before adding it back. Image rollback retains the original chain and
+does not restore edited env files.
+
+## Operator Telegram alerts
+
+Package D implements `OpsAlertsService` in `backend/src/common/ops-alerts/`. It reads
+`OPS_TELEGRAM_BOT_TOKEN` and `OPS_TELEGRAM_CHAT_ID` through `ConfigService`. Alerts stay
+disabled unless both are set. Keep operator credentials separate from customer Telegram
+settings. Alert payloads contain only the category, internal identifier and plan.
 
 ---
 
