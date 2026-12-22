@@ -1,0 +1,144 @@
+\set ON_ERROR_STOP on
+BEGIN;
+SET LOCAL search_path = pg_catalog;
+SET LOCAL lock_timeout = '10s';
+
+-- rm_owner cannot create roles. The bootstrap administrator handles cluster
+-- privileges, then switches to the actual database owner for the view.
+DO $$
+BEGIN
+  IF NOT (SELECT rolsuper FROM pg_roles WHERE rolname = current_user) THEN
+    RAISE EXCEPTION 'Reporting provisioning requires the bootstrap superuser (rm_owner has NOCREATEROLE)';
+  END IF;
+  IF NOT EXISTS (
+    SELECT FROM pg_database
+    WHERE datname = current_database() AND datdba = 'rm_owner'::regrole
+  ) THEN
+    RAISE EXCEPTION 'Expected rm_owner to own this database. Verify backend/db/roles first';
+  END IF;
+
+  IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'reporting') THEN
+    CREATE ROLE "reporting" NOLOGIN;
+    COMMENT ON ROLE "reporting" IS 'ReceiptMaster growth funnel reader';
+  ELSIF shobj_description('reporting'::regrole, 'pg_authid')
+          IS DISTINCT FROM 'ReceiptMaster growth funnel reader' THEN
+    RAISE EXCEPTION 'Refusing to reuse an unrelated reporting role';
+  END IF;
+  IF EXISTS (
+    SELECT FROM pg_auth_members
+    WHERE member = 'reporting'::regrole OR roleid = 'reporting'::regrole
+  ) THEN
+    RAISE EXCEPTION 'The reporting role must have no role memberships or members';
+  END IF;
+  IF EXISTS (SELECT FROM pg_authid WHERE rolname = 'reporting' AND rolpassword IS NULL) THEN
+    ALTER ROLE "reporting" NOLOGIN;
+  END IF;
+  EXECUTE format('REVOKE ALL ON DATABASE %I FROM "reporting"', current_database());
+  EXECUTE format('GRANT CONNECT ON DATABASE %I TO "reporting"', current_database());
+END $$;
+
+ALTER ROLE "reporting" NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS NOINHERIT;
+ALTER ROLE "reporting" SET default_transaction_read_only = on;
+ALTER ROLE "reporting" SET statement_timeout = '30s';
+REVOKE ALL ON SCHEMA public FROM "reporting";
+REVOKE ALL ON ALL TABLES IN SCHEMA public FROM "reporting";
+REVOKE ALL ON ALL SEQUENCES IN SCHEMA public FROM "reporting";
+
+SET LOCAL ROLE rm_owner;
+DO $$
+BEGIN
+  IF EXISTS (
+    SELECT FROM pg_class
+    WHERE oid IN ('public.users'::regclass, 'public.receipts'::regclass,
+                  'public.audit_logs'::regclass, 'public.user_subscriptions'::regclass)
+      AND (relowner <> current_user::regrole OR relforcerowsecurity OR row_security_active(oid))
+  ) THEN
+    RAISE EXCEPTION 'Expected rm_owner to own all funnel tables without forced or active RLS';
+  END IF;
+  IF NOT (SELECT relrowsecurity FROM pg_class WHERE oid = 'public.receipts'::regclass) THEN
+    RAISE EXCEPTION 'Expected tenant RLS on receipts';
+  END IF;
+  IF EXISTS (
+    SELECT FROM pg_namespace
+    WHERE nspname = 'reporting' AND nspowner <> current_user::regrole
+  ) THEN
+    RAISE EXCEPTION 'Refusing to use a reporting schema owned by another role';
+  END IF;
+END $$;
+
+CREATE SCHEMA IF NOT EXISTS reporting AUTHORIZATION rm_owner;
+REVOKE ALL ON SCHEMA reporting FROM PUBLIC, rm_app, "reporting";
+
+-- The owner sees receipts across tenants. FORCE-protected document tables
+-- are deliberately absent. No identifiers or exact event times leave the view.
+-- Recreate in this transaction because the former per-account columns changed.
+DROP VIEW IF EXISTS reporting.growth_funnel;
+CREATE VIEW reporting.growth_funnel
+WITH (security_barrier = true, security_invoker = false) AS
+WITH signups AS (
+  -- createdAt stores UTC wall time without a time zone.
+  SELECT id, date_trunc('week', "createdAt")::date AS week_utc,
+         lower(btrim(signup_utm_source) COLLATE "C") AS source_tag,
+         lower(btrim(signup_utm_medium) COLLATE "C") AS medium_tag,
+         signup_ref IS NOT NULL OR signup_referrer_origin IS NOT NULL AS referred,
+         coalesce(signup_utm_medium, signup_utm_campaign, signup_utm_content,
+                  signup_utm_term, signup_landing_path) IS NOT NULL AS captured
+    FROM public.users
+), issued AS (
+  SELECT user_id, min(created_at) AS first_created_at
+    FROM public.receipts
+   WHERE status = 'generated'
+      OR (status = 'void' AND (
+            active_revision > 0 OR hash IS NOT NULL OR pdf_path IS NOT NULL
+            OR pdf_url IS NOT NULL OR content_purged_at IS NOT NULL))
+   GROUP BY user_id
+), per_user AS (
+  SELECT u.week_utc,
+         CASE
+           WHEN u.source_tag IN ('direct', 'unknown', 'referral') THEN 'utm:' || u.source_tag
+           WHEN u.source_tag ~ '^[a-z0-9][a-z0-9._-]{0,127}$' THEN u.source_tag
+           WHEN u.source_tag IS NOT NULL THEN 'other'
+           WHEN u.referred THEN 'referral'
+           WHEN u.captured THEN 'direct'
+           ELSE 'unknown'
+         END AS source,
+         CASE
+           WHEN u.medium_tag IS NULL THEN '(none)'
+           WHEN u.medium_tag ~ '^[a-z0-9][a-z0-9._-]{0,127}$' THEN u.medium_tag
+           ELSE 'other'
+         END AS medium,
+         i.first_created_at IS NOT NULL AS activated,
+         EXISTS (SELECT FROM public.audit_logs a
+                  WHERE a.user_id = u.id AND a.action = 'CHECKOUT_STARTED') AS checkout_created,
+         CASE s.plan WHEN 'pro' THEN 9 WHEN 'business' THEN 19 ELSE 0 END AS mrr_usd
+    FROM signups u
+    LEFT JOIN issued i ON i.user_id = u.id
+    -- UNIQUE (user_id) guarantees at most one current subscription.
+    LEFT JOIN public.user_subscriptions s
+      ON s.user_id = u.id AND nullif(btrim(s.creem_subscription_id), '') IS NOT NULL
+     AND (s.creem_status = 'active'
+          OR (s.creem_status = 'scheduled_cancel' AND s.current_period_end > now()))
+)
+SELECT week_utc, source, medium,
+       count(*) AS signups,
+       count(*) FILTER (WHERE activated) AS activated,
+       count(*) FILTER (WHERE checkout_created) AS checkout_creators,
+       count(*) FILTER (WHERE mrr_usd > 0) AS current_paying,
+       sum(mrr_usd) AS estimated_mrr_usd
+  FROM per_user
+ GROUP BY week_utc, source, medium;
+
+REVOKE ALL ON ALL TABLES IN SCHEMA reporting FROM PUBLIC, rm_app, "reporting";
+GRANT USAGE ON SCHEMA reporting TO "reporting";
+GRANT SELECT ON reporting.growth_funnel TO "reporting";
+
+-- A direct REVOKE cannot cancel access inherited from PUBLIC.
+DO $$
+BEGIN
+  IF has_schema_privilege('reporting', 'public', 'USAGE, CREATE')
+     OR has_database_privilege('reporting', current_database(), 'CREATE, TEMP')
+     OR has_schema_privilege('rm_app', 'reporting', 'USAGE, CREATE') THEN
+    RAISE EXCEPTION 'Unexpected effective privileges. Verify backend/db/roles and PUBLIC grants';
+  END IF;
+END $$;
+COMMIT;

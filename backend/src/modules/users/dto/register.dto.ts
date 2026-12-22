@@ -1,13 +1,20 @@
-import { ApiProperty, ApiPropertyOptional } from "@nestjs/swagger";
+import {
+  ApiHideProperty,
+  ApiProperty,
+  ApiPropertyOptional,
+} from "@nestjs/swagger";
+import { Transform } from "class-transformer";
 import {
   IsEmail,
   IsIn,
   IsOptional,
   IsString,
   MinLength,
+  ValidateNested,
 } from "class-validator";
 import { NormalizedEmail } from "../../../common/dto/normalized-email";
 import { EMAIL_LOCALES, type EmailLocale } from "../../email/email.types";
+import { AttributionDto, sanitizeAttribution } from "./attribution.dto";
 import {
   MAX_PASSWORD_BYTES,
   MaxPasswordBytes,
@@ -39,4 +46,10 @@ export class RegisterDto {
   @IsOptional()
   @IsIn(EMAIL_LOCALES)
   locale?: EmailLocale;
+
+  @ApiHideProperty()
+  @IsOptional()
+  @ValidateNested()
+  @Transform(({ value }) => sanitizeAttribution(value), { toClassOnly: true })
+  attribution?: AttributionDto;
 }

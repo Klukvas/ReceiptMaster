@@ -1,6 +1,6 @@
 # API Reference
 
-**Last Updated:** 2026-12-20 10:00 EET
+**Last Updated:** 2026-12-22
 
 **Total Endpoints:** 115 HTTP operations across 19 controllers; 114 operations on 86 paths are in the OpenAPI contract (the signed Creem webhook is excluded from Swagger). This reference covers all controllers exhaustively.
 
@@ -35,6 +35,20 @@ Creates a new user account.
 | email | string | yes | Must be unique. Trimmed and lowercased before validation, so `A@x.com` and `a@x.com` are one account; login accepts any casing (also for older accounts stored with capitals). The same applies to `POST /auth/login` and profile email updates |
 | password | string | yes | Min 8 characters (`MIN_PASSWORD_LENGTH`, `users/dto/password-policy.ts`), at most 72 bytes in UTF-8 (`MAX_PASSWORD_BYTES`, `@MaxPasswordBytes()`: bcrypt hashes only the first 72 bytes; a Cyrillic letter is 2 bytes, so 36 Cyrillic letters fit and 37 do not). Login still accepts shorter input so accounts created under the old minimum of 6 can sign in; changing a password requires 8+ for the new one only |
 | locale | `"uk"` \| `"ru"` \| `"en"` | no | Language of the welcome email; English when absent. Any other value is a 400 |
+| attribution | object | no | Internal first-touch metadata, intentionally hidden from public Swagger/OpenAPI docs. Dormant by default. The server ignores it unless `ATTRIBUTION_ENABLED=true`. |
+
+All fields inside `attribution` are optional strings.
+
+| Fields | Maximum length | Format |
+|--------|----------------|--------|
+| `utmSource`, `utmMedium`, `utmCampaign`, `utmContent`, `utmTerm`, `ref` | 128 each | Campaign tags or referral code |
+| `referrerOrigin` | 255 | Canonical HTTP(S) origin only, e.g. `https://example.org`. No credentials, trailing slash, path, query or fragment |
+| `landingPath` | 512 | Path starting with a single `/`, without a backslash, query or fragment |
+
+The server drops invalid or unknown attribution fields individually, including blank,
+overlong and non-string values and strings containing control characters. It ignores
+a malformed or empty attribution object. Bad attribution alone never rejects a signup.
+Attribution is masked in audit bodies and omitted from account responses.
 
 **Response** (201):
 ```typescript
@@ -1597,8 +1611,12 @@ range. See `business-logic.md`, *Plans & Limits*.
 **POST** `/subscription/checkout`
 
 Creates a Creem-hosted checkout for the plan's product and returns its URL. The user's id
-goes to Creem as checkout `metadata.userId` (and `request_id`), the account email prefills
-the checkout. Errors use `ApiErrors`:
+goes to Creem as checkout `metadata.userId` (and `request_id`). The account email prefills
+the checkout. Only a successful call to this route records the `CHECKOUT_STARTED` audit
+action. It indicates checkout creation, without confirming payment. Plan changes retain
+their separate audit behavior.
+
+Errors use `ApiErrors`:
 
 - 400 `SUBSCRIPTION_ALREADY_EXISTS` while the user has a live subscription (any status but
   `canceled`): the plan is changed with `POST /subscription/change-plan`

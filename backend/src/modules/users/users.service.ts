@@ -7,6 +7,7 @@ import { ConfigService } from "@nestjs/config";
 import * as bcrypt from "bcrypt";
 import { User } from "./entities/user.entity";
 import { RefreshToken } from "./entities/refresh-token.entity";
+import { sanitizeAttribution } from "./dto/attribution.dto";
 import { RegisterDto } from "./dto/register.dto";
 import { LoginDto } from "./dto/login.dto";
 import { UpdateProfileDto } from "./dto/update-profile.dto";
@@ -79,6 +80,21 @@ export class UsersService {
       email,
       password: _hashedPassword,
     });
+
+    const attribution = sanitizeAttribution(registerDto.attribution);
+    if (attribution) {
+      const enabled = this.configService.get<unknown>("ATTRIBUTION_ENABLED");
+      if (enabled === true || enabled === "true") {
+        user.signup_utm_source = attribution.utmSource;
+        user.signup_utm_medium = attribution.utmMedium;
+        user.signup_utm_campaign = attribution.utmCampaign;
+        user.signup_utm_content = attribution.utmContent;
+        user.signup_utm_term = attribution.utmTerm;
+        user.signup_ref = attribution.ref;
+        user.signup_referrer_origin = attribution.referrerOrigin;
+        user.signup_landing_path = attribution.landingPath;
+      }
+    }
 
     let savedUser: User;
     try {

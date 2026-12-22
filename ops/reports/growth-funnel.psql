@@ -1,0 +1,43 @@
+\set ON_ERROR_STOP on
+BEGIN READ ONLY;
+SET LOCAL search_path = pg_catalog;
+SET LOCAL TIME ZONE 'UTC';
+SET LOCAL DateStyle = 'ISO, YMD';
+-- Fail instead of returning partial counts if RLS ever filters the view owner.
+SET LOCAL row_security = off;
+
+DO $$
+BEGIN
+  IF current_user <> 'reporting' THEN
+    RAISE EXCEPTION 'Run the growth funnel as the reporting role';
+  END IF;
+END $$;
+
+-- The default selects the four most recent UTC Mondays, including this week.
+\if :{?to}
+\else
+  SELECT current_date + 1 AS "to" \gset
+\endif
+\if :{?from}
+\else
+  SELECT :'to'::date - 28 AS "from" \gset
+\endif
+
+SELECT :'from' ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}$'
+   AND :'to' ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}$'
+   AND :'to'::date - :'from'::date BETWEEN 1 AND 366 AS valid_range
+\gset
+\if :valid_range
+\else
+  DO $$ BEGIN
+    RAISE EXCEPTION 'Expected YYYY-MM-DD dates with from < to, at most 366 days apart';
+  END $$;
+\endif
+
+\warn Snapshot: current billing and retained events, not point-in-time history.
+SELECT week_utc, source, medium, signups, activated, checkout_creators,
+       current_paying, estimated_mrr_usd
+  FROM reporting.growth_funnel
+ WHERE week_utc >= :'from'::date AND week_utc < :'to'::date
+ ORDER BY week_utc, source, medium;
+COMMIT;

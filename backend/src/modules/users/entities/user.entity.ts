@@ -46,6 +46,38 @@ export class User {
   token_version: number;
 
   @ApiHideProperty()
+  @Column({ type: "varchar", length: 128, nullable: true, select: false })
+  signup_utm_source?: string | null;
+
+  @ApiHideProperty()
+  @Column({ type: "varchar", length: 128, nullable: true, select: false })
+  signup_utm_medium?: string | null;
+
+  @ApiHideProperty()
+  @Column({ type: "varchar", length: 128, nullable: true, select: false })
+  signup_utm_campaign?: string | null;
+
+  @ApiHideProperty()
+  @Column({ type: "varchar", length: 128, nullable: true, select: false })
+  signup_utm_content?: string | null;
+
+  @ApiHideProperty()
+  @Column({ type: "varchar", length: 128, nullable: true, select: false })
+  signup_utm_term?: string | null;
+
+  @ApiHideProperty()
+  @Column({ type: "varchar", length: 128, nullable: true, select: false })
+  signup_ref?: string | null;
+
+  @ApiHideProperty()
+  @Column({ type: "varchar", length: 255, nullable: true, select: false })
+  signup_referrer_origin?: string | null;
+
+  @ApiHideProperty()
+  @Column({ type: "varchar", length: 512, nullable: true, select: false })
+  signup_landing_path?: string | null;
+
+  @ApiHideProperty()
   @OneToMany(() => Product, (product) => product.user)
   products: Product[];
 
