@@ -73,16 +73,94 @@ export const cookiePolicyEn: LegalContent = {
         removes the sign-in tokens) or clear your browser's site data.
       </p>
 
-      <h2>4. We Do Not Use</h2>
+      <h2>4. Measurement and reliability</h2>
       <p>
-        ReceiptMaster does <strong>not</strong> use:
+        When enabled, Cloudflare Web Analytics measures visits and load times
+        without cookies. We count the initial load of public pages such as the
+        home page, tools and blog. We exclude shared documents, password resets
+        and the dashboard. We use no advertising pixels or cross-site tracking.
       </p>
-      <ul>
-        <li>Advertising or tracking cookies</li>
-        <li>Third-party analytics services (Google Analytics, etc.)</li>
-        <li>Social media tracking pixels</li>
-        <li>Cross-site tracking technologies</li>
-      </ul>
+      <p>
+        Signup attribution is disabled until we announce activation and the notice
+        period ends. While disabled, we neither read nor write this record. Once
+        enabled, we will remember the first public visit, including direct visits,
+        in our own localStorage without a cookie. The record contains the landing
+        path without query or fragment, campaign tags (UTM and ref) and the
+        external referring site’s origin only. It expires after 90 days. You can
+        clear it in your browser. On successful signup we remove the local copy
+        and keep the source on your account until account deletion.
+      </p>
+      <p>
+        We use our own account, document, checkout and subscription records to
+        count how many people register, create a first document, start checkout
+        and become paying customers. These aggregate reports help us improve
+        signup and evaluate campaigns. We mask signup attribution in security
+        logs.
+      </p>
+      <p>
+        Our legitimate interests under GDPR Article 6(1)(f) are improving the
+        service, measuring campaign results and detecting outages and errors. You
+        may object at any time on grounds relating to your situation by emailing
+        us below. Where device storage requires consent, we must obtain it before
+        use.
+      </p>
+      <p>
+        Providers and processors, including optional services when enabled.
+      </p>
+      <div className="overflow-x-auto">
+        <table>
+          <thead>
+            <tr>
+              <th>Provider</th>
+              <th>Purpose</th>
+              <th>Data</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td>Cloudflare Web Analytics</td>
+              <td>Public page statistics</td>
+              <td>Page path, referrer, browser and performance metrics</td>
+            </tr>
+            <tr>
+              <td>Sentry (EU)</td>
+              <td>Diagnose application errors</td>
+              <td>Error reports scrubbed of personal details and tokens before sending. No session replay or tracing.</td>
+            </tr>
+            <tr>
+              <td>External uptime monitor</td>
+              <td>Detect outages</td>
+              <td>Public health check status and response time</td>
+            </tr>
+            <tr>
+              <td>Telegram</td>
+              <td>
+                Operator-only alerts when webhook processing, receipt or PDF
+                generation, or rendering in anonymous tools fails
+              </td>
+              <td>Failure category, internal identifier and plan. No customer data.</td>
+            </tr>
+            <tr>
+              <td>Resend / Brevo</td>
+              <td>Transactional email processors (activation pending)</td>
+              <td>Recipient email and message content once enabled</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+      <p>
+        Cloudflare makes reports available for six months. We limit error events,
+        availability checks and alerts to the time needed to investigate
+        incidents, subject to provider retention settings. Reports use the records
+        still available when we run them.
+      </p>
+      <p>
+        Our servers are in Germany. Providers including Creem and its partners,
+        Cloudflare, Google and Telegram may process data outside Ukraine or the
+        EEA, including in the US. For restricted transfers we require an
+        applicable adequacy decision or safeguards such as standard contractual
+        clauses. Contact us for details.
+      </p>
 
       <h2>5. Managing Cookies</h2>
       <p>
@@ -142,8 +220,9 @@ export const cookiePolicyEn: LegalContent = {
 
       <h2>6. Changes to This Policy</h2>
       <p>
-        We may update this Cookie Policy from time to time. Changes will be
-        posted on this page with an updated "Last updated" date.
+        We will post material changes here and, where possible, notify you by
+        email at least 30 days before they take effect. We update the date above
+        when we revise this policy.
       </p>
 
       <h2>7. Contact</h2>

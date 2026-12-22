@@ -127,8 +127,34 @@ export const privacyEn: LegalContent = {
         </li>
       </ul>
       <p>
-        We do not track the pages you visit or run analytics on your use of the
-        Service.
+        When enabled, Cloudflare Web Analytics measures visits and load times
+        without cookies. We count the initial load of public pages such as the
+        home page, tools and blog. We exclude shared documents, password resets
+        and the dashboard. We use no advertising pixels or cross-site tracking.
+      </p>
+      <p>
+        Signup attribution is disabled until we announce activation and the notice
+        period ends. While disabled, we neither read nor write this record. Once
+        enabled, we will remember the first public visit, including direct visits,
+        in our own localStorage without a cookie. The record contains the landing
+        path without query or fragment, campaign tags (UTM and ref) and the
+        external referring site’s origin only. It expires after 90 days. You can
+        clear it in your browser. On successful signup we remove the local copy
+        and keep the source on your account until account deletion.
+      </p>
+      <p>
+        We use our own account, document, checkout and subscription records to
+        count how many people register, create a first document, start checkout
+        and become paying customers. These aggregate reports help us improve
+        signup and evaluate campaigns. We mask signup attribution in security
+        logs.
+      </p>
+      <p>
+        Our legitimate interests under GDPR Article 6(1)(f) are improving the
+        service, measuring campaign results and detecting outages and errors. You
+        may object at any time on grounds relating to your situation by emailing
+        us below. Where device storage requires consent, we must obtain it before
+        use.
       </p>
 
       <h3>3.4 Payment Data</h3>
@@ -187,7 +213,9 @@ export const privacyEn: LegalContent = {
       </ul>
 
       <h2>6. Third-Party Services</h2>
-      <p>We share data with the following third-party services:</p>
+      <p>
+        Providers and processors, including optional services when enabled.
+      </p>
       <div className="overflow-x-auto">
         <table>
           <thead>
@@ -223,6 +251,34 @@ export const privacyEn: LegalContent = {
               <td>Delivering the fonts used by our pages</td>
               <td>IP address and browser details when a page loads</td>
             </tr>
+            <tr>
+              <td>Cloudflare Web Analytics</td>
+              <td>Public page statistics</td>
+              <td>Page path, referrer, browser and performance metrics</td>
+            </tr>
+            <tr>
+              <td>Sentry (EU)</td>
+              <td>Diagnose application errors</td>
+              <td>Error reports scrubbed of personal details and tokens before sending. No session replay or tracing.</td>
+            </tr>
+            <tr>
+              <td>External uptime monitor</td>
+              <td>Detect outages</td>
+              <td>Public health check status and response time</td>
+            </tr>
+            <tr>
+              <td>Telegram</td>
+              <td>
+                Operator-only alerts when webhook processing, receipt or PDF
+                generation, or rendering in anonymous tools fails
+              </td>
+              <td>Failure category, internal identifier and plan. No customer data.</td>
+            </tr>
+            <tr>
+              <td>Resend / Brevo</td>
+              <td>Transactional email processors (activation pending)</td>
+              <td>Recipient email and message content once enabled</td>
+            </tr>
           </tbody>
         </table>
       </div>
@@ -232,6 +288,12 @@ export const privacyEn: LegalContent = {
       </p>
 
       <h2>7. Data Retention</h2>
+      <p>
+        Cloudflare makes reports available for six months. We limit error events,
+        availability checks and alerts to the time needed to investigate
+        incidents, subject to provider retention settings. Reports use the records
+        still available when we run them.
+      </p>
       <p>We retain your data as follows:</p>
       <ul>
         <li>
@@ -319,8 +381,7 @@ export const privacyEn: LegalContent = {
 
       <h2>9. Cookies</h2>
       <p>
-        We use cookies and similar technologies to operate the Service. For
-        detailed information, please see our{" "}
+        We use browser storage. Creem may set cookies at checkout. See our{" "}
         <Link to="/cookie-policy">Cookie Policy</Link>.
       </p>
 
@@ -344,11 +405,11 @@ export const privacyEn: LegalContent = {
 
       <h2>11. International Data Transfers</h2>
       <p>
-        Our servers are located in Germany. Creem (Estonia, with service
-        providers in other countries, including the United States) and, if you
-        use it, Telegram may process data in other countries as well. Where
-        data leaves Ukraine or the European Economic Area (EEA), we rely on the
-        transfer safeguards of these providers and their own policies.
+        Our servers are in Germany. Providers including Creem and its partners,
+        Cloudflare, Google and Telegram may process data outside Ukraine or the
+        EEA, including in the US. For restricted transfers we require an
+        applicable adequacy decision or safeguards such as standard contractual
+        clauses. Contact us for details.
       </p>
 
       <h2>12. Children's Privacy</h2>
