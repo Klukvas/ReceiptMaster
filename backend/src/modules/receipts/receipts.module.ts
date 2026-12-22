@@ -1,3 +1,7 @@
+import { DataSource } from "typeorm";
+import { OpsAlertsService } from "../../common/ops-alerts/ops-alerts.service";
+import { registerReceiptAlerts } from "./receipt-failure";
+import { OpsAlertsModule } from "../../common/ops-alerts/ops-alerts.module";
 import { DocumentArtifact } from "./entities/document-artifact.entity";
 import { DocumentArtifactsService } from "./services/document-artifacts.service";
 import { DocumentStorageMaintenanceService } from "./services/document-storage-maintenance.service";
@@ -6,7 +10,7 @@ import { ReceiptSnapshotService } from "./services/receipt-snapshot.service";
 import { ReceiptArtifactService } from "./services/receipt-artifact.service";
 import { DocumentPreviewController } from "./document-preview.controller";
 import { Module } from "@nestjs/common";
-import { TypeOrmModule } from "@nestjs/typeorm";
+import { InjectDataSource, TypeOrmModule } from "@nestjs/typeorm";
 import { BullModule } from "@nestjs/bullmq";
 import { JwtModule } from "@nestjs/jwt";
 import { ConfigModule, ConfigService } from "@nestjs/config";
@@ -41,6 +45,7 @@ import { User } from "../users/entities/user.entity";
 
 @Module({
   imports: [
+    OpsAlertsModule,
     TypeOrmModule.forFeature([
       Receipt,
       Order,
@@ -91,4 +96,8 @@ import { User } from "../users/entities/user.entity";
   ],
   exports: [ReceiptsService],
 })
-export class ReceiptsModule {}
+export class ReceiptsModule {
+  constructor(@InjectDataSource() db: DataSource, alerts: OpsAlertsService) {
+    registerReceiptAlerts(db, alerts);
+  }
+}

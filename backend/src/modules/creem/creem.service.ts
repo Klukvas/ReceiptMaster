@@ -1,4 +1,4 @@
-import { Injectable, Logger } from "@nestjs/common";
+import { Injectable, Logger, Optional } from "@nestjs/common";
 import { ConfigService } from "@nestjs/config";
 import { InjectRepository } from "@nestjs/typeorm";
 import { Repository } from "typeorm";
@@ -6,6 +6,10 @@ import { Cron } from "@nestjs/schedule";
 import { isUUID } from "class-validator";
 import { ZodError } from "zod";
 import { ApiErrors } from "../../common/errors/ApiError";
+import {
+  notifyOps,
+  OpsAlertsService,
+} from "../../common/ops-alerts/ops-alerts.service";
 import { EnvConfig } from "../../config/env.schema";
 import {
   UserSubscription,
@@ -70,6 +74,8 @@ interface EventContext {
   eventAt: Date | null;
 }
 
+type WebhookAlertContext = EventContext & { localSubscriptionId?: string };
+
 @Injectable()
 export class CreemService {
   private readonly logger = new Logger(CreemService.name);
@@ -81,6 +87,7 @@ export class CreemService {
     @InjectRepository(UserSubscription)
     private readonly subscriptionRepo: Repository<UserSubscription>,
     private readonly creemClient: CreemClient,
+    @Optional() private readonly alerts?: OpsAlertsService,
   ) {
     this.proProductId = this.configService.get("CREEM_PRO_PRODUCT_ID");
     this.businessProductId = this.configService.get(
@@ -294,6 +301,7 @@ export class CreemService {
       return parseCreemEvent(rawBody);
     } catch (error) {
       this.logger.warn(`Signed webhook body is not a Creem event: ${error}`);
+      notifyOps(this.alerts, { category: "webhook_malformed", id: "envelope" });
       throw ApiErrors.WEBHOOK_PAYLOAD_INVALID();
     }
   }
@@ -302,9 +310,18 @@ export class CreemService {
     this.assertBillingEnabled();
     this.logger.log(`Processing webhook event: ${event.eventType} ${event.id}`);
 
+    const context: WebhookAlertContext = {
+      eventType: event.eventType,
+      eventAt: event.created_at ? new Date(event.created_at) : null,
+    };
     try {
-      await this.dispatch(event);
+      await this.dispatch(event, context);
     } catch (error) {
+      notifyOps(this.alerts, {
+        category:
+          error instanceof ZodError ? "webhook_malformed" : "webhook_failed",
+        id: context.localSubscriptionId ?? "webhook",
+      });
       if (!(error instanceof ZodError)) throw error;
       // A retry would carry the same malformed payload, so the event is acknowledged.
       this.logger.error(
@@ -313,11 +330,10 @@ export class CreemService {
     }
   }
 
-  private async dispatch(event: CreemEvent): Promise<void> {
-    const context: EventContext = {
-      eventType: event.eventType,
-      eventAt: event.created_at ? new Date(event.created_at) : null,
-    };
+  private async dispatch(
+    event: CreemEvent,
+    context: EventContext,
+  ): Promise<void> {
     const status = STATUS_BY_EVENT[event.eventType];
 
     if (event.eventType === "checkout.completed") {
@@ -368,13 +384,19 @@ export class CreemService {
    * arrive without metadata, so an already linked subscription is matched by its id.
    */
   private async activateSubscription(
-    context: EventContext,
+    context: WebhookAlertContext,
     data: CreemSubscription,
     fallbackMetadata: readonly (Record<string, unknown> | null | undefined)[],
   ): Promise<void> {
     const plan = this.resolvePlanFromProductId(referenceId(data.product));
     // A product this app does not sell must not grant a plan.
-    if (!plan) return;
+    if (!plan) {
+      notifyOps(this.alerts, {
+        category: "payment_unapplied",
+        id: "webhook",
+      });
+      return;
+    }
 
     const userId = findUserId([data.metadata, ...fallbackMetadata]);
     const subscription = await this.subscriptionRepo.findOne({
@@ -384,8 +406,14 @@ export class CreemService {
       this.logger.error(
         `${context.eventType}: no subscription row for userId=${userId} subscription=${data.id}. Payment recorded in Creem but NOT applied locally.`,
       );
+      notifyOps(this.alerts, {
+        category: "payment_unapplied",
+        id: "webhook",
+        plan,
+      });
       return;
     }
+    context.localSubscriptionId = subscription.id;
     if (this.isStale(context, subscription, data.id)) return;
 
     const isSameSubscription = subscription.creem_subscription_id === data.id;
@@ -474,7 +502,7 @@ export class CreemService {
   }
 
   private async findBySubscriptionId(
-    context: EventContext,
+    context: WebhookAlertContext,
     subscriptionId: string,
   ): Promise<UserSubscription | null> {
     const subscription = await this.subscriptionRepo.findOne({
@@ -486,6 +514,7 @@ export class CreemService {
       );
       return null;
     }
+    context.localSubscriptionId = subscription.id;
     return this.isStale(context, subscription, subscriptionId)
       ? null
       : subscription;
