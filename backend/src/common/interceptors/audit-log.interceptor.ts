@@ -6,6 +6,7 @@ import {
   CallHandler,
 } from "@nestjs/common";
 import { Observable, tap } from "rxjs";
+import { sanitizeAttribution } from "../../modules/users/dto/attribution.dto";
 import { AuditLogService } from "../services/audit-log.service";
 
 const AUDIT_METHODS = new Set(["POST", "PUT", "PATCH", "DELETE"]);
@@ -57,6 +58,16 @@ export class AuditLogInterceptor implements NestInterceptor {
     if (UNAUDITED_CONTROLLERS.has(controllerName)) return next.handle();
     const isWebhook = WEBHOOK_CONTROLLERS.has(controllerName);
     const handlerName = context.getHandler().name;
+    // Interceptors run before pipes. Discard invalid optional metadata before
+    // RejectUnsafeInputPipe checks the rest of the registration for NUL/depth.
+    if (
+      method === "POST" &&
+      controllerName === "UsersController" &&
+      handlerName === "register" &&
+      request.body?.attribution !== undefined
+    ) {
+      request.body.attribution = sanitizeAttribution(request.body.attribution);
+    }
     const bodyScope = bodyScopeFor(controllerName, handlerName);
     const entityType = controllerName.replace("Controller", "").toLowerCase();
     const entityId = request.params?.id || request.params?.orderId;
@@ -68,7 +79,7 @@ export class AuditLogInterceptor implements NestInterceptor {
         try {
           this.auditLogService.log({
             userId: user?.id,
-            action: this.mapAction(method, handlerName),
+            action: this.mapAction(method, controllerName, handlerName),
             entityType,
             entityId: entityId || responseData?.id,
             newValues:
@@ -89,7 +100,17 @@ export class AuditLogInterceptor implements NestInterceptor {
     );
   }
 
-  private mapAction(method: string, handlerName: string): string {
+  private mapAction(
+    method: string,
+    controllerName: string,
+    handlerName: string,
+  ): string {
+    if (
+      method === "POST" &&
+      controllerName === "SubscriptionController" &&
+      handlerName === "checkout"
+    )
+      return "CHECKOUT_STARTED";
     if (handlerName.startsWith("create") || handlerName.startsWith("register"))
       return "CREATE";
     if (
@@ -136,6 +157,7 @@ function unpackMultipartPayload(body: Record<string, any>) {
 const MASKED = "***";
 const MAX_DEPTH = 8;
 const SECRET_KEYS = new Set([
+  "attribution",
   "password",
   "currentpassword",
   "newpassword",
@@ -204,7 +226,8 @@ const carriesPersonalData = (item: unknown): boolean =>
   item !== null && item !== undefined && typeof item !== "boolean";
 
 function isMaskedKey(normalized: string, item: unknown, scope: MaskScope) {
-  if (SECRET_KEYS.has(normalized)) return true;
+  if (SECRET_KEYS.has(normalized) || normalized.startsWith("signup"))
+    return true;
   if (!carriesPersonalData(item)) return false;
   return (
     REQUISITE_KEY.test(normalized) ||

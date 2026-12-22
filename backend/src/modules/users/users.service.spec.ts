@@ -34,6 +34,7 @@ const expectAtomicBump = (bump: ReturnType<typeof updateBuilder>) => {
 // these mocks only cover the service's own validation and wiring.
 describe("UsersService", () => {
   let service: UsersService;
+  const getConfig = jest.fn();
   let userRepo: any;
   let refreshTokenRepo: any;
   let tokenStore: any;
@@ -49,6 +50,7 @@ describe("UsersService", () => {
   };
 
   beforeEach(async () => {
+    getConfig.mockReset();
     txTokenRepo = { update: jest.fn(), insert: jest.fn() };
     txManager = {
       update: jest.fn(),
@@ -86,7 +88,7 @@ describe("UsersService", () => {
         },
         {
           provide: ConfigService,
-          useValue: { get: jest.fn() },
+          useValue: { get: getConfig },
         },
       ],
     }).compile();
@@ -114,7 +116,10 @@ describe("UsersService", () => {
       expect(result.refresh_token).toMatch(/^[a-f0-9]{128}$/);
       expect(result.user.email).toBe("new@test.com");
       expect(userRepo.create).toHaveBeenCalled();
-      expect(userRepo.save).toHaveBeenCalled();
+      expect(userRepo.save.mock.calls[0][0]).toStrictEqual({
+        email: "new@test.com",
+        password: "hashed-pw",
+      });
       expect(tokenStore.insert).toHaveBeenCalledWith(
         expect.objectContaining({
           user_id: "user-1",
@@ -123,6 +128,63 @@ describe("UsersService", () => {
         }),
       );
       expect(tokenStore.insert.mock.calls[0][0]).not.toHaveProperty("token");
+    });
+
+    const credentials = { email: "new@example.com", password: "password123" };
+
+    it.each([true, "true"])("saves attribution for %p", async (flag) => {
+      getConfig.mockReturnValue(flag);
+      const result = await service.register({
+        ...credentials,
+        attribution: {
+          utmSource: "pdf",
+          utmMedium: "link",
+          utmCampaign: "launch",
+          utmContent: "footer",
+          utmTerm: "tools",
+          ref: "partner",
+          referrerOrigin: "https://example.com",
+          landingPath: "/tools",
+        },
+      });
+      expect(getConfig).toHaveBeenCalledWith("ATTRIBUTION_ENABLED");
+      expect(userRepo.save).toHaveBeenCalledWith(
+        expect.objectContaining({
+          signup_utm_source: "pdf",
+          signup_utm_medium: "link",
+          signup_utm_campaign: "launch",
+          signup_utm_content: "footer",
+          signup_utm_term: "tools",
+          signup_ref: "partner",
+          signup_referrer_origin: "https://example.com",
+          signup_landing_path: "/tools",
+        }),
+      );
+      expect(result.user).toEqual({ id: "user-1", email: credentials.email });
+    });
+
+    it.each([false, "false", undefined, "1"])(
+      "ignores attribution with flag %p",
+      async (flag) => {
+        getConfig.mockReturnValue(flag);
+        (bcrypt.hash as jest.Mock).mockResolvedValue("hashed-pw");
+        await service.register({ ...credentials, attribution: { ref: "pdf" } });
+        expect(userRepo.save.mock.calls[0][0]).toStrictEqual({
+          email: credentials.email,
+          password: "hashed-pw",
+        });
+      },
+    );
+
+    it("drops invalid fields even for direct service calls", async () => {
+      getConfig.mockReturnValue(true);
+      await service.register({
+        ...credentials,
+        attribution: { utmSource: "pdf", ref: "x".repeat(129) },
+      });
+      const saved = userRepo.save.mock.calls[0][0];
+      expect(saved.signup_utm_source).toBe("pdf");
+      expect(saved.signup_ref).toBeUndefined();
     });
 
     it("should throw if user already exists", async () => {
