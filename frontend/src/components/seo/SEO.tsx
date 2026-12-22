@@ -21,7 +21,7 @@ interface SEOProps {
     readonly hreflang: string;
     readonly href: string;
   }>;
-  readonly noindex?: boolean;
+  readonly noindex?: boolean | "follow";
 }
 
 export const SEO: React.FC<SEOProps> = ({
@@ -48,7 +48,12 @@ export const SEO: React.FC<SEOProps> = ({
       <meta name="description" content={description} />
       {!noindex && <link rel="canonical" href={canonicalUrl} />}
 
-      {noindex && <meta name="robots" content="noindex, nofollow" />}
+      {noindex && (
+        <meta
+          name="robots"
+          content={type === "article" && noindex === "follow" ? "noindex, follow" : "noindex, nofollow"}
+        />
+      )}
 
       {/* Open Graph */}
       <meta property="og:title" content={pageTitle} />

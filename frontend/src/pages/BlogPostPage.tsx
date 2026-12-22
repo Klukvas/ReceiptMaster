@@ -6,7 +6,7 @@ import { ArrowLeft } from "lucide-react";
 import { BlogPostCta } from "../components/blog/BlogPostCta";
 import { BlogLayout } from "../components/blog/BlogLayout";
 import { formatPostDate } from "../components/blog/format-post-date";
-import { getPostBySlug } from "../../content/blog";
+import { getPostBySlug, isIndexablePost } from "../../content/blog";
 import { useTranslation } from "../hooks/useTranslation";
 import { SEO } from "../components/seo/SEO";
 import { BlogPostingJsonLd, BreadcrumbJsonLd } from "../components/seo/JsonLd";
@@ -24,9 +24,8 @@ function getBlogAlternates(slug: string, isUk: boolean) {
 
 export const BlogPostPage: React.FC = () => {
   const { slug } = useParams<{ slug: string }>();
-  const { t, currentLanguage } = useTranslation();
+  const { t } = useTranslation();
   const post = slug ? getPostBySlug(slug) : undefined;
-  const isUk = post ? post.lang === "uk" : currentLanguage === "uk";
 
   if (!post) {
     return (
@@ -51,6 +50,7 @@ export const BlogPostPage: React.FC = () => {
     );
   }
 
+  const indexable = isIndexablePost(post);
   return (
     <BlogLayout>
       <SEO
@@ -60,7 +60,8 @@ export const BlogPostPage: React.FC = () => {
         type="article"
         publishedTime={post.date}
         lang={post.lang}
-        alternates={getBlogAlternates(post.slug, isUk ?? false)}
+        noindex={indexable ? false : "follow"}
+        alternates={indexable ? getBlogAlternates(post.slug, post.lang === "uk") : undefined}
       />
       <BlogPostingJsonLd
         title={post.title}

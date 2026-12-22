@@ -1,6 +1,6 @@
 # ReceiptMaster Frontend — Agent Onboarding
 
-**Last Updated:** 2026-12-19 23:50 EET
+**Last Updated:** 2026-12-22 13:19 EET
 **Stack:** React 19.1, TypeScript ~5.8, Vite 7.1, Tailwind CSS v4, TanStack React Query 5.86
 
 This document teaches an AI coding agent how the ReceiptMaster frontend works and how to build features here.
@@ -138,7 +138,11 @@ and a bare `vite build` produce no prerendered pages and behave as before.
 | `src/prerender/takeover.ts`, `PrerenderedRoutePage.tsx`, `head.ts` | The browser side: handing the static page over to the live app |
 
 - **Which URLs:** The nine Ukrainian tool URLs, three landing URLs, four English legal pages, `/blog` in English, plus one page per post in `content/blog` in the post's
-  language (`BlogPost.lang`, `en` or `uk`). The build automatically includes each post in the sitemap with its publication date. Its registration link uses the language of the article.
+  language (`BlogPost.lang`, `en` or `uk`). Its registration link uses the language of the article.
+- **Blog indexing** defaults to including new posts in the language lists and sitemap with their publication date.
+  In `content/blog/index.ts`, `isIndexablePost` strips the optional `-uk` suffix and checks `EXCLUDED_BASE_SLUGS`.
+  Both versions of each excluded post stay available at their original URLs (HTTP 200) but disappear from the sitemap
+  and English and Ukrainian lists, including the English fallback for Russian readers.
 - **Free tools (`/tools`):** `src/lib/tools/tool-registry.ts` supplies canonical paths, metadata, sitemap dates, related articles, download prefixes and registration labels. The act, quote and foreign invoice links include the Start intent only when billing is enabled. Each tool uses its visible Ukrainian FAQ from `pages/tools/content` for structured data. Keep tool styles in `components/tools/tools.css`, imported by `main.tsx` so they reach prerendered pages.
 - **Calculators:** `e2e/tools.spec.mjs` checks the import-free `lib/amount-in-words.ts` and `lib/vat.ts` ports against the backend. The VAT calculator extracts or adds 20%, 14% or 7%. Only a positive 20% gross total within `MAX_CENTS` links to the invoice with `?amount=<gross cents>&vat=1`. Only `rakhunok-na-oplatu` reads these parameters after mount. The amount-in-words tool passes only the amount.
 - **PDF forms:** `lib/tools/tool-form-profiles.ts` holds plain data for the six forms and their shared request builder. Only the act collects signatory details. The API can still print an optional signatory supplied for a primary waybill, receipt, quote or foreign invoice. The receipt starts with an editable retail buyer. Quotes accept a validity date from issue through day 365 and two optional terms of up to 300 characters each. The foreign invoice requires both addresses, a UA IBAN, bank name and Ukrainian SWIFT/BIC (uppercased before submission). It omits buyer tax ID and VAT ID, forces `vatPayer: false` and displays English words in USD or EUR.
@@ -155,8 +159,9 @@ and a bare `vite build` produce no prerendered pages and behave as before.
 - **Output:** `composePage` builds each file from `dist/index.html`: `<html lang>` set, the
   block between the `seo:default:start`/`end` comments in `index.html` replaced by the page's
   tags (each marked `data-prerendered`), and the markup put into `#root`. The build fails when a
-  page comes out without exactly one title, without a canonical link or `<h1>`, with a robots
-  `noindex` (a post that rendered as "not found"), or with an unsafe path. nginx serves the
+  page lacks a unique title or `<h1>` or has an unsafe path. Indexable pages require a canonical link and must omit
+  `noindex`. Excluded posts require exactly one `noindex, follow` robots tag, no canonical or alternate links and an
+  `<h1>` inside `<article>`. Missing posts use `noindex, nofollow` and fail either validation mode. nginx serves the
   files at the URLs without a trailing slash (see "Production image and proxy configuration").
 - **In the browser** the app does not hydrate; it replaces the markup on its first commit.
   `main.tsx` first awaits `preloadPrerenderedPage`, which loads the page chunk when `#root`

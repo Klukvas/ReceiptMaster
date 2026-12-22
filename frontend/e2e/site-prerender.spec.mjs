@@ -1,4 +1,4 @@
-import { readFile } from "node:fs/promises";
+import { readdir, readFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import { createServer } from "vite";
 import { Results } from "./support/runner.mjs";
@@ -20,8 +20,43 @@ const toolPaths = [
 ];
 const legal = ["/terms", "/privacy", "/refund-policy", "/cookie-policy"];
 
+const excluded = new Set([
+  "multi-language-receipts",
+  "inventory-tracking-guide",
+  "revenue-analytics",
+  "customer-management-crm",
+  "order-management-tips",
+  "automate-business-finances",
+  "digital-invoicing-eu",
+  "pdf-receipt-templates",
+  "sha256-receipt-verification",
+].flatMap((slug) => [slug, slug + "-uk"]));
+
+const sameMembers = (actual, expected) =>
+  actual.length === expected.length &&
+  new Set(actual).size === actual.length &&
+  expected.every((value) => actual.includes(value));
+
+async function markdownSlugs() {
+  const dir = new URL("../content/blog/", import.meta.url);
+  const files = (await readdir(dir)).filter((name) => name.endsWith(".md"));
+  return Promise.all(files.map(async (file) => {
+    const raw = await readFile(new URL(file, dir), "utf8");
+    const frontmatter = raw.match(/^---\n([\s\S]*?)\n---\n/)?.[1];
+    const slug = frontmatter?.match(/^slug:[ \t]*["']?([a-z0-9-]+)["']?[ \t]*$/m)?.[1];
+    if (!slug || file !== slug + ".md") throw new Error("Invalid blog slug in " + file);
+    return slug;
+  }));
+}
+
 export async function run() {
   const results = new Results("site prerender");
+  const inventory = await markdownSlugs();
+  const listed = inventory.filter((slug) => !excluded.has(slug));
+  results.check(
+    "all nine excluded pairs exist in Markdown",
+    [...excluded].every((slug) => inventory.includes(slug)),
+  );
   const template = await readFile(
     new URL("../index.html", import.meta.url),
     "utf8",
@@ -45,31 +80,39 @@ export async function run() {
       const { UAH_PER_USD_APPROX } = await vite.ssrLoadModule(
         "/src/lib/plan-catalog.ts",
       );
-      const expected = [
+      const registered = blogPosts.map((p) => p.slug);
+      results.check(
+        "registered slugs match the Markdown inventory exactly",
+        sameMembers(registered, inventory),
+        JSON.stringify(registered),
+      );
+      const common = [
         ...Object.keys(landings),
         ...legal,
         ...toolPaths,
         "/blog",
-        ...blogPosts.map((p) => "/blog/" + p.slug),
       ];
+      const targets = prerenderTargets.map((t) => t.path);
+      results.check(
+        "every public path including excluded articles has exactly one target",
+        sameMembers(targets, [...common, ...inventory.map((slug) => "/blog/" + slug)]),
+        JSON.stringify(targets),
+      );
       const sitemap = buildSitemap();
       const locations = [...sitemap.matchAll(/<loc>(.*?)<\/loc>/g)].map(
         (m) => m[1],
       );
       results.check(
-        "every public page has a target and one sitemap URL",
-        expected.length === prerenderTargets.length &&
-          expected.length === locations.length &&
-          expected.every(
-            (p) =>
-              locations.includes(origin + p) &&
-              prerenderTargets.some((t) => t.path === p),
-          ),
+        "sitemap contains exactly the public paths minus excluded articles",
+        sameMembers(locations, [
+          ...common.map((path) => origin + path),
+          ...listed.map((slug) => origin + "/blog/" + slug),
+        ]),
         JSON.stringify(locations),
       );
       results.check(
-        "each post carries its publication date in the sitemap",
-        blogPosts.every((p) =>
+        "each listed post carries its publication date in the sitemap",
+        blogPosts.filter((p) => !excluded.has(p.slug)).every((p) =>
           sitemap.includes(
             `<loc>${origin}/blog/${p.slug}</loc><lastmod>${p.date}</lastmod>`,
           ),
@@ -77,16 +120,33 @@ export async function run() {
         "missing or incorrect lastmod",
       );
 
+      for (const lang of ["en", "uk", "ru"]) {
+        const html = await renderToDocument(template, { path: "/blog", lang });
+        const links = [...html.matchAll(/href="\/blog\/([^"]+)"/g)].map((m) => m[1]);
+        results.check(
+          lang + ": blog list contains only eligible articles in the expected language",
+          sameMembers(links, listed.filter((slug) => slug.endsWith("-uk") === (lang === "uk"))),
+          JSON.stringify(links),
+        );
+      }
+
       for (const target of prerenderTargets) {
         const { path, lang } = target;
         if (!enabled && !landings[path] && !toolPaths.includes(path)) continue;
         const html = await renderToDocument(template, target);
         const title = html.match(/<title[^>]*>(.*?)<\/title>/)?.[1];
+        const hidden = path.startsWith("/blog/") && excluded.has(path.slice("/blog/".length));
+        const robots = html.match(/<meta\b[^>]*name="robots"[^>]*>/gi) ?? [];
+        const correctIndexing = hidden
+          ? robots.length === 1 && robots[0].includes('content="noindex, follow"') &&
+            !/rel="(?:canonical|alternate)"/i.test(html)
+          : html.includes(`rel="canonical" href="${origin}${path}"`) &&
+            !robots.some((tag) => /noindex/i.test(tag));
         results.check(
-          `${path}: title, language, canonical and heading`,
+          `${path}: title, language, indexing and heading`,
           title?.endsWith(" — ReceiptMaster") &&
             html.includes(`<html lang="${lang}">`) &&
-            html.includes(`rel="canonical" href="${origin}${path}"`) &&
+            correctIndexing &&
             html.includes("<h1"),
           JSON.stringify({ lang, title }),
         );
