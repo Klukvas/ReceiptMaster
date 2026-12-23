@@ -11,7 +11,9 @@ import { preloadPrerenderedPage } from './prerender/takeover'
 import { getPublicConfig } from './lib/public-config'
 import { initSentry } from './lib/sentry'
 import { injectBeacon, isPublicVisit } from './lib/analytics'
-import { startAttribution } from './lib/attribution'
+import { startConsentedAttribution } from './lib/attribution'
+import { initAdPixels } from './lib/ad-pixels'
+import { ConsentBanner } from './components/consent/ConsentBanner'
 
 // Snapshot before the router consumes deep links. Never wait for config to mount.
 function startPublicFeatures() {
@@ -23,9 +25,11 @@ function startPublicFeatures() {
 
  const initialReferrer = document.referrer
  void config.then(({ attributionEnabled, cfBeaconToken }) => {
-   if (attributionEnabled) startAttribution(publicEntry ? initialUrl : undefined, initialReferrer)
+   if (attributionEnabled) startConsentedAttribution(publicEntry ? initialUrl : undefined, initialReferrer)
    if (publicEntry && cfBeaconToken) injectBeacon(cfBeaconToken, initialUrl.pathname)
  })
+ // Loads nothing until a pixel id is configured and the visitor accepts on a public page.
+ initAdPixels()
 }
 
 startPublicFeatures()
@@ -39,6 +43,8 @@ void preloadPrerenderedPage(rootElement, window.location.pathname).then(() => {
  createRoot(rootElement).render(
  <StrictMode>
  <AppErrorBoundary>
+ {/* First in DOM order so Tab and screen readers reach it first; it is fixed-positioned. */}
+ <ConsentBanner />
  <App />
  </AppErrorBoundary>
  </StrictMode>,

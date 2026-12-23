@@ -130,7 +130,7 @@ export const privacyEn: LegalContent = {
         When enabled, Cloudflare Web Analytics measures visits and load times
         without cookies. We count the initial load of public pages such as the
         home page, tools and blog. We exclude shared documents, password resets
-        and the dashboard. We use no advertising pixels or cross-site tracking.
+        and the dashboard. Advertising pixels load only with your consent (section 3.7).
       </p>
       <p>
         Signup attribution is disabled until we announce activation and the notice
@@ -140,7 +140,9 @@ export const privacyEn: LegalContent = {
         path without query or fragment, campaign tags (UTM and ref) and the
         external referring site’s origin only. It expires after 90 days. You can
         clear it in your browser. On successful signup we remove the local copy
-        and keep the source on your account until account deletion.
+        and keep the source on your account until account deletion. While
+        advertising cookies are active, we store this record only after you
+        accept them and never if you reject them.
       </p>
       <p>
         We use our own account, document, checkout and subscription records to
@@ -204,6 +206,25 @@ export const privacyEn: LegalContent = {
         for nothing else.
       </p>
 
+      <h3>3.6 Sign in with Google — disabled until we announce activation</h3>
+      <p>
+        Sign in with Google is disabled until we announce activation; until then none of the data described here is collected. Once enabled, you can choose to register or sign in with your Google account. Google acts as the identity provider: it confirms who you are, and we store only the email address Google reports and Google's stable account identifier (the &quot;sub&quot; value). We never request or store your contacts, profile photo or any other Google data. You can also sign in with a password, and you can ask us to disconnect Google from your account. Google processes the sign-in under its own privacy policy.
+      </p>
+
+      <h3>3.7 Advertising pixels — disabled until we announce activation</h3>
+      <p>
+        Advertising pixels are disabled until we announce activation; until then none of the data described here is collected. Once activated, they load only after you click Accept in our cookie banner and only on public pages such as the home page, tools, blog and legal pages, never inside your account area, on shared document links or on password reset pages.
+      </p>
+      <p>
+        <strong>Meta Pixel.</strong> Meta Platforms Ireland Ltd and we are joint controllers (GDPR Article 26) for collecting and transmitting the pixel data: the page address (URL path), your IP address, browser and device data and the _fbp cookie ID. Meta processes the data afterwards as its own controller under its privacy policy. We send no name, email address, phone number or other account data (no advanced matching).
+      </p>
+      <p>
+        <strong>Google tag (Google Ads).</strong> Google Ireland Ltd, together with Google LLC, receives the page address, your IP address, browser data and the _ga and _gcl_au cookie IDs as an independent controller under Google's controller terms. When you register after accepting, we report a single signup conversion without any personal details.
+      </p>
+      <p>
+        The legal basis is your consent (GDPR Article 6(1)(a) and the ePrivacy rules on device storage). You can withdraw it at any time under &quot;Cookie settings&quot; in the footer of our site or on the Cookie Policy page; we then delete these cookies (best effort) and stop loading the tags. Meta and Google may transfer data to the US under the EU-US Data Privacy Framework or standard contractual clauses. While the pixels are active, the signup attribution record (section 3.3) is also stored only after you accept. Details are in our Cookie Policy.
+      </p>
+
       <h2>4. How We Use Your Data</h2>
       <p>We use your personal data to:</p>
       <ul>
@@ -215,8 +236,9 @@ export const privacyEn: LegalContent = {
         <li>Comply with legal obligations</li>
       </ul>
       <p>
-        We do <strong>not</strong> sell your personal data to third parties. We
-        do <strong>not</strong> use your data for advertising or profiling
+        We do <strong>not</strong> sell your personal data to third parties. Apart
+        from the consent-based ad measurement in section 3.7, we do{" "}
+        <strong>not</strong> use your data for advertising or profiling
         purposes.
       </p>
 
@@ -234,6 +256,9 @@ export const privacyEn: LegalContent = {
         <li>
           <strong>Legal obligation</strong> (Art. 6(1)(c)): Compliance with
           applicable laws and regulations
+        </li>
+        <li>
+          <strong>Consent</strong> (Art. 6(1)(a)): advertising pixels and their cookies (section 3.7), once activated; you can withdraw it at any time
         </li>
       </ul>
 
@@ -298,6 +323,21 @@ export const privacyEn: LegalContent = {
               <td>Resend / Brevo</td>
               <td>Transactional email processors (activation pending)</td>
               <td>Recipient email and message content once enabled</td>
+            </tr>
+            <tr>
+              <td>Google Ireland Ltd (Sign in with Google)</td>
+              <td>Identity provider when you choose to sign in with Google (activation pending)</td>
+              <td>Your email address and Google account identifier</td>
+            </tr>
+            <tr>
+              <td>Meta Platforms Ireland Ltd (Meta Pixel)</td>
+              <td>Ad measurement and retargeting as joint controller, only after you accept (activation pending)</td>
+              <td>Page address, IP address, browser data and the _fbp cookie ID</td>
+            </tr>
+            <tr>
+              <td>Google Ireland Ltd (Google tag, Google Ads)</td>
+              <td>Visit and conversion measurement as independent controller, only after you accept (activation pending)</td>
+              <td>Page address, IP address, browser data and the _ga and _gcl_au cookie IDs</td>
             </tr>
           </tbody>
         </table>
@@ -406,7 +446,7 @@ export const privacyEn: LegalContent = {
 
       <h2>9. Cookies</h2>
       <p>
-        We use browser storage. Creem may set cookies at checkout. See our{" "}
+        We use browser storage. Creem may set cookies at checkout. Once activated, and only after you accept, Meta Pixel and the Google tag may set advertising cookies (section 3.7). See our{" "}
         <Link to="/cookie-policy">Cookie Policy</Link>.
       </p>
 
@@ -431,10 +471,10 @@ export const privacyEn: LegalContent = {
       <h2>11. International Data Transfers</h2>
       <p>
         Our servers are in Germany. Providers including Creem and its partners,
-        Cloudflare and Telegram may process data outside Ukraine or the
+        Cloudflare, Telegram and, once activated, Meta and Google may process data outside Ukraine or the
         EEA, including in the US. For restricted transfers we require an
         applicable adequacy decision or safeguards such as standard contractual
-        clauses. Contact us for details.
+        clauses; Meta and Google rely on the EU-US Data Privacy Framework or standard contractual clauses. Contact us for details.
       </p>
 
       <h2>12. Children's Privacy</h2>
