@@ -1,3 +1,4 @@
+import { Logger } from "@nestjs/common";
 import {
   formatDocumentDateOnly,
   formatDocumentMoney,
@@ -10,6 +11,7 @@ import type { DocumentConfig } from "../../settings/document-config";
 import { DocumentLanguage, blockSpecFor } from "../document-types";
 import type { DocumentType } from "../entities/receipt.entity";
 import type { FrozenDocument } from "../frozen-document";
+import { buildPaymentQr } from "../payment-qr";
 import type { ReturnSource } from "../return-note";
 import {
   DOCUMENT_LABELS,
@@ -71,6 +73,8 @@ export type DocumentView = {
     iban: string;
     bank: string;
     purpose: string;
+    /** NBU payment QR as an SVG data URI; absent when the invoice cannot carry one. */
+    qr?: string;
   };
   /** Heading-level notice above the parties (sales receipt: not fiscal; quotation: not an invoice). */
   notice?: string;
@@ -202,6 +206,34 @@ export function nameWithLegalForm(legalForm: string, name: string): string {
 
 const joined = (...parts: string[]) => parts.filter(Boolean).join(" ");
 
+const logger = new Logger("DocumentView");
+
+type PaymentView = NonNullable<DocumentView["payment"]>;
+
+/**
+ * The payment block. Its QR carries exactly the printed recipient, IBAN, code, purpose and
+ * grand total; when NBU's rules cannot be met it is left out and only the reason is logged,
+ * never the requisites.
+ */
+function paymentView(
+  printed: Omit<PaymentView, "qr">,
+  order: DocumentOrderInput,
+  recipientCode: string,
+): PaymentView {
+  const qr = buildPaymentQr({
+    recipient: printed.recipient,
+    iban: printed.iban,
+    currency: order.currency,
+    amountKopecks: order.total_cents,
+    recipientCode: recipientCode || null,
+    purpose: printed.purpose,
+  });
+  const view = { ...printed, iban: groupIban(printed.iban) };
+  if ("dataUri" in qr) return { ...view, qr: qr.dataUri };
+  logger.log(`Payment QR omitted: ${qr.reason}`);
+  return view;
+}
+
 export function buildDocumentRenderData(
   frozen: FrozenDocument,
   order: DocumentOrderInput,
@@ -268,6 +300,11 @@ export function buildDocumentRenderData(
   const isShown = (field: keyof DocumentConfig["visibility"]) =>
     config.visibility[field] !== false;
   const showsSellerRequisites = layout.mandatorySellerRequisites;
+  // A code whose kind is unknown is not printed under a label it cannot have.
+  const sellerCode =
+    seller.taxIdKind && (showsSellerRequisites || isShown("companyTaxId"))
+      ? seller.taxId
+      : "";
 
   const view: DocumentView = {
     labels: layout.grandTotalLabel
@@ -277,11 +314,7 @@ export function buildDocumentRenderData(
       role: labels[layout.sellerRole],
       name: sellerName,
       codeLabel: taxLabel(seller.taxIdKind),
-      // A code whose kind is unknown is not printed under a label it cannot have.
-      code:
-        seller.taxIdKind && (showsSellerRequisites || isShown("companyTaxId"))
-          ? seller.taxId
-          : "",
+      code: sellerCode,
       address:
         showsSellerRequisites || isShown("companyAddress")
           ? seller.address
@@ -303,12 +336,16 @@ export function buildDocumentRenderData(
     },
     ...(layout.payment
       ? {
-          payment: {
-            recipient: sellerName,
-            iban: groupIban(seller.iban),
-            bank: seller.bankName,
-            purpose,
-          },
+          payment: paymentView(
+            {
+              recipient: sellerName,
+              iban: seller.iban,
+              bank: seller.bankName,
+              purpose,
+            },
+            order,
+            sellerCode,
+          ),
         }
       : {}),
     ...(layout.notice ? { notice: labels[layout.notice] } : {}),

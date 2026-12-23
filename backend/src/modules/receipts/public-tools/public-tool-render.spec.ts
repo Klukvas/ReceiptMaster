@@ -5,7 +5,7 @@ import { PlaywrightPdfGenerator } from "../services/playwright-pdf-generator.ser
 import { formatDocumentDate } from "../../../common/utils/document-formatting.util";
 import { toToolDocument } from "./tool-document";
 import { toolRequestSchema } from "./tool-request.schema";
-import { actBody, invoiceBody } from "./public-tools.fixtures";
+import { actBody, fopBody, invoiceBody } from "./public-tools.fixtures";
 
 const generatePdf = jest.fn().mockResolvedValue(Buffer.from("%PDF"));
 const service = new DocumentRenderService(
@@ -119,3 +119,23 @@ it.each([invoiceBody, actBody])(
     expect(html).not.toContain("<a href=javascript:X>");
   },
 );
+it("prints the NBU payment QR on the hryvnia invoice tool", async () => {
+  const { html } = await prepare(invoiceBody);
+  expect(html).toMatch(
+    /<img class="doc-qr-image" src="data:image\/svg\+xml;base64,[A-Za-z0-9+/]+(?:&#x3D;)*" alt="QR-код для оплати">/,
+  );
+  expect(html).toContain("Скануйте для оплати");
+});
+it.each(["USD", "EUR"] as const)(
+  "prints no payment QR on the %s invoice-fop tool",
+  async (currency) => {
+    const { html } = await prepare({ ...fopBody, currency });
+    expect(html).toContain(fopBody.seller.name);
+    expect(html).not.toContain("doc-qr");
+    expect(html).not.toContain("data:image/svg+xml");
+  },
+);
+it("prints no payment QR on the act tool", async () => {
+  const { html } = await prepare(actBody);
+  expect(html).not.toContain("doc-qr");
+});

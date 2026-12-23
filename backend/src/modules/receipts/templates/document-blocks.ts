@@ -1,3 +1,5 @@
+import { PAYMENT_QR_BOX_MM } from "../payment-qr";
+
 /**
  * Partials printed by the styles that can carry a typed document (see
  * `allowedStyles` in document-types.ts). They read only the pre-formatted `document`
@@ -11,7 +13,6 @@
  * footer with the closing block through `break-after: avoid` alone, so without the
  * wrapper the footer can print by itself on a last page.
  */
-
 const documentStyles = `
   .doc-parties { display: flex; gap: 24px; margin: 16px 0; font-size: 12px; line-height: 1.5; }
   .doc-party { flex: 1 1 50%; }
@@ -51,6 +52,13 @@ const documentStyles = `
   {{#if document.signatures.buyer}}
   .doc-sign-line-name { height: 22px; }
   {{/if}}
+  {{#if document.payment.qr}}
+  .doc-qr { float: right; width: ${PAYMENT_QR_BOX_MM}mm; margin: 12px 0 8px 16px; text-align: center; break-inside: avoid; page-break-inside: avoid; }
+  .doc-qr-image { display: block; width: ${PAYMENT_QR_BOX_MM}mm; height: ${PAYMENT_QR_BOX_MM}mm; }
+  .doc-qr-caption { font-size: 10px; color: #4b5563; }
+  .doc-payment { display: flow-root; }
+  .doc-qr-clear { clear: both; }
+  {{/if}}
   {{#if document.quantities}}
   .doc-quantities { width: 55%; margin: 12px 0 8px auto; font-size: 12px; line-height: 1.6; break-inside: avoid; page-break-inside: avoid; }
   {{/if}}
@@ -58,6 +66,12 @@ const documentStyles = `
 
 const documentParties = `{{#if document.notice}}
 <div class="doc-notice">{{document.notice}}</div>
+{{/if}}
+{{#if document.payment.qr}}
+<figure class="doc-qr">
+  <img class="doc-qr-image" src="{{document.payment.qr}}" alt="{{document.labels.paymentQrAlt}}">
+  <figcaption class="doc-qr-caption">{{document.labels.paymentQrCaption}}</figcaption>
+</figure>
 {{/if}}
 <div class="doc-parties">
   <div class="doc-party">
@@ -96,6 +110,9 @@ const documentPayment = `{{#if document.payment}}
   {{/if}}
   <div><span class="doc-label">{{document.labels.purpose}}:</span> {{document.payment.purpose}}</div>
 </div>
+{{#if document.payment.qr}}
+<div class="doc-qr-clear"></div>
+{{/if}}
 {{/if}}
 `;
 
