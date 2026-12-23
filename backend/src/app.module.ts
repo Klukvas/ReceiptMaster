@@ -15,6 +15,7 @@ import { AuditLogService } from "./common/services/audit-log.service";
 import { AuditLog } from "./common/entities/audit-log.entity";
 import { CacheModule } from "./common/modules/cache.module";
 import { QueueModule } from "./common/modules/queue.module";
+import { PublicConfigModule } from "./modules/public-config/public-config.module";
 import { ProductsModule } from "./modules/products/products.module";
 import { RecipientsModule } from "./modules/recipients/recipients.module";
 import { OrdersModule } from "./modules/orders/orders.module";
@@ -90,6 +91,7 @@ import { DB_SESSION_OPTIONS } from "./config/database-session";
     TypeOrmModule.forFeature([AuditLog]),
     CacheModule,
     QueueModule,
+    PublicConfigModule,
     ProductsModule,
     RecipientsModule,
     OrdersModule,

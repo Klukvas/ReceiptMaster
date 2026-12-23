@@ -154,6 +154,22 @@ export const run = async () => {
   );
   const nginx = read("../nginx.conf");
   results.check(
+    "general referrers are origin-only across sites and edge CSP hosts are documented",
+    nginx.includes('add_header Referrer-Policy "strict-origin-when-cross-origin" always;') &&
+      !nginx.includes("no-referrer-when-downgrade") &&
+      !/^\s*add_header\s+Content-Security-Policy\s/im.test(nginx) &&
+      nginx.includes("script-src https://static.cloudflareinsights.com") &&
+      nginx.includes("connect-src https://cloudflareinsights.com https://*.ingest.de.sentry.io"),
+    "Check the general referrer policy and edge CSP comment",
+  );
+  const share = nginx.match(/location \^~ \/r\/\s*\{([^}]*)\}/)?.[1] ?? "";
+  results.check(
+    "share links suppress referrers and indexing",
+    share.includes('add_header Referrer-Policy "no-referrer" always;') &&
+      share.includes('add_header X-Robots-Tag "noindex, nofollow" always;'),
+    share,
+  );
+  results.check(
     "16: unprefixed signed webhook goes straight to backend",
     /location = \/creem\/webhook\s*\{[^}]*proxy_pass http:\/\/api_backend;/s.test(
       nginx,

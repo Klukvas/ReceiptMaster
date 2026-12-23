@@ -1,3 +1,4 @@
+import { registrationAttribution, clearAttribution } from "../lib/attribution";
 import { clearPlanIntent } from "../lib/plan-intent";
 import { isProtectedPath, postLoginPath } from '../lib/session-expiry';
 import { navigateOutOfDialogs } from '../hooks/useBackClosesDialog';
@@ -109,7 +110,13 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
  };
 
  const register = async (email: string, password: string) => {
- const response = await authApi.register({ email, password, locale: currentApiLocale() });
+ const locale = currentApiLocale();
+ const attribution = await registrationAttribution();
+ const response = await authApi.register({
+   email, password, locale,
+   ...(attribution && { attribution }),
+ });
+ clearAttribution();
  const { access_token, refresh_token, user: userData } = response.data;
 
  storeSession({ accessToken: access_token, refreshToken: refresh_token });

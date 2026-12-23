@@ -67,6 +67,20 @@ export const envSchema = z
     TELEGRAM_BOT_OWNER_USER_ID: z.string().uuid().optional(),
     TELEGRAM_WEBHOOK_SECRET: z.string().optional(),
 
+    OPS_TELEGRAM_BOT_TOKEN: optionalSetting,
+    OPS_TELEGRAM_CHAT_ID: optionalSetting,
+
+    // Runtime integrations are independent of billing.
+    SENTRY_DSN: optionalSetting,
+    SENTRY_FRONTEND_DSN: optionalSetting,
+    SENTRY_RELEASE: optionalSetting,
+    CF_BEACON_TOKEN: optionalSetting,
+    ATTRIBUTION_ENABLED: z.preprocess((value) => {
+      if (value === "true") return true;
+      if (value === "false" || value === "") return false;
+      return value;
+    }, z.boolean().default(false)),
+
     // Explicit release capability, independent of whether credentials happen to exist.
     BILLING_ENABLED: z.preprocess(
       (value) => (value === "true" ? true : value === "false" ? false : value),

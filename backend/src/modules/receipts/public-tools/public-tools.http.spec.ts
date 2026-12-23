@@ -5,6 +5,7 @@ import { ThrottlerModule } from "@nestjs/throttler";
 import * as request from "supertest";
 import { trustReverseProxy } from "../../../config/trusted-proxy";
 import { GlobalExceptionFilter } from "../../../common/filters/GlobalExceptionFilter";
+import { OpsAlertsService } from "../../../common/ops-alerts/ops-alerts.service";
 import { RejectUnsafeInputPipe } from "../../../common/pipes/reject-unsafe-input.pipe";
 import { AuditLogInterceptor } from "../../../common/interceptors/audit-log.interceptor";
 import { AuditLogService } from "../../../common/services/audit-log.service";
@@ -18,6 +19,7 @@ import { actBody, invoiceBody } from "./public-tools.fixtures";
 describe("anonymous PDF route", () => {
   let app: NestExpressApplication;
   const generator = { inFlight: 0 };
+  const alerts = { notify: jest.fn() };
   const audit = { log: jest.fn() };
   const pdf = Buffer.from("%PDF-test");
   const renders = {
@@ -30,6 +32,7 @@ describe("anonymous PDF route", () => {
       controllers: [PublicToolsController],
       providers: [
         PublicToolLimiter,
+        { provide: OpsAlertsService, useValue: alerts },
         { provide: PlaywrightPdfGenerator, useValue: generator },
         { provide: DocumentRenderService, useValue: renders },
       ],
@@ -48,6 +51,9 @@ describe("anonymous PDF route", () => {
     await app.init();
   });
   afterAll(async () => app.close());
+  beforeEach(() => {
+    alerts.notify.mockReset();
+  });
   afterEach(() => expect(audit.log).not.toHaveBeenCalled());
   const post = (ip: string, body: object = invoiceBody) =>
     request(app.getHttpServer())
@@ -123,6 +129,7 @@ describe("anonymous PDF route", () => {
       new BadRequestException("private detail"),
     );
     const res = await post("192.0.2.8").expect(400);
+    expect(alerts.notify).not.toHaveBeenCalled();
     expect(res.body).toEqual({
       error: "Invalid document request",
       errorCode: "VALIDATION_ERROR",
@@ -130,14 +137,25 @@ describe("anonymous PDF route", () => {
     });
   });
 
-  it("delegates unexpected failures to the global filter", async () => {
-    renders.prepare.mockRejectedValueOnce(new Error("internal render detail"));
-    const res = await post("192.0.2.9").expect(500);
-    expect(res.body).toEqual({
-      error: "Internal server error",
-      errorCode: "INTERNAL_SERVER_ERROR",
-    });
-  });
+  it.each(["prepare", "render"] as const)(
+    "alerts on %s failure and preserves the global response",
+    async (step) => {
+      if (step === "render") {
+        alerts.notify.mockImplementationOnce(() => {
+          throw new Error("alert unavailable");
+        });
+      }
+      renders[step].mockRejectedValueOnce(new Error("internal render detail"));
+      const res = await post("192.0.2.9").expect(500);
+      expect(alerts.notify.mock.calls).toEqual([
+        [{ category: "public_pdf_failed" }],
+      ]);
+      expect(res.body).toEqual({
+        error: "Internal server error",
+        errorCode: "INTERNAL_SERVER_ERROR",
+      });
+    },
+  );
 
   it("returns a short retry while paid rendering is active", async () => {
     generator.inFlight = 1;
@@ -161,6 +179,7 @@ describe("anonymous PDF route", () => {
     try {
       await post("192.0.2.7").expect(429);
       expect(renders.render).toHaveBeenCalledTimes(completed);
+      expect(alerts.notify).not.toHaveBeenCalled();
     } finally {
       generator.inFlight = 0;
     }
@@ -170,6 +189,7 @@ describe("anonymous PDF route", () => {
       ApiErrors.DOCUMENT_REQUISITES_MISSING("invoice", ["seller.iban"], []),
     );
     const res = await post("192.0.2.4").expect(400);
+    expect(alerts.notify).not.toHaveBeenCalled();
     expect(res.body).toMatchObject({
       errorCode: "VALIDATION_ERROR",
       field: "seller.iban",

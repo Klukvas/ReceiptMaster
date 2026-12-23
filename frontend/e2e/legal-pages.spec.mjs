@@ -9,6 +9,7 @@ import {
   installApiMocks,
   withPage,
 } from "./support/harness.mjs";
+import { run as checkAttribution } from "./attribution.spec.mjs";
 import { Results } from "./support/runner.mjs";
 
 const VIEWPORT = { width: 1024, height: 768 };
@@ -35,6 +36,8 @@ const readPage = async (page, path, language) => {
       docTitle: document.title,
       htmlLang: document.documentElement.lang,
       text: main.innerText,
+      providers: main.querySelector("table")?.innerText ?? "",
+      updated: main.querySelector("p")?.innerText,
       structure: {
         h2: main.querySelectorAll("h2").length,
         h3: main.querySelectorAll("h3").length,
@@ -72,6 +75,27 @@ export const run = async () => {
         const expected = language === "de" ? "en" : language;
         const label = `${language} ${path}`;
         const cyrillic = count(shown.text, CYRILLIC);
+        if (path === "/privacy" || path === "/cookie-policy") {
+          const dormant = {
+            en: "Signup attribution is disabled",
+            ru: "Определение источника регистрации отключено",
+            uk: "Визначення джерела реєстрації вимкнено",
+          };
+          results.check(
+            label + " discloses dormant attribution, expiry, legal basis and notice",
+            [dormant[expected], "localStorage", "90", "6(1)(f)", "30"].every(
+              (term) => shown.text.includes(term),
+            ) && /22.*2026/.test(shown.updated),
+            shown.updated,
+          );
+          results.check(
+            label + " lists analytics, diagnostics, alerts and pending mail processors",
+            ["Cloudflare Web Analytics", "Sentry", "Telegram", "Resend", "Brevo"].every(
+              (term) => shown.providers.includes(term),
+            ),
+            shown.providers,
+          );
+        }
 
         results.check(
           `${label}: heading and tab title are in ${expected}`,
@@ -132,5 +156,7 @@ export const run = async () => {
       );
     }
   }
+  // The runner has a fixed suite list. Exercise the policies’ browser behavior here too.
+  await checkAttribution(results);
   return results;
 };

@@ -2,6 +2,8 @@ import {
   Body,
   Controller,
   HttpCode,
+  HttpException,
+  Optional,
   Post,
   Res,
   UseFilters,
@@ -10,6 +12,11 @@ import {
 import { ApiOperation, ApiTags } from "@nestjs/swagger";
 import { Throttle } from "@nestjs/throttler";
 import { Response } from "express";
+import { ApiErrorResponse } from "../../../common/errors/ApiError";
+import {
+  notifyOps,
+  OpsAlertsService,
+} from "../../../common/ops-alerts/ops-alerts.service";
 import {
   ApiFailureResponses,
   ApiJsonBody,
@@ -39,6 +46,7 @@ export class PublicToolsController {
   constructor(
     private readonly renders: DocumentRenderService,
     private readonly limiter: PublicToolLimiter,
+    @Optional() private readonly alerts?: OpsAlertsService,
   ) {}
 
   @Post("documents")
@@ -65,20 +73,33 @@ export class PublicToolsController {
         request,
         now,
       );
-      const { html, snapshot } = await this.renders.prepare(
-        "",
-        config,
-        order,
-        number,
-        undefined,
-        context,
-        undefined,
-        now,
-        branding,
-      );
-      // A paid job may have started during template preparation.
-      this.limiter.assertRendererAvailable();
-      return this.renders.render(html, snapshot);
+      try {
+        const { html, snapshot } = await this.renders.prepare(
+          "",
+          config,
+          order,
+          number,
+          undefined,
+          context,
+          undefined,
+          now,
+          branding,
+        );
+        // A paid job may have started during template preparation.
+        this.limiter.assertRendererAvailable();
+        return await this.renders.render(html, snapshot);
+      } catch (error) {
+        const status =
+          error instanceof ApiErrorResponse
+            ? error.statusCode
+            : error instanceof HttpException
+              ? error.getStatus()
+              : 500;
+        if (status >= 500) {
+          notifyOps(this.alerts, { category: "public_pdf_failed" });
+        }
+        throw error;
+      }
     });
     res
       .set({

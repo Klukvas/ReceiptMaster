@@ -7,6 +7,27 @@ import './lib/i18n'
 import App from './App.tsx'
 import { AppErrorBoundary } from './components/common/AppErrorBoundary'
 import { preloadPrerenderedPage } from './prerender/takeover'
+import { getPublicConfig } from './lib/public-config'
+import { initSentry } from './lib/sentry'
+import { injectBeacon, isPublicVisit } from './lib/analytics'
+import { startAttribution } from './lib/attribution'
+
+// Snapshot before the router consumes deep links. Never wait for config to mount.
+function startPublicFeatures() {
+ const config = getPublicConfig()
+ void config.then(initSentry).catch(() => {})
+
+ const initialUrl = new URL(window.location.href)
+ const publicEntry = isPublicVisit(initialUrl)
+
+ const initialReferrer = document.referrer
+ void config.then(({ attributionEnabled, cfBeaconToken }) => {
+   if (attributionEnabled) startAttribution(publicEntry ? initialUrl : undefined, initialReferrer)
+   if (publicEntry && cfBeaconToken) injectBeacon(cfBeaconToken, initialUrl.pathname)
+ })
+}
+
+startPublicFeatures()
 
 const rootElement = document.getElementById('root')
 if (!rootElement) throw new Error('index.html has no #root element to mount the app into')

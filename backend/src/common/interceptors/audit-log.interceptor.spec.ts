@@ -43,6 +43,51 @@ describe("AuditLogInterceptor", () => {
     interceptor = new AuditLogInterceptor(auditLogService);
   });
 
+  it.each([
+    ["POST", "SubscriptionController", "checkout", "CHECKOUT_STARTED"],
+    ["POST", "SubscriptionController", "changePlan", "CREATE"],
+    ["PATCH", "SubscriptionController", "checkout", "UPDATE"],
+    ["POST", "OtherController", "checkout", "CREATE"],
+  ])("maps %s %s.%s to %s", (method, controller, handler, action) => {
+    const context = createMockContext(
+      method,
+      controller,
+      handler,
+      { id: "user-1" },
+      {},
+      { plan: "pro" },
+    );
+    interceptor.intercept(context, createMockNext()).subscribe();
+    expect(auditLogService.log).toHaveBeenCalledWith(
+      expect.objectContaining({ action, newValues: { plan: "pro" } }),
+    );
+  });
+
+  it("masks attribution and nested signup columns like passwords", () => {
+    const context = createMockContext(
+      "POST",
+      "UsersController",
+      "register",
+      undefined,
+      {},
+      {
+        password: "secret",
+        attribution: { ref: "partner" },
+        nested: { signup_utm_source: "pdf", signupLandingPath: "/tools" },
+      },
+    );
+    interceptor.intercept(context, createMockNext()).subscribe();
+    expect(auditLogService.log).toHaveBeenCalledWith(
+      expect.objectContaining({
+        newValues: {
+          password: "***",
+          attribution: "***",
+          nested: { signup_utm_source: "***", signupLandingPath: "***" },
+        },
+      }),
+    );
+  });
+
   it("should skip logging for GET requests", (done) => {
     const context = createMockContext("GET", "OrdersController", "findAll");
     const next = createMockNext();

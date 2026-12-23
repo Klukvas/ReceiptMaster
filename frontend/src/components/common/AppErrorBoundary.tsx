@@ -1,5 +1,6 @@
 import { Component, type ErrorInfo, type ReactNode } from "react";
 import { claimChunkReload, isChunkLoadError } from "../../lib/chunk-load";
+import { captureFrontendError } from "../../lib/sentry";
 import { ErrorFallback } from "./ErrorFallback";
 import { PageSpinner } from "./PageSpinner";
 
@@ -29,11 +30,17 @@ export class AppErrorBoundary extends Component<
 
   componentDidCatch(error: unknown, info: ErrorInfo) {
     console.error("Unhandled render error", error, info.componentStack);
-    if (!isChunkLoadError(error)) return;
-    if (claimChunkReload()) {
-      window.location.reload();
-    } else {
+    if (isChunkLoadError(error)) {
+      if (claimChunkReload()) {
+        window.location.reload();
+        return;
+      }
       this.setState({ isReloading: false });
+    }
+    try {
+      captureFrontendError(error);
+    } catch {
+      // The fallback must still render if reporting fails.
     }
   }
 

@@ -1,6 +1,6 @@
 # Business Logic & Domain Model
 
-**Last Updated:** 2026-12-20 10:00 EET
+**Last Updated:** 2026-12-22
 
 This document describes the core business flows, entities, and rules that govern ReceiptMaster.
 
@@ -424,8 +424,9 @@ together with billing going live: with `BILLING_ENABLED=false` nobody can buy th
      retries the payment
    - Other events are logged only. Events are not deduplicated by id: a redelivery of the
      last applied event writes the same state again
-   - A payload with an unexpected shape is logged and acknowledged (a retry cannot fix it);
-     a database failure is a 500 and Creem retries
+   - A signed body with an invalid event envelope returns 400 `WEBHOOK_PAYLOAD_INVALID`.
+     An unexpected object inside a valid event is logged and acknowledged with 200.
+     A database failure returns 500 and Creem retries.
    - Files: `backend/src/modules/creem/creem.service.ts::handleWebhookEvent()`,
      `creem.webhook.ts` (signature, zod payload schemas), `creem.client.ts` (HTTP calls)
 
@@ -520,6 +521,22 @@ Telegram can send updates to `/tg/webhook` (exempt from API prefix). The control
 - Dispatches to appropriate handler
 
 File: `backend/src/modules/telegram/telegram.controller.ts`
+
+#### Operator alerts
+
+`OpsAlertsService` uses a separate bot and requires both `OPS_TELEGRAM_BOT_TOKEN` and
+`OPS_TELEGRAM_CHAT_ID`. Verified webhook failures, malformed events and unapplied
+payments identify the local subscription row when known, otherwise `webhook`.
+An invalid signed envelope uses `envelope`. Bad signatures trigger no alert.
+Telegram messages exclude external Creem IDs and customer data.
+
+Newly paying users appear in the [growth funnel report](../../ops/reports/growth-funnel.psql).
+Telegram sends no notification when a user starts paying.
+
+The worker and outbox share `updateReceiptOnFailure`. Only a successful terminal
+generation or replacement update sends the receipt ID. Anonymous renderer failures
+send only the category. Delivery is detached, deduplicated and rate-limited in memory.
+See [monitoring setup](../../ops/monitoring.md).
 
 ---
 

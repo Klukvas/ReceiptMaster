@@ -1,4 +1,7 @@
 import { INestApplication } from "@nestjs/common";
+import { ConfigService } from "@nestjs/config";
+import { getDataSourceToken } from "@nestjs/typeorm";
+import { DataSource } from "typeorm";
 import * as request from "supertest";
 import {
   createTestApp,
@@ -28,6 +31,103 @@ describe("Auth (e2e)", () => {
   });
 
   describe("POST /api/v1/auth/register", () => {
+    const valid = {
+      utmSource: "pdf",
+      utmMedium: "link",
+      utmCampaign: "launch",
+      utmContent: "footer",
+      utmTerm: "tools",
+      ref: "partner",
+      referrerOrigin: "https://example.com",
+      landingPath: "/tools",
+    };
+    const stored = {
+      signup_utm_source: "pdf",
+      signup_utm_medium: "link",
+      signup_utm_campaign: "launch",
+      signup_utm_content: "footer",
+      signup_utm_term: "tools",
+      signup_ref: "partner",
+      signup_referrer_origin: "https://example.com",
+      signup_landing_path: "/tools",
+    };
+    const empty = Object.fromEntries(
+      Object.keys(stored).map((key) => [key, null]),
+    );
+    let deep: unknown = "ignored";
+    for (let i = 0; i < 40; i++) deep = { nested: deep };
+
+    it.each([
+      { enabled: true, attribution: valid, expected: stored },
+      { enabled: false, attribution: valid, expected: empty },
+      { enabled: true, attribution: undefined, expected: empty },
+      { enabled: false, attribution: "bad\u0000", expected: empty },
+      { enabled: true, attribution: [{ ref: "x" }], expected: empty },
+      {
+        enabled: true,
+        attribution: {
+          ref: "partner",
+          utmSource: "bad\u0000",
+          utmMedium: deep,
+          utmTerm: 42,
+          utmCampaign: "x".repeat(129),
+          referrerOrigin: "https://example.com/path",
+          landingPath: "/tools?key=value",
+          "unknown\u0000": "ignored",
+        },
+        expected: { ...empty, signup_ref: "partner" },
+      },
+    ])(
+      "keeps signup private with flag $enabled (case $#)",
+      async ({ enabled, attribution, expected }) => {
+        const config = app.get(ConfigService);
+        const get = config.get.bind(config);
+        const spy = jest
+          .spyOn(config, "get")
+          .mockImplementation((key, ...args) =>
+            key === "ATTRIBUTION_ENABLED" ? enabled : get(key, ...args),
+          );
+        try {
+          const res = await request(server)
+            .post("/api/v1/auth/register")
+            .send({
+              email: "signup@example.com",
+              password: "password123",
+              attribution,
+            })
+            .expect(201);
+          expect(res.text).not.toMatch(/"signup_|"attribution"/);
+          const db = app.get<DataSource>(getDataSourceToken());
+          const rows = await db.query(
+            `SELECT signup_utm_source, signup_utm_medium, signup_utm_campaign,
+                    signup_utm_content, signup_utm_term, signup_ref,
+                    signup_referrer_origin, signup_landing_path
+             FROM users WHERE id = $1`,
+            [res.body.user.id],
+          );
+          expect(rows).toEqual([expected]);
+          const profile = await request(server)
+            .get("/api/v1/auth/profile")
+            .set(authHeader(res.body.access_token))
+            .expect(200);
+          expect(profile.text).not.toMatch(/"signup_|"attribution"/);
+        } finally {
+          spy.mockRestore();
+        }
+      },
+    );
+
+    it("still rejects NUL outside attribution", async () => {
+      await request(server)
+        .post("/api/v1/auth/register")
+        .send({
+          email: "unsafe@example.com",
+          password: "password\u0000",
+          attribution: valid,
+        })
+        .expect(400);
+    });
+
     it("should register a new user", async () => {
       const res = await request(server)
         .post("/api/v1/auth/register")

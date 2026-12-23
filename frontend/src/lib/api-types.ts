@@ -66,7 +66,26 @@ export interface LoginRequest {
   password: string;
 }
 
+export interface PublicConfig {
+  sentryDsn: string | null;
+  cfBeaconToken: string | null;
+  release: string | null;
+  attributionEnabled: boolean;
+}
+
+export interface SignupAttribution {
+  utmSource?: string;
+  utmMedium?: string;
+  utmCampaign?: string;
+  utmContent?: string;
+  utmTerm?: string;
+  ref?: string;
+  referrerOrigin?: string;
+  landingPath?: string;
+}
+
 export interface RegisterRequest {
+  attribution?: SignupAttribution;
   email: string;
   password: string;
   /** Language of the welcome email. */

@@ -130,10 +130,24 @@ export const run = async () => {
         const page = await client.get(url + path, { maxRedirects: 0 });
         const body = await page.text();
         const robots = page.headers()["x-robots-tag"];
+        results.check(
+          `${path} limits cross-origin referrers`,
+          page.headers()["referrer-policy"] === "strict-origin-when-cross-origin",
+          JSON.stringify(page.headers()),
+        );
         results.check(path, page.status() === status && (expected === null || body === expected)
           && (path !== "/blog/nope" || robots === "noindex")
           && (status !== 200 || !robots), JSON.stringify({ status: page.status(), body, robots }));
       }
+      const share = await client.get(`${url}/r/test-share`, { maxRedirects: 0 });
+      results.check(
+        "share pages suppress referrers and indexing",
+        share.status() === 200 &&
+          (await share.text()) === "SPA FALLBACK" &&
+          share.headers()["referrer-policy"] === "no-referrer" &&
+          share.headers()["x-robots-tag"] === "noindex, nofollow",
+        JSON.stringify(share.headers()),
+      );
       const body =
         '{ "eventType": "subscription.update", "object": {"id":"test"} }\n';
       const response = await client.post(`${url}/creem/webhook`, {
