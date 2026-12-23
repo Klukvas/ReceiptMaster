@@ -19,6 +19,15 @@ const toolPaths = [
   "/tools/invoice-fop",
 ];
 const legal = ["/terms", "/privacy", "/refund-policy", "/cookie-policy"];
+const itFop = "/uk/it-fop";
+const trialLabel = "Збережіть реквізити — 14 днів Start безкоштовно";
+const trialConditions = [
+  "Пробний період триває 14 днів.",
+  "Платіжна картка не потрібна.",
+  "Один пробний період на одну особу й один обліковий запис.",
+  "Після 14 днів обліковий запис автоматично повертається на тариф Free.",
+  "Автоматичного списання коштів немає.",
+];
 
 const excluded = new Set([
   "multi-language-receipts",
@@ -88,6 +97,7 @@ export async function run() {
       );
       const common = [
         ...Object.keys(landings),
+        itFop,
         ...legal,
         ...toolPaths,
         "/blog",
@@ -132,7 +142,7 @@ export async function run() {
 
       for (const target of prerenderTargets) {
         const { path, lang } = target;
-        if (!enabled && !landings[path] && !toolPaths.includes(path)) continue;
+        if (!enabled && !landings[path] && !toolPaths.includes(path) && path !== itFop) continue;
         const html = await renderToDocument(template, target);
         const title = html.match(/<title[^>]*>(.*?)<\/title>/)?.[1];
         const hidden = path.startsWith("/blog/") && excluded.has(path.slice("/blog/".length));
@@ -252,9 +262,14 @@ export async function run() {
           if (registerLabel)
             results.check(
               path + " registration CTA with billing " + enabled,
-              html.includes(`href="${path}?auth=register"`) &&
-                html.includes(registerLabel) &&
-                !html.includes(`${path}?auth=register&amp;plan=start`),
+              enabled
+                ? html.includes(`href="${path}?auth=register&amp;plan=start"`) &&
+                    html.includes(trialLabel) &&
+                    !html.includes(registerLabel)
+                : html.includes(`href="${path}?auth=register"`) &&
+                    html.includes(registerLabel) &&
+                    !html.includes(`${path}?auth=register&amp;plan=start`) &&
+                    !html.includes(trialLabel),
             );
           const startLabel = {
             "/tools/akt-vykonanykh-robit": "Рахунок + акт щомісяця в 1 клік",
@@ -266,7 +281,7 @@ export async function run() {
             results.check(
               path + " CTA follows billing " + enabled,
               html.includes(
-                startLabel + " — " + (enabled ? "Start" : "зареєструйтеся"),
+                enabled ? trialLabel : startLabel + " — зареєструйтеся",
               ) &&
                 html.includes(
                   'href="' +
@@ -276,6 +291,45 @@ export async function run() {
                     '"',
                 ),
             );
+        }
+        if (toolPaths.includes(path))
+          results.check(
+            path + ": links to the IT-FOP landing only from the invoice-fop tool",
+            html.includes(`href="${itFop}"`) === path.endsWith("/invoice-fop"),
+          );
+        if (path === itFop) {
+          const title = html.match(/<title[^>]*>(.*?)<\/title>/)?.[1];
+          results.check(
+            itFop + ": Ukrainian, self-canonical, no hreflang, own title and h1",
+            lang === "uk" &&
+              html.includes('<html lang="uk">') &&
+              html.includes(`rel="canonical" href="${origin}${itFop}"`) &&
+              !/rel="alternate"/i.test(html) &&
+              title === "Інвойс і акт щомісяця для IT-ФОП — ReceiptMaster" &&
+              /<h1[^>]*>Інвойс і акт щомісяця для IT-ФОП<\/h1>/.test(html) &&
+              (html.match(/<h1\b/g) ?? []).length === 1,
+            title,
+          );
+          results.check(
+            itFop + ": prerendering keeps the self-hosted font preload",
+            html.includes(
+              '<link rel="preload" href="/src/assets/fonts/manrope-cyrillic-wght-normal.woff2" as="font" type="font/woff2" crossorigin',
+            ),
+          );
+          results.check(
+            itFop + ": links to the invoice-fop tool without UTM",
+            html.includes('href="/tools/invoice-fop"') && !/href="[^"]*utm_/.test(html),
+          );
+          results.check(
+            itFop + ": CTA and trial conditions follow billing " + enabled,
+            enabled
+              ? html.includes(`href="${itFop}?auth=register&amp;plan=start"`) &&
+                  html.includes("14 днів тарифу Start безкоштовно") &&
+                  trialConditions.every((condition) => html.includes(condition))
+              : html.includes(`href="${itFop}?auth=register"`) &&
+                  !html.includes("plan=start") &&
+                  !html.includes("14 днів"),
+          );
         }
         if (path.startsWith("/blog/")) {
           const landing = lang === "en" ? "/" : "/" + lang;

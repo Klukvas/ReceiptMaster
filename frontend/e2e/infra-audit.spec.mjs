@@ -1,9 +1,37 @@
-import { readFileSync, readdirSync } from "node:fs";
+import { mkdtempSync, readFileSync, readdirSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { build } from "vite";
 import yaml from "js-yaml";
 import { Results } from "./support/runner.mjs";
 const read = (path) =>
   readFileSync(fileURLToPath(new URL(path, import.meta.url)), "utf8");
+
+// A client build into a throwaway directory (cache included), so the check never touches
+// dist/ or node_modules/. Returns every emitted text file and the asset names.
+const buildIntoTempDir = async () => {
+  const outDir = mkdtempSync(join(tmpdir(), "rm-infra-audit-"));
+  try {
+    await build({
+      root: fileURLToPath(new URL("../", import.meta.url)),
+      logLevel: "silent",
+      cacheDir: join(outDir, ".vite-cache"),
+      build: { outDir: join(outDir, "dist"), emptyOutDir: true },
+    });
+    const dist = join(outDir, "dist");
+    const assets = readdirSync(join(dist, "assets"));
+    const text = (name) => readFileSync(join(dist, "assets", name), "utf8");
+    return {
+      html: readFileSync(join(dist, "index.html"), "utf8"),
+      css: assets.filter((name) => name.endsWith(".css")).map(text).join("\n"),
+      js: assets.filter((name) => name.endsWith(".js")).map(text).join("\n"),
+      assets,
+    };
+  } finally {
+    rmSync(outDir, { recursive: true, force: true });
+  }
+};
 export const run = async () => {
   const results = new Results("production configuration");
   const ico = readFileSync(new URL("../public/favicon.ico", import.meta.url));
@@ -202,6 +230,34 @@ export const run = async () => {
         nginx,
       ),
     "Prerender step or its nginx lookup is missing",
+  );
+  results.check(
+    "1.8: woff2 fonts get the long-lived static cache rule",
+    /location ~\* \\\.\([^)]*\bwoff2\b[^)]*\)\$\s*\{\s*expires 1y;\s*add_header Cache-Control "public, immutable";/.test(
+      nginx,
+    ),
+    "Missing woff2 in the static asset cache rule",
+  );
+  results.check(
+    "1.8: index.html loads no Google Fonts and preloads the self-hosted cyrillic Manrope",
+    !/googleapis|gstatic/.test(read("../index.html")) &&
+      read("../index.html").includes(
+        '<link rel="preload" href="/src/assets/fonts/manrope-cyrillic-wght-normal.woff2" as="font" type="font/woff2" crossorigin />',
+      ) &&
+      read("../src/main.tsx").includes("import './styles/fonts.css'"),
+  );
+  const built = await buildIntoTempDir();
+  const preload = built.html.match(
+    /<link rel="preload" href="\/assets\/(manrope-cyrillic-wght-normal-[\w-]+\.woff2)" as="font" type="font\/woff2" crossorigin/,
+  )?.[1];
+  results.check(
+    "1.8: the build has no Google font hosts and the preload is the file the CSS uses",
+    ![built.html, built.css, built.js].some((text) => /googleapis|gstatic/.test(text)) &&
+      Boolean(preload) &&
+      built.assets.includes(preload) &&
+      built.css.includes(`/assets/${preload}`) &&
+      built.assets.filter((name) => name.endsWith(".woff2")).length === 6,
+    JSON.stringify({ preload, fonts: built.assets.filter((name) => name.endsWith(".woff2")) }),
   );
   return results;
 };

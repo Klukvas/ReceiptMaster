@@ -17,6 +17,9 @@ import {
 
 export const TOOL_PATHS = [hub.path, ...tools.map((tool) => tool.path)];
 
+/** Ukrainian-only paid-traffic landing: its own canonical, no hreflang alternates. */
+export const IT_FOP_PATH = "/uk/it-fop";
+
 export const BLOG_LIST_PATH = "/blog";
 export const BLOG_POST_PATH = "/blog/:slug";
 
@@ -68,6 +71,10 @@ export const LEGAL_PATHS = legalRoutes.map(({ path }) => path);
 const prerenderedRoutes: readonly PrerenderedRoute[] = [
   ...LANDING_PATHS.map((path) => ({ path, page: home })),
   ...legalRoutes,
+  {
+    path: IT_FOP_PATH,
+    page: preloadablePage(() => import("../pages/ItFopLandingPage")),
+  },
   {
     path: hub.path,
     page: preloadablePage(() => import("../pages/tools/ToolsHubPage")),

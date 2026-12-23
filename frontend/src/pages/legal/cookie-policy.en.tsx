@@ -44,9 +44,8 @@ export const cookiePolicyEn: LegalContent = {
 
       <h3>2.2 Third-Party Resources</h3>
       <p>
-        Our pages load their fonts from Google Fonts (fonts.googleapis.com and
-        fonts.gstatic.com). When a page loads, Google receives your IP address
-        and browser details, as with any resource loaded from another server.
+        Our pages load their fonts from our own server. No font requests go to
+        Google or any other third party.
       </p>
 
       <h2>3. Browser Storage</h2>
@@ -156,7 +155,7 @@ export const cookiePolicyEn: LegalContent = {
       </p>
       <p>
         Our servers are in Germany. Providers including Creem and its partners,
-        Cloudflare, Google and Telegram may process data outside Ukraine or the
+        Cloudflare and Telegram may process data outside Ukraine or the
         EEA, including in the US. For restricted transfers we require an
         applicable adequacy decision or safeguards such as standard contractual
         clauses. Contact us for details.

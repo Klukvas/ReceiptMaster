@@ -13,7 +13,7 @@
           if (theme === "dark") document.documentElement.classList.add("dark");
           // Localized landing URLs: keep in sync with LANDING_PATHS in src/lib/landing-locale.ts.
           var path = window.location.pathname;
-          var language = /^\/tools(?:\/|$)/.test(path) ? "uk" : path === "/uk" || path === "/ru" ? path.slice(1) : localStorage.getItem("i18nextLng");
+          var language = /^\/(?:tools|uk\/it-fop)(?:\/|$)/.test(path) ? "uk" : path === "/uk" || path === "/ru" ? path.slice(1) : localStorage.getItem("i18nextLng");
           if (language) document.documentElement.lang = language.split("-")[0];
         } catch (error) {
           /* Storage can be blocked; the app sets both once it starts. */
@@ -25,9 +25,8 @@
     <link rel="apple-touch-icon" href="/logo-icon.svg" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
 
-    <link rel="preconnect" href="https://fonts.googleapis.com" />
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=Manrope:wght@300;400;500;600;700;800&family=DM+Mono:wght@400;500&display=swap" rel="stylesheet" />
+    <!-- Self-hosted fonts (src/styles/fonts.css). Vite rewrites this path to the same hashed file the CSS uses. -->
+    <link rel="preload" href="/src/assets/fonts/manrope-cyrillic-wght-normal.woff2" as="font" type="font/woff2" crossorigin />
 
     <!-- seo:default:start (prerender.mjs swaps this block for a prerendered page's own tags) -->
     <title>ReceiptMaster — Orders, Documents & Analytics</title>

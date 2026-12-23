@@ -198,6 +198,17 @@ export const termsEn: LegalContent = {
         pricing, you may cancel your subscription before the next billing cycle.
       </p>
 
+      <p>
+        <strong>Free Trial:</strong> A new account, or an account that has never
+        had a paid subscription, can receive one free 14-day trial of the Start
+        plan. No payment card is required. One trial is available per person.
+        We may refuse or limit trials to prevent abuse. When the trial ends,
+        the account returns to the Free plan automatically and nothing is
+        charged. Your data is kept; documents over the Free plan's storage limit
+        may be removed under the storage rules in section 2.2, as after any
+        downgrade.
+      </p>
+
       <h2>5. Cancellation</h2>
       <p>
         You may cancel your subscription at any time through the Creem billing

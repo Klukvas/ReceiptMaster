@@ -6,6 +6,7 @@ import { VALID_IBAN } from "./support/document-mocks.mjs";
 import {
   BASE_URL,
   createState,
+  enableBilling,
   installApiMocks,
   launchBrowser,
 } from "./support/harness.mjs";
@@ -411,6 +412,74 @@ export async function run() {
       true,
     );
     results.pass("mobile act downloads with its own contract and fits 375px");
+
+    await page.goto(BASE_URL + "/tools/invoice-fop");
+    assert.equal(
+      await page
+        .getByRole("link", { name: "Інвойс + акт щомісяця в 1 клік — зареєструйтеся" })
+        .getAttribute("href"),
+      "/tools/invoice-fop?auth=register",
+    );
+    results.pass("without billing the tool CTA keeps its label and plain registration");
+
+    const billingContext = await browser.newContext({
+      viewport: { width: 375, height: 812 },
+    });
+    const billingPage = await billingContext.newPage();
+    await enableBilling(billingPage);
+    const billingState = createState();
+    billingState.handlers.push(async (route, { path }, json) => {
+      if (path !== "/billing/config") return false;
+      await json(route, { billingEnabled: true });
+      return true;
+    });
+    await installApiMocks(billingPage, billingState, { signedIn: false });
+    await billingPage.goto(BASE_URL + "/tools/invoice-fop");
+    const trialCta = billingPage.getByRole("link", {
+      name: "Збережіть реквізити — 14 днів Start безкоштовно",
+    });
+    assert.equal(
+      await trialCta.getAttribute("href"),
+      "/tools/invoice-fop?auth=register&plan=start",
+    );
+    await billingPage
+      .getByText(
+        "Без картки й автоматичного списання, один раз на людину; після 14 днів — тариф Free.",
+      )
+      .first()
+      .waitFor();
+    assert.equal(
+      await billingPage
+        .getByRole("link", { name: "Умови", exact: true })
+        .first()
+        .getAttribute("href"),
+      "/uk/it-fop#trial",
+    );
+    await billingPage
+      .getByRole("link", { name: "Інвойс і акт щомісяця для IT-ФОП" })
+      .click();
+    await billingPage.waitForURL("**/uk/it-fop");
+    await billingPage
+      .getByRole("heading", { level: 1, name: "Інвойс і акт щомісяця для IT-ФОП" })
+      .waitFor();
+    assert.equal(
+      await billingPage
+        .getByRole("link", { name: "Спробувати Start 14 днів безкоштовно" })
+        .getAttribute("href"),
+      "/uk/it-fop?auth=register&plan=start",
+    );
+    assert.equal(
+      await billingPage.evaluate(
+        () => document.documentElement.scrollWidth <= innerWidth,
+      ),
+      true,
+    );
+    await billingPage.getByRole("link", { name: /Потрібен лише один інвойс/ }).click();
+    await billingPage.waitForURL("**/tools/invoice-fop");
+    results.pass(
+      "with billing the tool CTA offers the trial and invoice-fop and /uk/it-fop link both ways at 375px",
+    );
+    await billingContext.close();
   } finally {
     await browser.close();
   }
