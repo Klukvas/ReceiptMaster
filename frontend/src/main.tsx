@@ -1,5 +1,6 @@
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
+import './styles/fonts.css'
 import './index.css'
 // In the entry bundle, not a lazy chunk: prerendered /tools pages link only the entry stylesheet.
 import './components/tools/tools.css'

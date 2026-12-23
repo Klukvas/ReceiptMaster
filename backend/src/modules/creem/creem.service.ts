@@ -18,7 +18,11 @@ import {
   isBillingStatus,
   isLiveBillingStatus,
 } from "../subscription/entities/user-subscription.entity";
-import { CreemClient, type PlanChangeBilling } from "./creem.client";
+import {
+  type CheckoutLink,
+  CreemClient,
+  type PlanChangeBilling,
+} from "./creem.client";
 import {
   type CreemEvent,
   type CreemSubscription,
@@ -64,6 +68,9 @@ const CANCELLABLE_STATUSES: readonly BillingStatus[] = [
   ...CHANGEABLE_STATUSES,
   "past_due",
 ];
+
+/** Keeps a trial end already set (a payment during the trial), else marks it used now. */
+const CONSUME_TRIAL = () => `COALESCE("trial_ends_at", now())`;
 
 /** A subscription row that is linked to a Creem subscription. */
 type LinkedSubscription = UserSubscription & { creem_subscription_id: string };
@@ -140,11 +147,16 @@ export class CreemService {
     return null;
   }
 
+  /**
+   * Works from the stored plan: during the own trial the account is still free here, so it
+   * buys like any free account. A refused discount code never blocks the checkout.
+   */
   async createCheckout(
     userId: string,
     userEmail: string,
     plan: PaidPlan,
-  ): Promise<{ checkoutUrl: string }> {
+    discountCode?: string,
+  ): Promise<CheckoutLink> {
     this.assertCreemConfigured();
 
     const existing = await this.subscriptionRepo.findOne({
@@ -160,14 +172,13 @@ export class CreemService {
 
     const frontendUrl =
       this.configService.get("FRONTEND_URL") ?? DEFAULT_FRONTEND_URL;
-    const checkoutUrl = await this.creemClient.createCheckout({
+    return this.creemClient.createCheckout({
       productId: this.getProductId(plan),
       userId,
       customerEmail: userEmail,
       successUrl: `${frontendUrl}${CHECKOUT_RETURN_PATH}`,
+      discountCode,
     });
-
-    return { checkoutUrl };
   }
 
   async createPortalSession(userId: string): Promise<{ url: string }> {
@@ -441,6 +452,8 @@ export class CreemService {
           toDate(data.current_period_end_date) ??
           (isSameSubscription ? subscription.current_period_end : null),
         creem_event_at: context.eventAt ?? subscription.creem_event_at,
+        // Sticky: a paid account has used up its trial, even after the downgrade to free.
+        trial_ends_at: CONSUME_TRIAL,
       },
     );
 

@@ -119,6 +119,7 @@ describe("UsersService", () => {
       expect(userRepo.save.mock.calls[0][0]).toStrictEqual({
         email: "new@test.com",
         password: "hashed-pw",
+        email_locale: null,
       });
       expect(tokenStore.insert).toHaveBeenCalledWith(
         expect.objectContaining({
@@ -172,6 +173,7 @@ describe("UsersService", () => {
         expect(userRepo.save.mock.calls[0][0]).toStrictEqual({
           email: credentials.email,
           password: "hashed-pw",
+          email_locale: null,
         });
       },
     );

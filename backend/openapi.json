@@ -520,7 +520,62 @@
         "parameters": [],
         "responses": {
           "200": {
-            "description": ""
+            "description": "plan is the effective plan (Start during the own trial); paidPlan is the stored plan",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SubscriptionStatus"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "subscription"
+        ],
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/subscription/trial": {
+      "post": {
+        "operationId": "SubscriptionController_startTrial",
+        "summary": "Start the 14-day Start trial on a free account",
+        "description": "Once per account, never after a paid subscription. No card and no charge: when it ends the account is back on Free.",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "Trial started; the new status (trial.status = active)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SubscriptionStatus"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "TRIAL_NOT_ELIGIBLE: already trialled, on a paid plan, or has or had a paid subscription; TRIAL_UNAVAILABLE: trials are switched off or a limit is reached (status then reports trial.status = unavailable)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "More than 5 requests a minute for this account (RATE_LIMITED, with retryAfterSeconds)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
           }
         },
         "tags": [
@@ -543,14 +598,61 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/CheckoutDto"
+                "$ref": "#/components/schemas/CheckoutRequest"
               }
             }
           }
         },
         "responses": {
           "201": {
-            "description": ""
+            "description": "Checkout URL; discountApplied is false when no code was sent or Creem refused it (the checkout then runs at the full price)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CheckoutResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Unknown plan, discountCode not matching ^[A-Za-z0-9_.-]{1,64}$, or SUBSCRIPTION_ALREADY_EXISTS while a live subscription exists",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "More than 5 requests a minute for this account (RATE_LIMITED, with retryAfterSeconds)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "PAYMENT_PROVIDER_FAILED",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "BILLING_DISABLED or BILLING_UNAVAILABLE",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
           }
         },
         "tags": [
@@ -1471,6 +1573,85 @@
           },
           "404": {
             "description": "Order not found"
+          }
+        },
+        "tags": [
+          "orders"
+        ],
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/orders/{id}/repeat": {
+      "post": {
+        "operationId": "OrdersController_repeat",
+        "summary": "Repeat an order as a fresh copy (optionally confirmed)",
+        "description": "Copies the recipient, products, quantities and line prices into a new order with its own number, dates and costs, in one transaction: optional stock top-up of exactly the shortfall (audited as STOCK_TOP_UP), create, and confirm. The source is unchanged; a cancelled source may be repeated. Issues no documents: the response carries the source act's contractRef and the suggested act period for POST /receipts/orders/{newId}/documents.",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "idempotency-key",
+            "required": true,
+            "in": "header",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "description": "Required, 1–255 visible ASCII characters. Within 24 hours a repeated key creates nothing and replays the first response with X-Idempotency-Replayed: true; the same key with another source or body answers 422 IDEMPOTENCY_KEY_REUSED.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RepeatOrderDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "The new order, the source act's contractRef and the suggested act period",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RepeatOrderResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Missing or invalid Idempotency-Key, invalid body, :id not a UUID, or not enough stock without topUpShortfall"
+          },
+          "402": {
+            "description": "Monthly order limit reached (ORDER_MONTHLY_LIMIT_EXCEEDED)"
+          },
+          "404": {
+            "description": "Source order, its recipient or one of its products not found"
+          },
+          "422": {
+            "description": "Idempotency-Key reused with another request (IDEMPOTENCY_KEY_REUSED)"
+          },
+          "429": {
+            "description": "More requests than allowed per minute (RATE_LIMITED)"
           }
         },
         "tags": [
@@ -5607,6 +5788,127 @@
           }
         ]
       }
+    },
+    "/email/preferences": {
+      "get": {
+        "operationId": "EmailPreferencesController_get",
+        "summary": "Read the account's email preferences",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "lifecycleOptOut": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "lifecycleOptOut"
+                  ]
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "email"
+        ],
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      },
+      "patch": {
+        "operationId": "EmailPreferencesController_update",
+        "summary": "Switch trial reminder emails off or on",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateEmailPreferencesDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "lifecycleOptOut": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "lifecycleOptOut"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "lifecycleOptOut missing or not a boolean",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "email"
+        ],
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/email/unsubscribe": {
+      "post": {
+        "operationId": "EmailPreferencesController_unsubscribe",
+        "summary": "Switch trial reminders off with an unsubscribe link token",
+        "description": "Always the same 202 body, whether the token is valid, invalid, repeated or missing. Accepts application/json `{ token }` and RFC 8058 one-click application/x-www-form-urlencoded `List-Unsubscribe=One-Click` with the token in `?t=`. Returns no account data.",
+        "parameters": [],
+        "responses": {
+          "202": {
+            "description": "Accepted",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MessageResponse"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "More than 10 requests a minute from this client IP (RATE_LIMITED, with retryAfterSeconds)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "email"
+        ]
+      }
     }
   },
   "info": {
@@ -5829,10 +6131,6 @@
             "minimum": 0
           }
         }
-      },
-      "CheckoutDto": {
-        "type": "object",
-        "properties": {}
       },
       "ChangePlanDto": {
         "type": "object",
@@ -6395,6 +6693,72 @@
         "required": [
           "ids",
           "total"
+        ]
+      },
+      "RepeatOrderDto": {
+        "type": "object",
+        "properties": {
+          "confirm": {
+            "type": "boolean",
+            "description": "Confirm the copy in the same transaction (DRAFT → CONFIRMED)",
+            "example": true
+          },
+          "topUpShortfall": {
+            "type": "boolean",
+            "description": "Add exactly the missing units to product stock before the copy subtracts them; without it a shortfall answers the usual 400 VALIDATION_ERROR (quantity)",
+            "example": true
+          }
+        },
+        "required": [
+          "confirm",
+          "topUpShortfall"
+        ]
+      },
+      "ActPeriodDto": {
+        "type": "object",
+        "properties": {
+          "from": {
+            "type": "string",
+            "example": "2026-11-01"
+          },
+          "to": {
+            "type": "string",
+            "example": "2026-11-30"
+          }
+        },
+        "required": [
+          "from",
+          "to"
+        ]
+      },
+      "RepeatOrderResponse": {
+        "type": "object",
+        "properties": {
+          "order": {
+            "description": "The new order with recipient, items and (no) receipts",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/Order"
+              }
+            ]
+          },
+          "contractRef": {
+            "type": "string",
+            "nullable": true,
+            "description": "contractRef of the source order's live (not void) act, to prefill the new act"
+          },
+          "actPeriod": {
+            "description": "Suggested act period: the previous calendar month in the account's document time zone",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/ActPeriodDto"
+              }
+            ]
+          }
+        },
+        "required": [
+          "order",
+          "actPeriod"
         ]
       },
       "UpdateOrderItemDto": {
@@ -7180,6 +7544,283 @@
             "example": "Основной поставщик"
           }
         }
+      },
+      "UpdateEmailPreferencesDto": {
+        "type": "object",
+        "properties": {
+          "lifecycleOptOut": {
+            "type": "boolean",
+            "description": "true switches trial reminders off; failed-payment emails are always sent"
+          }
+        },
+        "required": [
+          "lifecycleOptOut"
+        ]
+      },
+      "SubscriptionStatus": {
+        "type": "object",
+        "properties": {
+          "plan": {
+            "type": "string",
+            "enum": [
+              "free",
+              "pro",
+              "business"
+            ]
+          },
+          "paidPlan": {
+            "type": "string",
+            "enum": [
+              "free",
+              "pro",
+              "business"
+            ]
+          },
+          "trial": {
+            "oneOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "status": {
+                    "type": "string",
+                    "enum": [
+                      "active"
+                    ]
+                  },
+                  "endsAt": {
+                    "type": "string",
+                    "format": "date-time"
+                  }
+                },
+                "required": [
+                  "status",
+                  "endsAt"
+                ]
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "status": {
+                    "type": "string",
+                    "enum": [
+                      "available"
+                    ]
+                  }
+                },
+                "required": [
+                  "status"
+                ]
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "status": {
+                    "type": "string",
+                    "enum": [
+                      "unavailable"
+                    ]
+                  }
+                },
+                "required": [
+                  "status"
+                ]
+              }
+            ],
+            "nullable": true
+          },
+          "usage": {
+            "type": "object",
+            "properties": {
+              "productsCount": {
+                "type": "integer"
+              },
+              "ordersThisMonth": {
+                "type": "integer"
+              },
+              "recipientsCount": {
+                "type": "integer"
+              }
+            },
+            "required": [
+              "productsCount",
+              "ordersThisMonth",
+              "recipientsCount"
+            ]
+          },
+          "limits": {
+            "type": "object",
+            "properties": {
+              "maxProducts": {
+                "type": "integer",
+                "nullable": true
+              },
+              "maxOrdersPerMonth": {
+                "type": "integer",
+                "nullable": true
+              },
+              "maxRecipients": {
+                "type": "integer",
+                "nullable": true
+              },
+              "allowedTemplateIds": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "nullable": true
+              },
+              "allowedDocumentTypes": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "enum": [
+                    "waybill",
+                    "invoice",
+                    "quote",
+                    "act",
+                    "sales_receipt",
+                    "packing_list",
+                    "return_note"
+                  ]
+                },
+                "nullable": true
+              },
+              "documentsRetainedPerType": {
+                "type": "integer",
+                "nullable": true
+              },
+              "maxPresets": {
+                "type": "integer"
+              },
+              "analyticsHistoryDays": {
+                "type": "integer",
+                "nullable": true
+              },
+              "hasAttribution": {
+                "type": "boolean"
+              },
+              "features": {
+                "type": "object",
+                "properties": {
+                  "analytics": {
+                    "type": "boolean"
+                  },
+                  "profit": {
+                    "type": "boolean"
+                  },
+                  "csvExport": {
+                    "type": "boolean"
+                  },
+                  "logo": {
+                    "type": "boolean"
+                  },
+                  "signoff": {
+                    "type": "boolean"
+                  },
+                  "customNumbering": {
+                    "type": "boolean"
+                  },
+                  "autoReceipt": {
+                    "type": "boolean"
+                  },
+                  "suppliers": {
+                    "type": "boolean"
+                  },
+                  "stockInsights": {
+                    "type": "boolean"
+                  }
+                },
+                "required": [
+                  "analytics",
+                  "profit",
+                  "csvExport",
+                  "logo",
+                  "signoff",
+                  "customNumbering",
+                  "autoReceipt",
+                  "suppliers",
+                  "stockInsights"
+                ]
+              }
+            },
+            "required": [
+              "maxProducts",
+              "maxOrdersPerMonth",
+              "maxRecipients",
+              "allowedTemplateIds",
+              "allowedDocumentTypes",
+              "documentsRetainedPerType",
+              "maxPresets",
+              "analyticsHistoryDays",
+              "hasAttribution",
+              "features"
+            ]
+          },
+          "billingStatus": {
+            "type": "string",
+            "enum": [
+              "active",
+              "trialing",
+              "past_due",
+              "scheduled_cancel",
+              "paused",
+              "canceled"
+            ],
+            "nullable": true
+          },
+          "currentPeriodEnd": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          },
+          "hasBillingSubscription": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "plan",
+          "paidPlan",
+          "trial",
+          "usage",
+          "limits",
+          "billingStatus",
+          "currentPeriodEnd",
+          "hasBillingSubscription"
+        ]
+      },
+      "CheckoutRequest": {
+        "type": "object",
+        "properties": {
+          "plan": {
+            "type": "string",
+            "enum": [
+              "pro",
+              "business"
+            ]
+          },
+          "discountCode": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_.-]{1,64}$"
+          }
+        },
+        "required": [
+          "plan"
+        ]
+      },
+      "CheckoutResponse": {
+        "type": "object",
+        "properties": {
+          "checkoutUrl": {
+            "type": "string"
+          },
+          "discountApplied": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "checkoutUrl",
+          "discountApplied"
+        ]
       },
       "ApiErrorResponse": {
         "type": "object",

@@ -6,21 +6,33 @@ import {
 import { Product } from "../products/entities/product.entity";
 import { Recipient } from "../recipients/entities/recipient.entity";
 import { PLAN_LIMITS } from "./config/plans.config";
+import { subscriptionStatusSchema } from "../../openapi/api-components";
 
 const USER_ID = "user-1";
 
-const subscriptionRow = (plan: PlanName): Partial<UserSubscription> => ({
+const DAY_MS = 86_400_000;
+
+const subscriptionRow = (
+  plan: PlanName,
+  trialEndsAt: Date | null = null,
+): Partial<UserSubscription> => ({
   id: "sub-1",
   user_id: USER_ID,
   plan,
   creem_status: null,
   creem_subscription_id: null,
   creem_customer_id: null,
+  creem_event_at: null,
   current_period_end: null,
+  trial_ends_at: trialEndsAt,
 });
 
 /** A manager as the service sees it inside a caller's transaction. */
-function txManager(plan: PlanName | null, counted = 0) {
+function txManager(
+  plan: PlanName | null,
+  counted = 0,
+  trialEndsAt: Date | null = null,
+) {
   const orderQuery = {
     where: jest.fn().mockReturnThis(),
     andWhere: jest.fn().mockReturnThis(),
@@ -28,14 +40,20 @@ function txManager(plan: PlanName | null, counted = 0) {
   };
   return {
     query: jest.fn().mockResolvedValue([]),
-    findOne: jest.fn().mockResolvedValue(plan ? subscriptionRow(plan) : null),
+    findOne: jest
+      .fn()
+      .mockResolvedValue(plan ? subscriptionRow(plan, trialEndsAt) : null),
     count: jest.fn().mockResolvedValue(counted),
     createQueryBuilder: jest.fn().mockReturnValue(orderQuery),
     orderQuery,
   };
 }
 
-function setup(plan: PlanName | null = "free") {
+function setup(
+  plan: PlanName | null = "free",
+  trialEndsAt: Date | null = null,
+  trials?: { statusFor: jest.Mock },
+) {
   const insert = {
     insert: jest.fn().mockReturnThis(),
     into: jest.fn().mockReturnThis(),
@@ -43,9 +61,12 @@ function setup(plan: PlanName | null = "free") {
     orIgnore: jest.fn().mockReturnThis(),
     execute: jest.fn().mockResolvedValue(undefined),
   };
+  const row = plan ? subscriptionRow(plan, trialEndsAt) : null;
   const subscriptionRepo = {
-    findOne: jest.fn().mockResolvedValue(plan ? subscriptionRow(plan) : null),
-    findOneOrFail: jest.fn().mockResolvedValue(subscriptionRow(plan ?? "free")),
+    findOne: jest.fn().mockResolvedValue(row),
+    findOneOrFail: jest
+      .fn()
+      .mockResolvedValue(row ?? subscriptionRow("free", trialEndsAt)),
     createQueryBuilder: jest.fn().mockReturnValue(insert),
   };
   const orderQuery = {
@@ -53,12 +74,13 @@ function setup(plan: PlanName | null = "free") {
     andWhere: jest.fn().mockReturnThis(),
     getCount: jest.fn().mockResolvedValue(3),
   };
-  const dataSource = { manager: txManager(plan, 4) };
+  const dataSource = { manager: txManager(plan, 4, trialEndsAt) };
   const service = new SubscriptionService(
     subscriptionRepo as never,
     { count: jest.fn().mockResolvedValue(7) } as never,
     { createQueryBuilder: jest.fn().mockReturnValue(orderQuery) } as never,
     dataSource as never,
+    trials as never,
   );
   return { service, subscriptionRepo, insert, orderQuery, dataSource };
 }
@@ -69,6 +91,8 @@ describe("SubscriptionService.getStatus", () => {
 
     await expect(service.getStatus(USER_ID)).resolves.toEqual({
       plan: "pro",
+      paidPlan: "pro",
+      trial: null,
       usage: { productsCount: 7, ordersThisMonth: 3, recipientsCount: 4 },
       limits: PLAN_LIMITS.pro,
       billingStatus: null,
@@ -99,6 +123,115 @@ describe("SubscriptionService.getStatus", () => {
       "order.status <> :cancelled",
       { cancelled: "cancelled" },
     );
+  });
+});
+
+describe("SubscriptionService.getStatus during the own trial", () => {
+  const now = Date.now();
+
+  it.each([
+    ["a week before the end", now + 7 * DAY_MS, "pro"],
+    ["a minute before the end", now + 60_000, "pro"],
+    ["at the end", now, "free"],
+    ["after the end", now - DAY_MS, "free"],
+  ] as const)(
+    "%s: plan %s, paidPlan stays free",
+    async (_name, endsAt, plan) => {
+      jest.useFakeTimers({ now, doNotFake: ["nextTick", "setImmediate"] });
+      try {
+        const { service } = setup("free", new Date(endsAt));
+
+        const status = await service.getStatus(USER_ID);
+
+        expect(status.plan).toBe(plan);
+        expect(status.paidPlan).toBe("free");
+        expect(status.limits).toBe(PLAN_LIMITS[plan]);
+        expect(status.trial).toEqual(
+          plan === "pro"
+            ? { status: "active", endsAt: new Date(endsAt).toISOString() }
+            : null,
+        );
+      } finally {
+        jest.useRealTimers();
+      }
+    },
+  );
+
+  it("never lowers a paid plan, and reports no trial beside it", async () => {
+    const { service } = setup("business", new Date(Date.now() + DAY_MS));
+
+    await expect(service.getStatus(USER_ID)).resolves.toMatchObject({
+      plan: "business",
+      paidPlan: "business",
+      trial: null,
+      limits: PLAN_LIMITS.business,
+    });
+  });
+
+  it("asks the trial service for the trial with the caller's address", async () => {
+    const trials = {
+      statusFor: jest.fn().mockResolvedValue({ status: "unavailable" }),
+    };
+    const { service } = setup("free", null, trials);
+
+    const status = await service.getStatus(USER_ID, "203.0.113.7");
+
+    expect(status.trial).toEqual({ status: "unavailable" });
+    expect(trials.statusFor).toHaveBeenCalledWith(
+      expect.objectContaining({ user_id: USER_ID, trial_ends_at: null }),
+      "203.0.113.7",
+      expect.any(Date),
+    );
+  });
+
+  it("matches the documented status shape", async () => {
+    const endsAt = new Date(Date.now() + DAY_MS);
+    for (const status of [
+      await setup("free", endsAt).service.getStatus(USER_ID),
+      await setup("business").service.getStatus(USER_ID),
+    ]) {
+      const wire = JSON.parse(JSON.stringify(status));
+      expect(subscriptionStatusSchema.strict().parse(wire)).toEqual(wire);
+    }
+  });
+
+  it("applies the trial to the monthly order quota outside a transaction", async () => {
+    const { service, orderQuery } = setup(
+      "free",
+      new Date(Date.now() + DAY_MS),
+    );
+    orderQuery.getCount.mockResolvedValue(PLAN_LIMITS.free.maxOrdersPerMonth);
+
+    await expect(
+      service.assertCanCreateOrder(USER_ID),
+    ).resolves.toBeUndefined();
+  });
+
+  it("refuses at the free order quota once the trial is over", async () => {
+    const { service, orderQuery } = setup("free", new Date(Date.now() - 1));
+    orderQuery.getCount.mockResolvedValue(PLAN_LIMITS.free.maxOrdersPerMonth);
+
+    await expect(service.assertCanCreateOrder(USER_ID)).rejects.toMatchObject({
+      errorCode: "ORDER_MONTHLY_LIMIT_EXCEEDED",
+    });
+  });
+
+  it("applies the trial to quota checks inside a transaction", async () => {
+    const { service } = setup("free");
+    const limit = PLAN_LIMITS.free.maxProducts ?? 0;
+
+    await expect(
+      service.assertCanCreateProductInTx(
+        txManager("free", limit, new Date(Date.now() + DAY_MS)) as never,
+        USER_ID,
+      ),
+    ).resolves.toBeUndefined();
+    await expect(
+      service.assertCanCreateProductInTx(
+        txManager("free", limit, new Date(Date.now() - DAY_MS)) as never,
+        USER_ID,
+      ),
+    ).rejects.toMatchObject({ errorCode: "PRODUCT_LIMIT_EXCEEDED" });
   });
 });
 

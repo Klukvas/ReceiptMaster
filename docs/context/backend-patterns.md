@@ -1,6 +1,6 @@
 # Backend Patterns & Architecture
 
-**Last Updated:** 2026-12-22
+**Last Updated:** 2026-12-23
 
 This document describes how the ReceiptMaster backend is structured, the patterns used, and how to build new features.
 
@@ -1076,6 +1076,10 @@ export const envSchema = z.object({
   EMAIL_PRIMARY_PROVIDER: optionalSetting, // "resend" (default) or "brevo"
   EMAIL_RESEND_DAILY_CAP: optionalSetting, // whole number, default 100
   EMAIL_BREVO_DAILY_CAP: optionalSetting, // whole number, default 300
+
+  // Own Start trial; blank reads as the default, any other malformed value fails startup
+  TRIAL_ENABLED: /* trimmed, any case: "true" | "false" | "1" | "0" */ z.boolean().default(true),
+  TRIAL_DAILY_CAP: /* digits only */ z.number().int().min(0).max(100_000).default(50),
 });
 
 export type EnvConfig = z.infer<typeof envSchema>;
@@ -1198,16 +1202,16 @@ Use these instead of ad-hoc handling when a DTO or query touches the same kind o
 
 ## Transactional email
 
-Directory `backend/src/modules/email/`. Sends account email (password reset, welcome) through Resend first and Brevo as the fallback. It never throws at boot: a missing or unusable setting leaves it dormant.
+Directory `backend/src/modules/email/`. Sends account email (password reset, welcome, and the lifecycle service emails trial ending and payment failed) through Resend first and Brevo as the fallback. It never throws at boot: a missing or unusable setting leaves it dormant.
 
 **Layout.**
 
 - `email.module.ts` — `EmailModule` provides `EmailSenderService` and exports the `EMAIL_SENDER` token. It imports no domain module.
-- `email.types.ts` — `EmailMessage`, `EmailSendResult`, the `EmailSender` interface, `EMAIL_SENDER`, kinds (`password_reset`, `welcome`), locales (`uk`, `ru`, `en`).
+- `email.types.ts` — `EmailMessage` (optional `listUnsubscribeUrl`), `EmailSendResult`, the `EmailSender` interface, `EMAIL_SENDER`, kinds (`password_reset`, `welcome`, `trial_ending`, `payment_failed`; the last two are `LIFECYCLE_EMAIL_KINDS`), locales (`uk`, `ru`, `en`).
 - `email.config.ts` — `resolveEmailConfig(env)`: reads the seven keys, returns the config plus a list of problems (key name only, never the value).
 - `email-sender.service.ts` — the failover loop; `provider-circuit.ts` — the per-provider skip window; `daily-budget.ts` — the daily budget guard; `retry-pause.ts` — the pause before a same-key retry (`EMAIL_RETRY_PAUSE` optional provider, so specs can pass an instant one); `email-address.ts` — the recipient/sender address rule.
-- `providers/` — `resend.provider.ts`, `brevo.provider.ts`, `provider-http.ts`, the `EmailProvider` contract.
-- `templates/` — `render-email.ts`, `email-copy.ts`, `email-layout.ts`; `email-locale.ts` resolves a requested locale (English when absent or unknown); `email-message.validation.ts`; `email-log.ts`; `email.errors.ts`.
+- `providers/` — `resend.provider.ts`, `brevo.provider.ts`, `provider-http.ts`, the `EmailProvider` contract. A message with `listUnsubscribeUrl` is sent with `List-Unsubscribe: <url>` and `List-Unsubscribe-Post: List-Unsubscribe=One-Click` (`listUnsubscribeHeaders`, the `headers` field of both APIs); validation accepts only an absolute http(s) URL without whitespace, `<`, `>`, `,` or quotes.
+- `templates/` — `render-email.ts`, `email-copy.ts`, `lifecycle-copy.ts` (trial ending, payment failed; dates written in `Europe/Kyiv`), `email-layout.ts` (optional unsubscribe line above the footer); `email-locale.ts` resolves a requested locale (English when absent or unknown); `email-message.validation.ts`; `email-log.ts`; `email.errors.ts`.
 
 **Environment keys** (all optional, empty = unset): `RESEND_API_KEY`, `BREVO_API_KEY`, `EMAIL_FROM` (`address` or `Name <address>`; one pair of double quotes around the name is stripped, so `"Name" <address>` works too), `EMAIL_REPLY_TO` (one address), `EMAIL_PRIMARY_PROVIDER` (`resend` or `brevo`, default `resend`; anything else is reported and ignored), `EMAIL_RESEND_DAILY_CAP` (default 100), `EMAIL_BREVO_DAILY_CAP` (default 300). Caps are whole numbers from 1 to 1,000,000. The try order is the primary first, then the other, and only providers that have a key.
 
@@ -1221,7 +1225,7 @@ Directory `backend/src/modules/email/`. Sends account email (password reset, wel
 
 **Skip window** (`provider-circuit.ts`, in process memory): a failed provider is skipped until a time that depends on the failure — `auth` 15 min; `quota` until the next UTC midnight, at most 6 h; anything else at least 1 min, or the provider's `Retry-After`, at most 15 min. A success clears it only if that attempt started after the window was last opened, so a slow success from earlier cannot cancel a fresh cooldown (e.g. a quota answer to a concurrent send). If every affordable provider is cooling down, the send still tries them rather than not sending.
 
-**Daily budget** (`daily-budget.ts`, in process memory, UTC day): counts sends per provider. A provider is skipped for a kind once its count reaches `cap × share`; share is 1 for `password_reset` and 0.5 for `welcome`, so welcome mail cannot use up the allowance resets depend on. A slot is reserved right before each provider attempt (`tryReserve`: check and count with nothing awaited between), so a concurrent burst cannot overshoot. The slot is released after a provider-side failure or a permanent rejection, but **kept** when any attempt on that provider was `ambiguous` (the provider may have accepted the message and spent its quota); a slot reserved before UTC midnight is not given back to the new day. Each provider passed over for budget logs `email.budget.provider_skipped` at warn level (another provider may still deliver). Only when no provider had budget is the result `{ status: "skipped", reason: "budget" }`, logged once as `email.budget.skipped` at error level, the only sign that real users get no mail. Counters reset on restart.
+**Daily budget** (`daily-budget.ts`, in process memory, UTC day): counts sends per provider. A provider is skipped for a kind once its count reaches `cap × share`; share is 1 for `password_reset`, 0.5 for `welcome` and 0.3 for `trial_ending` and `payment_failed`, so neither welcome mail nor a lifecycle backlog can use up the allowance resets depend on. Shares compare against the one shared count, so both lifecycle kinds together stop at 30%. A slot is reserved right before each provider attempt (`tryReserve`: check and count with nothing awaited between), so a concurrent burst cannot overshoot. The slot is released after a provider-side failure or a permanent rejection, but **kept** when any attempt on that provider was `ambiguous` (the provider may have accepted the message and spent its quota); a slot reserved before UTC midnight is not given back to the new day. Each provider passed over for budget logs `email.budget.provider_skipped` at warn level (another provider may still deliver). Only when no provider had budget is the result `{ status: "skipped", reason: "budget" }`, logged once as `email.budget.skipped` at error level, the only sign that real users get no mail. Counters reset on restart.
 
 **Dormant mode.** No API key, no `EMAIL_FROM`, or an invalid `EMAIL_FROM` → `isEnabled()` is false, `send` resolves `{ status: "dormant" }`, one `email.dormant` warning is logged at boot. In dormant mode the password-reset request stores no link and still answers 202.
 
@@ -1231,7 +1235,17 @@ Directory `backend/src/modules/email/`. Sends account email (password reset, wel
 
 **JSON-only guard.** `PasswordResetController` uses `JsonContentTypeGuard` after `ThrottlerGuard`: any `Content-Type` other than `application/json` is `415 UNSUPPORTED_MEDIA_TYPE`. It stops plain cross-site HTML form posts only; it is not a CORS defence, since production nginx answers every `/api/` preflight with `Access-Control-Allow-Origin: *`.
 
-**Module rule.** `Email*` modules must not import Users, Subscription or Receipts modules (or any other domain module): domain modules import `EmailModule`, never the reverse, so there is no import cycle.
+**Module rule.** `Email*` modules must not import Users, Subscription or Receipts modules (or any other domain module): domain modules import `EmailModule`, never the reverse, so there is no import cycle. `LifecycleEmailModule` (`email/lifecycle/`, registered in `app.module.ts`) imports only `EmailModule`; it reads `users` and `user_subscriptions` with plain SQL through the `DataSource` and uses two plain files from `users/` (`frontend-origin.ts`, `guards/jwt-auth.guard.ts`), not the module.
+
+### Lifecycle emails (`email/lifecycle/`)
+
+- `lifecycle-email.service.ts` — `@Cron("30 * * * *")` (half past the hour, away from the billing downgrade on the hour). `scan()` returns `null` at once while `!sender.isEnabled()` (dormant: no connection is opened, no table read). Otherwise it takes a **session-level** `pg_try_advisory_lock(hashtext('email-lifecycle-scan'))` on a dedicated query runner (outside any tenant context), returns `null` if another instance holds it, and unlocks in `finally`. `runScheduledScan` logs a failed run (`email.lifecycle.failed`, error name only); one summary line per kind (`email.lifecycle.scan`).
+- `lifecycle-candidates.ts` — the two candidate queries, `SEND_WINDOWS` in hours (trial ending: 48–72 h ahead; payment failed: period end from 72 h ago to 31 days ahead), `SCAN_BATCH_LIMIT` 500 per kind, and `periodKeyOf` (UTC date of the trial end or period end, the only content of `dedupe_key`). `users` and `user_subscriptions` have no row security, so the scan reads them without a tenant context. The trial query reads `user_subscriptions.trial_ends_at`, which `AddStartTrial1794400000000` adds, and selects only a running trial in the sense of `effectivePlanOf`: stored plan `free`, no `creem_subscription_id`, and `creem_event_at IS NULL`. A payment keeps a future `trial_ends_at` (Creem only fills an empty one) and the hourly downgrade keeps `creem_event_at`, so without that last filter an account that paid during its trial and was moved back to Free before that date would still get the reminder.
+- `delivery-claims.ts` — `claimDelivery` (`INSERT … ON CONFLICT DO NOTHING RETURNING id`) and `releaseDelivery`, each inside `runWithTenant(userId, …)`: `email_deliveries` is **ENABLE + FORCE RLS** with the NULLIF tenant policy (`AddEmailPreferences1794500000000`), so `rm_app` can neither see nor write a claim outside that account's context. It is listed in both RLS lists of `db/roles/04-verify.sql`; `rm_app` gets its rights from `rm_owner`'s default privileges.
+- Outcome per account: already claimed → skipped; `sent` → claim kept; `EmailTransientError` or any unexpected error → claim released (`email.lifecycle.failed`); `EmailPermanentError` / `EmailMessageInvalidError` → claim kept (`email.lifecycle.claim_kept`, no hourly retry storm); `skipped` (budget) or `dormant` → claim released and that kind stops for the run. A failed release is logged and leaves the claim (that email is then not retried).
+- Message: locale `users.email_locale` via `resolveEmailLocale` (English fallback); idempotency key `<kind>:<userId>:<dedupeKey>`; links from `LifecycleLinks` (`FRONTEND_URL` + `/profile`, `/unsubscribe#t=<token>`, and the one-click `FRONTEND_URL/<API_PREFIX>/email/unsubscribe?t=<token>`, which assumes the API is served under the frontend origin as in production). Only `trial_ending` gets `listUnsubscribeUrl` and the body unsubscribe line.
+- `unsubscribe-token.ts` — `UnsubscribeTokens`: token `1.<user uuid>.<base64url HMAC-SHA256>` over `"lifecycle\n1\n<uuid>"` under a key derived as HMAC(`JWT_SECRET`, `"email-unsubscribe:v1"`); `verify` checks shape and version and compares with `timingSafeEqual`. Tokens do not expire; they can only switch reminders off.
+- `email-preferences.service.ts` / `.controller.ts` — `GET/PATCH /email/preferences` (`JwtAuthGuard`) and the public `POST /email/unsubscribe` (`ThrottlerGuard`, 10/min per IP, body read untyped so every token gets the same 202; JSON `{ token }` or RFC 8058 form post with `?t=`). The audit interceptor redacts `token` in stored bodies.
 
 ### Production email runbook
 
@@ -1291,6 +1305,8 @@ configuration. The next precheck rejects a different Compose hash or application
 3. After removal, run a normal release with the cleared setting still empty **before adding it
    back**. This dormant release for that setting replaces its placeholder with `""`. Another
    configured provider can continue sending throughout.
+
+**Unsubscribe links and `JWT_SECRET`.** Unsubscribe tokens are signed with a key derived from `JWT_SECRET`. Rotating `JWT_SECRET` (or bumping the `email-unsubscribe:v1` context) makes every unsubscribe link in emails already sent stop working: the endpoint still answers 202 but switches nothing off. Users can still switch reminders off in Profile; the next trial email carries a fresh link.
 
 **Rollback.** Automatic image rollback uses the original Compose chain and does not restore
 edited server env values. Restore the saved values under the lock. A controlled recreate
@@ -1360,7 +1376,7 @@ public values through the endpoint above, without frontend build arguments.
 | `OPS_TELEGRAM_CHAT_ID` | Private | Operator alert destination |
 
 **Deployment.** Under the deploy lock, `scripts/deploy-production.sh` probes six server settings
-in the same private Compose render as email. Only presence flags leave the probe. Each
+(plus the two trial settings, see *Own Start trial settings*) in the same private Compose render as email. Only presence flags leave the probe. Each
 `release.override.json` stores a placeholder such as `${SENTRY_DSN:-}` for a nonblank value
 and a literal `""` otherwise, masking older mappings. The script writes `SENTRY_RELEASE` directly
 from the validated 40-character lowercase hexadecimal release SHA. Server env files cannot
@@ -1385,6 +1401,41 @@ Package D implements `OpsAlertsService` in `backend/src/common/ops-alerts/`. It 
 `OPS_TELEGRAM_BOT_TOKEN` and `OPS_TELEGRAM_CHAT_ID` through `ConfigService`. Alerts stay
 disabled unless both are set. Keep operator credentials separate from customer Telegram
 settings. Alert payloads contain only the category, internal identifier and plan.
+`trial_cap` (identifier: the UTC day) fires once, from the grant that fills `TRIAL_DAILY_CAP`.
+
+## Own Start trial settings
+
+`TRIAL_ENABLED` (default true) and `TRIAL_DAILY_CAP` (default 50) are optional server settings.
+They ride the same delivery as the integration settings above: `scripts/deploy-production.sh`
+lists them in `TRIAL_KEYS`, part of `PROBE_KEYS`, so the locked probe maps a nonblank value as
+`${TRIAL_ENABLED:-}` and pins an absent or blank one to `""`, which the backend reads as the
+default. `TRIAL_ENABLED` accepts `true`/`false`/`1`/`0` in any case with surrounding spaces;
+anything else stops the backend at boot. Set `TRIAL_ENABLED=false` in the server env file and run
+a normal release to stop new trials (running ones continue); rotation and removal follow the
+integration rules above. The per-IP counter has no setting: its HMAC key is derived from
+`JWT_SECRET` (context `start-trial-ip:v1`), so rotating `JWT_SECRET` only restarts the 24-hour IP
+windows (the promo-code log HMAC, context `promo-log:v1`, is derived the same way). The trial
+uses its own fail-fast Redis client (`subscription/trial/trial-redis.ts`), like password reset.
+**Redis down:** `POST /subscription/trial` is refused (`TRIAL_UNAVAILABLE`, logged
+`trial.ip_check_failed on_failure=refuse`) and the status reports `unavailable`; the
+registration grant skips the IP cap (logged `on_failure=grant`), so only `TRIAL_DAILY_CAP` bounds
+sign-up trials until Redis is back. The grant transaction sets `lock_timeout = '2s'`; a timeout
+is logged `trial.grant_lock_timeout` and the account stays Free.
+
+**Runbook, trial-cap abuse.** The `trial_cap` alert fires once per UTC day, on the grant that fills
+the cap. When it repeats on consecutive days without matching sign-up growth, lower
+`TRIAL_DAILY_CAP` (`0` grants none) or set `TRIAL_ENABLED=false`, then run a normal release. The
+kill switch stops only new trials: accounts already inside a trial keep Start until their
+`trial_ends_at`. Never end running trials by a manual database write; that is a production data
+change for the owner.
+
+**Migration and rollback.** `AddStartTrial1794400000000` adds `user_subscriptions.trial_ends_at`
+and `IDX_user_subscriptions_trial_ends_at` (partial, `WHERE trial_ends_at IS NOT NULL`); it is in
+both `EXPECTED_MIGRATIONS` and `KNOWN_MIGRATIONS`. It is additive, so the deploy keeps it on an
+image rollback, and the previous image ignores the column: **on an image rollback every account
+inside its trial drops to Free** until the new image is back (nothing is lost; the trial resumes
+with its original end). `down()` drops the index and the column, losing every trial and the
+"trial used" marks, so it is not for production.
 
 ---
 
@@ -1512,7 +1563,9 @@ settings. Alert payloads contain only the category, internal identifier and plan
 
 **Plan checks.** Read the plan through `subscription/plan-access.ts` (`readPlanLimits`,
 `assertPlanFeature`, `isTemplateAllowed`, `isDocumentTypeAllowed`) with the `EntityManager` the code
-already holds, or through `SubscriptionService` where it is injected. Never compare plan names:
+already holds, or through `SubscriptionService` where it is injected. They enforce the effective
+plan (`effectivePlanOf`: a running own trial reads as `pro`); only billing code reads the stored
+`plan` (`paidPlanOf`). Never read `UserSubscription.plan` directly for a gate. Never compare plan names:
 add a limit or a feature flag to `PLAN_LIMITS` and test that. A count limit is checked inside the
 creating transaction under a per-user advisory lock (`assertCanCreate*InTx`). Unit specs with a
 mocked manager either return a `UserSubscription` row from `findOne` or mock `readPlanLimits`;

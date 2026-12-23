@@ -1,8 +1,9 @@
 import { z } from "zod";
-import type {
-  EmailProvider,
-  ProviderOutcome,
-  ProviderSendRequest,
+import {
+  type EmailProvider,
+  type ProviderOutcome,
+  type ProviderSendRequest,
+  listUnsubscribeHeaders,
 } from "./email-provider";
 import {
   SENDER_SIDE_REJECTION,
@@ -98,6 +99,7 @@ export class BrevoProvider implements EmailProvider {
     from,
     replyTo,
   }: ProviderSendRequest): Promise<ProviderOutcome> {
+    const headers = listUnsubscribeHeaders(message);
     const exchange = await postJson(
       BREVO_SEND_URL,
       { "api-key": this.apiKey, accept: "application/json" },
@@ -110,6 +112,7 @@ export class BrevoProvider implements EmailProvider {
         htmlContent: message.html,
         textContent: message.text,
         ...(replyTo ? { replyTo: { email: replyTo } } : {}),
+        ...(headers ? { headers } : {}),
       },
     );
     return exchange.kind === "response"

@@ -1,6 +1,7 @@
 import { OrdersController } from "./orders.controller";
 import { OrdersService } from "./orders.service";
 import { OrdersDashboardService } from "./orders-dashboard.service";
+import { OrderRepeatService } from "./order-repeat.service";
 import { User } from "../users/entities/user.entity";
 import { HttpStatus } from "@nestjs/common";
 import { ApiErrors } from "../../common/errors/ApiError";
@@ -10,6 +11,7 @@ describe("OrdersController", () => {
   let controller: OrdersController;
   let ordersService: jest.Mocked<OrdersService>;
   let dashboardService: jest.Mocked<OrdersDashboardService>;
+  let repeatService: jest.Mocked<OrderRepeatService>;
   const mockUser = { id: "user-1" } as User;
   const mockReq = { user: mockUser };
 
@@ -65,7 +67,13 @@ describe("OrdersController", () => {
       }),
     } as any;
 
-    controller = new OrdersController(ordersService, dashboardService);
+    repeatService = { repeat: jest.fn() } as any;
+
+    controller = new OrdersController(
+      ordersService,
+      dashboardService,
+      repeatService,
+    );
   });
 
   describe("create", () => {
@@ -117,6 +125,68 @@ describe("OrdersController", () => {
         "X-Idempotency-Replayed",
         "true",
       );
+    });
+  });
+
+  describe("repeat", () => {
+    const repeatResponse = {
+      order: { ...mockOrder, id: "order-2" },
+      contractRef: null,
+      actPeriod: { from: "2026-11-01", to: "2026-11-30" },
+    };
+    const body = { confirm: true, topUpShortfall: true };
+    const response = () =>
+      ({ status: jest.fn().mockReturnThis(), setHeader: jest.fn() }) as any;
+
+    it("answers 201 with the new order and the act prefill", async () => {
+      repeatService.repeat.mockResolvedValue({
+        response: repeatResponse as any,
+        replayed: false,
+      });
+      const res = response();
+
+      const result = await controller.repeat(
+        "order-1",
+        body,
+        mockReq,
+        "key-1",
+        res,
+      );
+
+      expect(repeatService.repeat).toHaveBeenCalledWith(
+        "order-1",
+        body,
+        mockUser,
+        "key-1",
+      );
+      expect(result).toBe(repeatResponse);
+      expect(res.status).toHaveBeenCalledWith(HttpStatus.CREATED);
+      expect(res.setHeader).not.toHaveBeenCalled();
+    });
+
+    it("marks a replay with X-Idempotency-Replayed", async () => {
+      repeatService.repeat.mockResolvedValue({
+        response: repeatResponse as any,
+        replayed: true,
+      });
+      const res = response();
+
+      await controller.repeat("order-1", body, mockReq, "key-1", res);
+
+      expect(res.setHeader).toHaveBeenCalledWith(
+        "X-Idempotency-Replayed",
+        "true",
+      );
+    });
+
+    it("requires an Idempotency-Key", async () => {
+      await expect(
+        controller.repeat("order-1", body, mockReq, undefined, response()),
+      ).rejects.toMatchObject({
+        statusCode: 400,
+        errorCode: "VALIDATION_ERROR",
+      });
+      expect(repeatService.repeat).not.toHaveBeenCalled();
     });
   });
 

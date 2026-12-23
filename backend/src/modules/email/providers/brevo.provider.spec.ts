@@ -68,6 +68,30 @@ describe("BrevoProvider request", () => {
     expect(body).not.toHaveProperty("replyTo");
   });
 
+  it("passes the one-click unsubscribe headers through, and none without a URL", async () => {
+    fetchMock.mockResolvedValue(jsonResponse({ messageId: "<b3@relay>" }, 201));
+    const provider = new BrevoProvider(TEST_BREVO_KEY);
+    const from = { email: "no-reply@mail.example.test", name: null };
+    const listUnsubscribeUrl =
+      "https://app.example.test/api/v1/email/unsubscribe?t=abc";
+
+    await provider.send({
+      message: testMessage({ kind: "trial_ending", listUnsubscribeUrl }),
+      from,
+      replyTo: null,
+    });
+    await provider.send({ message: testMessage(), from, replyTo: null });
+
+    const [withUrl, without] = fetchMock.mock.calls.map(([, init]) =>
+      JSON.parse(String(init?.body)),
+    );
+    expect(withUrl.headers).toEqual({
+      "List-Unsubscribe": `<${listUnsubscribeUrl}>`,
+      "List-Unsubscribe-Post": "List-Unsubscribe=One-Click",
+    });
+    expect(without).not.toHaveProperty("headers");
+  });
+
   it("reports a timeout as ambiguous", async () => {
     fetchMock.mockRejectedValue(timeoutError());
 

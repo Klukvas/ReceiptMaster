@@ -12,6 +12,7 @@ import { Recipient } from "../../recipients/entities/recipient.entity";
 import { Order } from "../../orders/entities/order.entity";
 import { OrderItem } from "../../orders/entities/order-item.entity";
 import { Receipt } from "../../receipts/entities/receipt.entity";
+import type { EmailLocale } from "../../email/email.types";
 
 @Entity("users")
 export class User {
@@ -76,6 +77,19 @@ export class User {
   @ApiHideProperty()
   @Column({ type: "varchar", length: 512, nullable: true, select: false })
   signup_landing_path?: string | null;
+
+  /**
+   * When the account switched trial reminders off (unsubscribe link or Profile toggle).
+   * Failed-payment emails ignore it. Read and written through `/email/preferences`.
+   */
+  @ApiHideProperty()
+  @Column({ type: "timestamptz", nullable: true, select: false })
+  lifecycle_email_opt_out_at?: Date | null;
+
+  /** Language of account emails ('uk' | 'ru' | 'en', CHECK in the migration); null = mailer default. */
+  @ApiHideProperty()
+  @Column({ type: "varchar", length: 2, nullable: true, select: false })
+  email_locale?: EmailLocale | null;
 
   @ApiHideProperty()
   @OneToMany(() => Product, (product) => product.user)

@@ -1,8 +1,8 @@
 # API Reference
 
-**Last Updated:** 2026-12-22
+**Last Updated:** 2026-12-23
 
-**Total Endpoints:** 115 HTTP operations across 19 controllers; 114 operations on 86 paths are in the OpenAPI contract (the signed Creem webhook is excluded from Swagger). This reference covers all controllers exhaustively.
+**Total Endpoints:** 121 HTTP operations across 21 controllers; 120 operations on 91 paths are in the OpenAPI contract (the signed Creem webhook is excluded from Swagger). This reference covers all controllers exhaustively.
 
 ReceiptMaster API follows REST conventions. All endpoints require JWT authentication (Bearer token) unless noted otherwise. The document generator at `POST /public/tools/documents` accepts anonymous requests.
 
@@ -59,6 +59,13 @@ Attribution is masked in audit bodies and omitted from account responses.
   expires_in: number
 }
 ```
+
+After the account is committed, registration grants the own 14-day Start trial (see
+*Start Trial*): the response waits for the grant, so the first `GET /subscription/status`
+already shows `trial.status = "active"`. A refusal (kill switch, daily cap, 3 trials from this IP
+in 24 h, a grant lock busy for over 2 s) or a failure is logged with the user id only and the
+account starts on Free; the response is the same 201 either way. With Redis down the
+registration grant skips the per-IP cap (logged); only the daily cap applies.
 
 **Errors:**
 - 409 `USER_ALREADY_EXISTS` — Email already registered; also the answer when two registrations race and the unique email index rejects the loser's insert (never a 500)
@@ -302,6 +309,49 @@ Throttled to 10 attempts per 60 s per client IP.
 - 503 `PASSWORD_RESET_UNAVAILABLE` — "Password reset is temporarily unavailable. Try again in a few minutes." The link store (Redis) is unreachable; nothing was changed and the link was not consumed
 
 Both reset routes answer 400 and not 401 for a bad link on purpose: the client's refresh interceptor must not run.
+
+---
+
+## Email preferences
+
+Controller: `email/lifecycle/email-preferences.controller.ts` (`LifecycleEmailModule`). Covers the trial-ending reminder only; the failed-payment email and account-security emails cannot be switched off.
+
+### Get Email Preferences
+
+**GET** `/email/preferences` (JWT required)
+
+**Response** (200): `{ lifecycleOptOut: boolean }` — `true` when trial reminders are off (`users.lifecycle_email_opt_out_at` is set).
+
+### Update Email Preferences
+
+**PATCH** `/email/preferences` (JWT required)
+
+| Field           | Type    | Required | Notes                                                 |
+| --------------- | ------- | -------- | ----------------------------------------------------- |
+| lifecycleOptOut | boolean | yes      | `true` switches trial reminders off, `false` back on |
+
+Switching off keeps the first opt-out time; switching on clears it. **Response** (200): `{ lifecycleOptOut: boolean }` as stored. **Errors:** 400 for a missing or non-boolean field, 401 without a valid token.
+
+### Unsubscribe From Trial Reminders
+
+**POST** `/email/unsubscribe` (no auth required)
+
+Target of the trial-ending email's unsubscribe link and of its RFC 8058 `List-Unsubscribe` header. Takes the token from either place:
+
+- `application/json` `{ token }` — posted by the frontend `/unsubscribe` page, which reads the token from the `#t=` fragment of the link;
+- `application/x-www-form-urlencoded` `List-Unsubscribe=One-Click` with the token in the `?t=` query parameter — posted by a mail client's one-click button to the URL in the header (`{FRONTEND_URL}/{API_PREFIX}/email/unsubscribe?t=<token>`).
+
+A token is `1.<user uuid>.<base64url HMAC-SHA256>` (see `backend-patterns.md`, Transactional email). A genuine one sets `users.lifecycle_email_opt_out_at = now()` if it is not set yet; it can only switch reminders off and returns no account data.
+
+**Response** (202), the same for a valid, invalid, repeated, malformed or missing token:
+
+```typescript
+{
+  message: "If the link was valid, reminders about the trial are now switched off.";
+}
+```
+
+Throttled to 10 requests per 60 s per client IP (`ThrottlerGuard`); over it 429 `RATE_LIMITED` with `retryAfterSeconds`. A body that fails the global unsafe-input check (NUL characters, excessive nesting) is a 400.
 
 ---
 
@@ -752,7 +802,7 @@ Permanently deletes a recipient that has no orders. Recipients have no soft dele
 
 All endpoints require JWT auth. Scoped to authenticated user.
 
-File: `backend/src/modules/orders/orders.controller.ts` (17 endpoints)
+File: `backend/src/modules/orders/orders.controller.ts` (18 endpoints)
 
 ### Create Order
 
@@ -925,6 +975,62 @@ If the account's `autoGenerateReceipt` setting is on (see [Auto-generate receipt
 **Errors:**
 - 404 `ORDER_NOT_FOUND`
 - 400 `ORDER_CANNOT_BE_MODIFIED` — Not DRAFT (already confirmed or cancelled)
+
+---
+
+### Repeat Order
+
+**POST** `/orders/:id/repeat` (requires auth; `UserThrottlerGuard`, 10 per 60 s per user)
+
+"Repeat for a month": a fresh copy of the order — same recipient, products, quantities and each
+line's own `unit_price_cents` (not the product's current price) — made in **one** transaction:
+optional stock top-up, the ordinary order create (quota, recipient/product checks, stock decrement,
+new `order_number`, fresh dates and line costs, `is_locked = false`, `returned_qty = 0`, no receipts
+or share links), then confirm. The source order is only read. A cancelled source may be repeated.
+No document is issued here: the client then calls `POST /receipts/orders/:newId/documents` for the
+invoice and the act, prefilling the act with `contractRef` and `actPeriod` from this response.
+`:id` is validated with `ParseUUIDPipe` (400 for a non-UUID).
+
+**Headers:**
+
+| Header | Type | Optional | Notes |
+|--------|------|----------|-------|
+| Idempotency-Key | string | **no** | 1–255 visible ASCII characters; valid 24 h. Stored as `order-repeat:<sha256>` in `idempotency_keys` with a fingerprint of `{sourceOrderId, confirm, topUpShortfall}` |
+
+**Request Body** (`RepeatOrderDto`):
+```typescript
+{
+  confirm: boolean,         // true → the copy is CONFIRMED in the same transaction
+  topUpShortfall: boolean,  // true → add exactly the missing units to stock first (see below)
+}
+```
+
+**Response** (201, `RepeatOrderResponse`):
+```typescript
+{
+  order: Order,               // the new order with recipient, items and (empty) receipts
+  contractRef: string | null, // contractRef of the source order's live (non-void) act
+  actPeriod: { from: string, to: string } // previous calendar month, YYYY-MM-DD, in the account's document time zone
+}
+```
+
+With `topUpShortfall: true`, each product gets exactly `needed − available` units (summed over the
+order's lines) added under its row lock before the create subtracts them, and each top-up is
+written to `audit_logs` in the same transaction (`action: "STOCK_TOP_UP"`, `entity_type:
+"products"`, `old_values.quantity`, `new_values: { quantity, added, reason: "order_repeat",
+sourceOrderId }`). Without it a shortfall is the usual create error. A replay within 24 h answers
+the first copy with `X-Idempotency-Replayed: true` (creating, confirming and topping up nothing);
+`contractRef` and `actPeriod` are read again.
+
+**Errors:**
+- 400 `VALIDATION_ERROR` (`Idempotency-Key`) — header missing or not 1–255 visible ASCII
+- 400 `VALIDATION_ERROR` (`quantity`) — not enough stock and `topUpShortfall` is false
+- 400 `VALIDATION_ERROR` — body fields not booleans; mixed currencies; total above 2147483647 cents
+- 402 `ORDER_MONTHLY_LIMIT_EXCEEDED` — counts against the monthly quota like any create
+- 404 `ORDER_NOT_FOUND` — no such order for this account (another tenant's id included)
+- 404 `RECIPIENT_NOT_FOUND` / `PRODUCT_NOT_FOUND` — the source's recipient or a product was deleted
+- 422 `IDEMPOTENCY_KEY_REUSED` — the key was used for another source order or body
+- 429 `RATE_LIMITED`
 
 ---
 
@@ -1543,7 +1649,7 @@ are also disabled. Enabling production billing requires all Creem settings (`CRE
 
 All endpoints require JWT auth.
 
-File: `backend/src/modules/subscription/subscription.controller.ts` (3 endpoints)
+File: `backend/src/modules/subscription/subscription.controller.ts` (7 endpoints)
 
 ### Get Subscription Status
 
@@ -1554,13 +1660,19 @@ Returns current plan and usage metrics.
 **Response** (200):
 ```typescript
 {
-  plan: "free" | "pro" | "business",
+  plan: "free" | "pro" | "business",     // effective plan: "pro" (Start) while the own trial runs
+  paidPlan: "free" | "pro" | "business", // stored plan; billing (checkout, change-plan) works from it
+  trial:
+    | { status: "active", endsAt: string }  // free account inside its trial; ISO end
+    | { status: "available" }               // never trialled, never paid: POST /subscription/trial starts it
+    | { status: "unavailable" }             // never trialled, never paid, but a grant is refused now
+    | null,                                 // nothing to offer: paid plan, trial used, or paid before
   usage: {
     productsCount: number,
     ordersThisMonth: number,   // orders created this UTC month, excluding cancelled and deleted ones
     recipientsCount: number
   },
-  limits: {                             // the plan's row of PLAN_LIMITS, passed through
+  limits: {                             // the effective plan's row of PLAN_LIMITS, passed through
     maxProducts: number | null,         // null = unlimited
     maxOrdersPerMonth: number | null,
     maxRecipients: number | null,
@@ -1580,7 +1692,38 @@ Returns current plan and usage metrics.
 }
 ```
 
-`plan` is the stored name: `pro` is sold as "Start" and `business` as "Pro".
+`plan` and `paidPlan` are stored names: `pro` is sold as "Start" and `business` as "Pro".
+Every plan check enforces `plan`; during the trial a paid card must go to checkout (never
+`change-plan`), because `paidPlan` is still `free`.
+
+`trial.status = "unavailable"` is derived, not stored: the account is free, has never had a trial
+(`trial_ends_at` empty) and never paid (`creem_subscription_id` and `creem_event_at` empty), and a
+grant would be refused right now because `TRIAL_ENABLED=false`, the daily cap is reached, this
+client's IP subject already started 3 trials in 24 hours, or Redis cannot be read (the API then
+refuses, see *Start Trial*). It turns back into `available` once
+that changes. A refusal at registration therefore shows as `unavailable` on the status read that
+follows it from the same client.
+
+### Start Trial
+
+**POST** `/subscription/trial` (200)
+
+Starts the own 14-day Start trial for an account that has never had one and never paid. No card,
+no charge; at the end the account is back on Free with its data kept. Same body as
+`GET /subscription/status`, with `trial.status = "active"`. Throttled with `UserThrottlerGuard`:
+5 requests a minute per account.
+
+- 409 `TRIAL_NOT_ELIGIBLE`: already trialled (running or ended), on a paid plan, or has or had a
+  paid subscription. Concurrent requests grant exactly one trial; the rest get this.
+- 409 `TRIAL_UNAVAILABLE`: trials are switched off, the daily cap is reached, 3 trials already
+  started from this IPv4 address or IPv6 /64 in 24 hours (parallel requests from one address
+  start at most 3), Redis is unavailable so the address cannot be counted (fails closed, logged),
+  or another grant held the grant lock for over 2 s. Nothing changes; status reports
+  `trial.status = "unavailable"` (except for the short lock wait, which is not repeated).
+- 429 `RATE_LIMITED` (with `retryAfterSeconds`).
+
+New accounts get the trial at `POST /auth/register` under the same rules; a refusal or a failure
+there never fails registration (the account starts on Free).
 
 **Plan refusals (any endpoint).** A request the plan does not cover answers HTTP 402 with
 `{ error, errorCode, ... }`:
@@ -1611,7 +1754,8 @@ range. See `business-logic.md`, *Plans & Limits*.
 **POST** `/subscription/checkout`
 
 Creates a Creem-hosted checkout for the plan's product and returns its URL. The user's id
-goes to Creem as checkout `metadata.userId` (and `request_id`). The account email prefills
+goes to Creem as checkout `metadata.userId` (and `request_id`; `<userId>:nodiscount` for the
+retry without a refused promo code). The account email prefills
 the checkout. Only a successful call to this route records the `CHECKOUT_STARTED` audit
 action. It indicates checkout creation, without confirming payment. Plan changes retain
 their separate audit behavior.
@@ -1619,7 +1763,10 @@ their separate audit behavior.
 Errors use `ApiErrors`:
 
 - 400 `SUBSCRIPTION_ALREADY_EXISTS` while the user has a live subscription (any status but
-  `canceled`): the plan is changed with `POST /subscription/change-plan`
+  `canceled`): the plan is changed with `POST /subscription/change-plan`. A free account inside
+  the own trial has no subscription and checks out like any free account
+- 400 validation error for an unknown plan or a `discountCode` outside the pattern below
+- 429 `RATE_LIMITED`: more than 5 checkouts a minute for this account (`UserThrottlerGuard`)
 - 502 `PAYMENT_PROVIDER_FAILED` on a Creem failure or an unexpected response
 - 503 `BILLING_UNAVAILABLE` when billing is on but the API key or the plan's product id is
   missing (the gap is named in the log only)
@@ -1627,16 +1774,25 @@ Errors use `ApiErrors`:
 **Request Body:**
 ```typescript
 {
-  plan: "pro" | "business"
+  plan: "pro" | "business",
+  discountCode?: string   // ^[A-Za-z0-9_.-]{1,64}$, sent to Creem as discount_code
 }
 ```
 
 **Response** (201):
 ```typescript
 {
-  checkoutUrl: string     // https URL on Creem; the frontend navigates the tab to it
+  checkoutUrl: string,      // https URL on Creem; the frontend navigates the tab to it
+  discountApplied: boolean  // false when no code was sent or Creem refused it
 }
 ```
+
+A refused code never blocks payment: when Creem answers 400 or 422 and the body mentions the
+discount, the checkout is created once more without the code (under the distinct `request_id`
+`<userId>:nodiscount`, so Creem cannot dedupe it against the refused attempt) and
+`discountApplied` is `false`. Any other failure, with or without a code, is the usual 502. A
+rejected code is logged only as `hmac:<16 hex>`, an HMAC-SHA256 under a key derived from
+`JWT_SECRET` (context `promo-log:v1`).
 
 ---
 
@@ -2567,7 +2723,8 @@ throttler guard. Per-route limits:
   `/public/receipts/*` 20 per 60 s, Creem webhook 60 per 60 s
 - Per signed-in user (`UserThrottlerGuard`): document issuing 20 per 60 s in one bucket,
   `POST /receipts/test-preview` 10 per 60 s, `POST /receipts/preview` 30 per 60 s,
-  `PUT /settings/signoff/:kind` 10 per 60 s
+  `PUT /settings/signoff/:kind` 10 per 60 s, `POST /orders/:id/repeat` 10 per 60 s,
+  `POST /subscription/trial` 5 per 60 s, `POST /subscription/checkout` 5 per 60 s
 
 In front of the API, the production nginx (`frontend/nginx.conf`, `limit_req zone=api`) allows
 each client 10 requests/s on `/api/` with a burst of 40 (`nodelay`); beyond that nginx answers

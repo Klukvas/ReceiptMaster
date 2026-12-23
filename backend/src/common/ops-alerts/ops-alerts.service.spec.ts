@@ -63,6 +63,14 @@ describe("OpsAlertsService", () => {
     );
   });
 
+  it("sends the trial cap alert with the UTC day it was reached", async () => {
+    setup().notify({ category: "trial_cap", id: "2026-12-23" });
+    await flush();
+    expect(JSON.parse(String(fetchMock.mock.calls[0][1]?.body)).text).toBe(
+      "trial_cap 2026-12-23",
+    );
+  });
+
   it("drops addresses, unrecognized plans and unknown categories", () => {
     const service = setup();
     service.notify({

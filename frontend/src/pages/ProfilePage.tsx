@@ -26,6 +26,7 @@ import { profileError } from "../lib/profile-errors";
 import { SUPPORT_EMAIL } from "../lib/support";
 import { MAX_PASSWORD_BYTES, MIN_PASSWORD_LENGTH, exceedsPasswordBytes } from "../lib/password-policy";
 import { PasswordBytesHint } from "../components/auth/PasswordBytesHint";
+import { EmailPrefsSection } from "../components/profile/EmailPrefsSection";
 
 const PROFILE_VALIDATION_TOAST = "profile-edit-validation";
 
@@ -632,6 +633,8 @@ export const ProfilePage: React.FC = () => {
                 </div>
               </div>
             )}
+
+            <EmailPrefsSection />
 
             {/* Account Actions */}
             <div className="mt-6 bg-elevated rounded-lg shadow-sm border border-[var(--color-border)]">

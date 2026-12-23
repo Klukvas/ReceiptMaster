@@ -5,7 +5,9 @@ import {
   Get,
   UseGuards,
   Request,
+  Req,
   Patch,
+  Optional,
 } from "@nestjs/common";
 import {
   ApiTags,
@@ -28,6 +30,11 @@ import { RefreshTokenDto } from "./dto/refresh-token.dto";
 import { User } from "./entities/user.entity";
 import { ApiFailureResponses } from "../../openapi/api-docs.decorators";
 import { WelcomeEmailService } from "./welcome-email.service";
+import { TrialService } from "../subscription/trial/trial.service";
+import {
+  clientIpOf,
+  type ClientAddressSource,
+} from "../subscription/trial/client-ip";
 
 @ApiTags("auth")
 @Controller("auth")
@@ -35,6 +42,7 @@ export class UsersController {
   constructor(
     private readonly usersService: UsersService,
     private readonly welcomeEmails: WelcomeEmailService,
+    @Optional() private readonly trials?: TrialService,
   ) {}
 
   @Post("register")
@@ -55,10 +63,19 @@ export class UsersController {
     description:
       "More than 5 attempts a minute from this client IP (RATE_LIMITED, with retryAfterSeconds)",
   })
-  async register(@Body() registerDto: RegisterDto): Promise<AuthResponseDto> {
+  async register(
+    @Body() registerDto: RegisterDto,
+    @Req() request: ClientAddressSource = {},
+  ): Promise<AuthResponseDto> {
     const response = await this.usersService.register(registerDto);
     // After the account is committed, and never awaited: mail must not slow or fail sign-up.
     this.welcomeEmails.sendDetached(response.user, registerDto.locale);
+    // Awaited so the first status read already shows the trial, but it never throws: a
+    // refusal or failure is logged and the account simply starts on Free.
+    await this.trials?.grantAtRegistration(
+      response.user.id,
+      clientIpOf(request),
+    );
     return response;
   }
 

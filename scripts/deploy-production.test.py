@@ -23,18 +23,21 @@ EMAIL_VALUES = {
 }
 RELEASE_SHA = 'b' * 40
 SIGNUP_MIGRATION = 'AddSignupAttribution1794300000000'
+TRIAL_MIGRATION = 'AddStartTrial1794400000000'
+EMAIL_PREFERENCES_MIGRATION = 'AddEmailPreferences1794500000000'
 INTEGRATION_MARKERS = {
     'SENTRY_DSN': 'test-private-dsn-701', 'SENTRY_FRONTEND_DSN': 'test-public-dsn-702',
     'CF_BEACON_TOKEN': 'test-beacon-703', 'ATTRIBUTION_ENABLED': 'test-attribution-704',
     'OPS_TELEGRAM_BOT_TOKEN': 'test-ops-bot-705', 'OPS_TELEGRAM_CHAT_ID': 'test-ops-chat-706',
 }
-PROBE_KEYS = (*EMAIL_VALUES, *INTEGRATION_MARKERS)
+TRIAL_MARKERS = {'TRIAL_ENABLED': 'test-trial-enabled-801', 'TRIAL_DAILY_CAP': 'test-trial-cap-802'}
+PROBE_KEYS = (*EMAIL_VALUES, *INTEGRATION_MARKERS, *TRIAL_MARKERS)
 NO_SETTINGS = dict.fromkeys(PROBE_KEYS, False)
 # Short caps and provider names can also occur in paths, arguments or another fixture value.
 EMAIL_MARKERS = {**EMAIL_VALUES, 'EMAIL_PRIMARY_PROVIDER': 'test-primary-provider-444',
                  'EMAIL_RESEND_DAILY_CAP': 'test-resend-cap-555', 'EMAIL_BREVO_DAILY_CAP': 'test-brevo-cap-666'}
 
-PROBE_MARKERS = {**EMAIL_MARKERS, **INTEGRATION_MARKERS}
+PROBE_MARKERS = {**EMAIL_MARKERS, **INTEGRATION_MARKERS, **TRIAL_MARKERS}
 
 def settings_render(values):
     return json.dumps({'services': {'settings-probe': {'environment': values}}}).encode()
@@ -96,14 +99,61 @@ class ReleasePrecheckTests(unittest.TestCase):
         # Both lists come from the production script prefix, before any Node fixture substitution.
         expected = self.ns['EXPECTED_MIGRATIONS']
         known = self.ns['KNOWN_MIGRATIONS']
-        self.assertEqual(expected[-1], SIGNUP_MIGRATION)
+        self.assertEqual(expected[expected.index(SIGNUP_MIGRATION) + 1], TRIAL_MIGRATION)
         self.assertEqual(expected.count(SIGNUP_MIGRATION), 1)
         self.assertEqual(known.count(SIGNUP_MIGRATION), 1)
-        self.assertEqual(known.index(SIGNUP_MIGRATION), known.index('AddSupplierToProduct1762600000000') - 1)
-        for pending in ([], [SIGNUP_MIGRATION], [expected[-2], SIGNUP_MIGRATION]):
+        self.assertEqual(known.index(SIGNUP_MIGRATION), known.index('AddSupplierToProduct1762600000000') - 2)
+        before = expected[expected.index(SIGNUP_MIGRATION) - 1]
+        for pending in ([TRIAL_MIGRATION], [SIGNUP_MIGRATION, TRIAL_MIGRATION], [before, SIGNUP_MIGRATION, TRIAL_MIGRATION]):
             with self.subTest(pending=pending):
                 self.history = [name for name in known if name not in pending]
                 self.assertEqual(self.check()[9], self.history)
+    def test_start_trial_allowlists_and_release_history(self):
+        expected = self.ns['EXPECTED_MIGRATIONS']
+        known = self.ns['KNOWN_MIGRATIONS']
+        # Later packages append their own migrations: only the order is fixed, not the tail.
+        timestamp = lambda name: int(name[-13:])
+        self.assertIn(TRIAL_MIGRATION, expected)
+        self.assertGreater(expected.index(TRIAL_MIGRATION), expected.index(SIGNUP_MIGRATION))
+        self.assertEqual(expected, sorted(expected, key=timestamp))
+        self.assertEqual(expected.count(TRIAL_MIGRATION), 1)
+        self.assertEqual(known.count(TRIAL_MIGRATION), 1)
+        self.assertEqual(known, sorted(known))
+        for pending in ([], [TRIAL_MIGRATION], [SIGNUP_MIGRATION, TRIAL_MIGRATION]):
+            with self.subTest(pending=pending):
+                self.history = [name for name in known if name not in pending]
+                self.assertEqual(self.check()[9], self.history)
+    def test_email_preferences_allowlists_and_release_history(self):
+        expected = self.ns['EXPECTED_MIGRATIONS']
+        known = self.ns['KNOWN_MIGRATIONS']
+        timestamp = lambda name: int(name[-13:])
+        self.assertEqual(expected[expected.index(TRIAL_MIGRATION) + 1], EMAIL_PREFERENCES_MIGRATION)
+        self.assertEqual(expected, sorted(expected, key=timestamp))
+        self.assertEqual(expected.count(EMAIL_PREFERENCES_MIGRATION), 1)
+        self.assertEqual(known.count(EMAIL_PREFERENCES_MIGRATION), 1)
+        self.assertEqual(known, sorted(known))
+        for pending in ([], [EMAIL_PREFERENCES_MIGRATION], [TRIAL_MIGRATION, EMAIL_PREFERENCES_MIGRATION],
+                        [SIGNUP_MIGRATION, TRIAL_MIGRATION, EMAIL_PREFERENCES_MIGRATION]):
+            with self.subTest(pending=pending):
+                self.history = [name for name in known if name not in pending]
+                self.assertEqual(self.check()[9], self.history)
+    def test_trial_settings_are_probed_and_pinned_like_the_other_optional_settings(self):
+        self.assertEqual(self.ns['TRIAL_KEYS'], ('TRIAL_ENABLED', 'TRIAL_DAILY_CAP'))
+        self.assertEqual(self.ns['PROBE_KEYS'], PROBE_KEYS)
+        empty = dict.fromkeys(PROBE_KEYS, '')
+        # Whitespace alone is empty for both the app and this probe; any other value goes to
+        # the app as written, which trims it and accepts true/false/1/0 in any case.
+        for values, populated in ((empty, set()), ({**empty, 'TRIAL_ENABLED': 'false'}, {'TRIAL_ENABLED'}),
+                                  ({**empty, 'TRIAL_ENABLED': ' FALSE '}, {'TRIAL_ENABLED'}),
+                                  ({**empty, 'TRIAL_ENABLED': ' \t'}, set()),
+                                  ({**empty, 'TRIAL_DAILY_CAP': '0'}, {'TRIAL_DAILY_CAP'})):
+            with self.subTest(populated=populated):
+                self.ns['run'] = lambda args, **kwargs: settings_render(values)
+                presence = self.ns['settings_presence'](['docker', 'compose'])
+                env = self.ns['release_override']({'backend': 'b', 'frontend': 'f'}, present=presence, sha=RELEASE_SHA)['services']['backend']['environment']
+                # Empty means the app default: enabled, 50 a day. An older placeholder is masked.
+                self.assertEqual({key: env[key] for key in TRIAL_MARKERS},
+                                 {key: '${' + key + ':-}' if key in populated else '' for key in TRIAL_MARKERS})
     def test_unknown_history_blocks_before_mutation(self):
         self.history.append('UnknownMigration9999999999999')
         with self.assertRaisesRegex(RuntimeError, 'Unexpected pending'): self.check()
@@ -404,6 +454,8 @@ class ReleasePrecheckTests(unittest.TestCase):
         for key, value in INTEGRATION_MARKERS.items():
             cases.append(({**empty, key: value}, {key}))
         cases.append(({**empty, 'ATTRIBUTION_ENABLED': 'false'}, {'ATTRIBUTION_ENABLED'}))
+        for key, value in TRIAL_MARKERS.items():
+            cases.append(({**empty, key: value}, {key}))
         for provider in ('RESEND_API_KEY', 'BREVO_API_KEY'):
             cases.append(({**empty, provider: EMAIL_VALUES[provider], 'EMAIL_FROM': EMAIL_VALUES['EMAIL_FROM']},
                           {provider, 'EMAIL_FROM'}))

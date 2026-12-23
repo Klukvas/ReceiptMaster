@@ -14,6 +14,7 @@ import {
   Res,
 } from "@nestjs/common";
 import { Response } from "express";
+import { Throttle } from "@nestjs/throttler";
 import {
   ApiTags,
   ApiOperation,
@@ -24,11 +25,13 @@ import {
 } from "@nestjs/swagger";
 import { OrdersService, IdempotencyResponse } from "./orders.service";
 import { OrdersDashboardService } from "./orders-dashboard.service";
+import { OrderRepeatService } from "./order-repeat.service";
 import { PaginatedResponse } from "../../common/interfaces/paginated-response.interface";
 import { PaginatedOrderResponse } from "../../common/dto/paginated-response.dto";
 import { CreateOrderDto } from "./dto/create-order.dto";
 import { UpdateOrderDto } from "./dto/update-order.dto";
 import { BatchOrderIdsDto } from "./dto/batch-orders.dto";
+import { RepeatOrderDto, RepeatOrderResponse } from "./dto/repeat-order.dto";
 import { parseOrderListFilters } from "./order-list-filters";
 import { parseDailyDays } from "./dashboard-plan-window";
 import { OrderIdsResponse } from "./dto/order-ids-response.dto";
@@ -43,10 +46,15 @@ import {
   TotalTurnoverDto,
 } from "./dto/dashboard-response.dto";
 import { JwtAuthGuard } from "../../modules/users/guards/jwt-auth.guard";
+import { UserThrottlerGuard } from "../../common/guards/user-throttler.guard";
+import { ApiErrors } from "../../common/errors/ApiError";
 import { PaginationDto } from "../../common/dto/pagination.dto";
 import { DateRangeDto } from "../../common/dto/date-range.dto";
 import { Order } from "./entities/order.entity";
 import { User } from "../users/entities/user.entity";
+
+/** A repeat writes an order (and maybe stock) per call; a person clicking cannot reach this. */
+export const REPEAT_THROTTLE = { default: { ttl: 60_000, limit: 10 } } as const;
 
 @ApiTags("orders")
 @ApiBearerAuth("bearer")
@@ -56,6 +64,7 @@ export class OrdersController {
   constructor(
     private readonly ordersService: OrdersService,
     private readonly dashboardService: OrdersDashboardService,
+    private readonly repeatService: OrderRepeatService,
   ) {}
 
   @Post()
@@ -222,6 +231,71 @@ export class OrdersController {
     @Request() req: { user: User },
   ) {
     return this.ordersService.findOne(id, req.user);
+  }
+
+  @Post(":id/repeat")
+  @UseGuards(UserThrottlerGuard)
+  @Throttle(REPEAT_THROTTLE)
+  @ApiOperation({
+    summary: "Repeat an order as a fresh copy (optionally confirmed)",
+    description:
+      "Copies the recipient, products, quantities and line prices into a new order with its own number, dates and costs, in one transaction: optional stock top-up of exactly the shortfall (audited as STOCK_TOP_UP), create, and confirm. The source is unchanged; a cancelled source may be repeated. Issues no documents: the response carries the source act's contractRef and the suggested act period for POST /receipts/orders/{newId}/documents.",
+  })
+  @ApiHeader({
+    name: "Idempotency-Key",
+    description:
+      "Required, 1–255 visible ASCII characters. Within 24 hours a repeated key creates nothing and replays the first response with X-Idempotency-Replayed: true; the same key with another source or body answers 422 IDEMPOTENCY_KEY_REUSED.",
+    required: true,
+  })
+  @ApiResponse({
+    status: 201,
+    description:
+      "The new order, the source act's contractRef and the suggested act period",
+    type: RepeatOrderResponse,
+  })
+  @ApiResponse({
+    status: 400,
+    description:
+      "Missing or invalid Idempotency-Key, invalid body, :id not a UUID, or not enough stock without topUpShortfall",
+  })
+  @ApiResponse({
+    status: 402,
+    description: "Monthly order limit reached (ORDER_MONTHLY_LIMIT_EXCEEDED)",
+  })
+  @ApiResponse({
+    status: 404,
+    description: "Source order, its recipient or one of its products not found",
+  })
+  @ApiResponse({
+    status: 422,
+    description:
+      "Idempotency-Key reused with another request (IDEMPOTENCY_KEY_REUSED)",
+  })
+  @ApiResponse({
+    status: 429,
+    description: "More requests than allowed per minute (RATE_LIMITED)",
+  })
+  async repeat(
+    @Param("id", ParseUUIDPipe) id: string,
+    @Body() dto: RepeatOrderDto,
+    @Request() req: { user: User },
+    @Headers("idempotency-key") idempotencyKey: string | undefined,
+    @Res({ passthrough: true }) res: Response,
+  ): Promise<RepeatOrderResponse> {
+    if (!idempotencyKey) {
+      throw ApiErrors.VALIDATION_ERROR("Idempotency-Key", "is required");
+    }
+    const { response, replayed } = await this.repeatService.repeat(
+      id,
+      dto,
+      req.user,
+      idempotencyKey,
+    );
+    if (replayed) {
+      res.setHeader("X-Idempotency-Replayed", "true");
+    }
+    res.status(201);
+    return response;
   }
 
   @Patch(":id/confirm")

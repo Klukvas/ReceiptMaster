@@ -758,6 +758,80 @@ async function checkUkRefusalPayHasNoUah(results) {
   }, [], { billing: true });
 }
 
+const DAY_MS = 24 * 60 * 60 * 1000;
+/** Start through the own trial: every check enforces "pro", the stored plan is still "free". */
+const trialStatusFor = (daysLeft) => ({
+  ...subscriptionStatusFor("pro"),
+  paidPlan: "free",
+  trial: { status: "active", endsAt: new Date(Date.now() + daysLeft * DAY_MS).toISOString() },
+});
+
+const answerStatus = (status) => async (route, { path }, json) =>
+  path === "/subscription/status" ? (await json(route, status), true) : false;
+
+// During the trial the Start features are open, and every paid card is bought on the checkout
+// page: no card is "current" and nothing goes to change-plan. After it, Free locks return.
+async function checkTrial(results) {
+  await withPlan("pro", {}, async (page, state) => {
+    state.handlers.unshift(answerStatus(trialStatusFor(10)));
+    await open(page, "/analytics");
+    results.check(
+      "trial: /analytics is open and asks its endpoints",
+      await settle(async () => called(state, ANALYTICS_ONLY).length > 0) &&
+        (await page.getByTestId("analytics-upsell").count()) === 0,
+    );
+    const posted = [];
+    state.handlers.unshift(async (route, { path, method, body }, json) => {
+      if (method !== "POST" || !path.startsWith("/subscription/")) return false;
+      posted.push(`${path} ${body}`);
+      await json(route, { checkoutUrl: BASE_URL + "/checkout-fixture", discountApplied: false });
+      return true;
+    });
+    await page.route("**/checkout-fixture", (route) =>
+      route.fulfill({ contentType: "text/plain", body: "Checkout" }),
+    );
+    await open(page, "/settings?tab=subscription");
+    const cards = page.getByTestId("plan-cards");
+    const button = (name) => cards.getByRole("button", { name, exact: true });
+    await button("Buy Pro").waitFor();
+    results.check(
+      "trial: no card is current, both paid cards are bought and Free offers nothing",
+      (await cards.getByText("Current Plan", { exact: true }).count()) === 0 &&
+        (await button("Buy Start").count()) === 1 &&
+        (await cards.getByRole("button").count()) === 2 &&
+        (await page.getByRole("button", { name: "Cancel subscription" }).count()) === 0,
+      await cards.innerText(),
+    );
+    await button("Buy Pro").click();
+    await page.waitForURL("**/checkout-fixture");
+    results.check(
+      "trial: a paid card goes to the checkout with the stored plan name, never change-plan",
+      posted.join("|") === '/subscription/checkout {"plan":"business"}',
+      posted.join("|"),
+    );
+  }, [], { billing: true });
+
+  await withPlan("pro", {}, async (page, state) => {
+    state.handlers.unshift(answerStatus(trialStatusFor(10)));
+    await open(page, "/settings?tab=subscription&checkout=pro");
+    const prompt = page.getByRole("dialog", { name: "Checkout" });
+    results.check(
+      "trial: the checkout link from a refusal still asks to buy Start",
+      await settle(async () => (await prompt.count()) > 0) &&
+        /Continue to Start checkout/.test(await prompt.innerText()),
+    );
+  }, [], { billing: true });
+
+  await withPlan("free", {}, async (page, state) => {
+    state.handlers.unshift(answerStatus({ ...subscriptionStatusFor("free"), paidPlan: "free", trial: null }));
+    await open(page, "/analytics");
+    results.check(
+      "after the trial: /analytics is the upsell again and asks nothing",
+      (await isShown(page, "analytics-upsell")) && called(state, ANALYTICS_ONLY).length === 0,
+    );
+  });
+}
+
 export const run = async () => {
   const results = new Results("plan gating");
   await checkFreeAnalytics(results);
@@ -776,5 +850,6 @@ export const run = async () => {
   await checkTemplateLockNamesItsPlan(results);
   await checkUnknownStatusSellsNothing(results);
   await checkSubscriptionManagedInApp(results);
+  await checkTrial(results);
   return results;
 };

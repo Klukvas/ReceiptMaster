@@ -127,6 +127,7 @@ and a reload is the way out. Errors in event handlers and queries never reach it
 | `/settings` | `SettingsPage` | Yes | Layout | One **Documents** tab, Subscription and Advanced. Documents has three sub-tabs (`components/settings/DocumentsTab.tsx`, `?section=company|design|numbering`, default `company`): **Company details** (the editor's business card, `CompanyRequisitesCard` «Tax, bank and signatory» right under it, customer details, then signature/stamp), **Design** (template, colour and logo, texts, language and formats, saved sets) and **Numbering**. One `useDocumentDraft` serves the first two, so an unsaved design change and the preview carry across them; `DocumentEditor`'s `visibleGroups` picks the groups (`DOCUMENT_GROUPS` in `document-layout.ts`). Old links keep working: `?tab=company` → Company details, `?tab=receipt|language` → Design. The last sub-tab is remembered while another tab is open. Tabs follow the ARIA tabs pattern (arrow keys, Home/End, roving tabindex) with a fade on the right while tabs are scrolled out of view. The sticky save bar of `DocumentEditor` appears only when there is a draft, a save in progress or an error (always in the "Customize document" modal); a successful save shows a toast. On the settings page it saves the design draft and the requisites together (`hooks/useDocumentsSave.ts`); while a sticky bar is on screen, `html` gets `scroll-padding-bottom` (`[data-sticky-save-bar]` in `index.css`) so a focused field is not hidden under it. `--color-ring` is opaque so the focus indicator stays above 3:1 |
 | `/forgot-password` | `ForgotPasswordPage` | No | None | Asks for an account email and calls `authApi.requestPasswordReset({ email, locale })`; shows the same confirmation whatever the answer. Linked from `LoginForm` ("Forgot password?") |
 | `/reset-password` | `ResetPasswordPage` | No | None | Reads the token from the URL fragment `#token=<43 base64url chars>` (`lib/password-reset-token.ts`), then removes the fragment from the address bar (history state kept) so it stays out of history and referrers; the token lives in component state only. A missing or malformed token shows the "link no longer works" stage. Submits `authApi.confirmPasswordReset({ token, password })`. Stages: form, success (button to `/?auth=login`), invalid. `PASSWORD_RESET_TOKEN_INVALID` drops the token and shows the invalid stage; any other error, including 503 `PASSWORD_RESET_UNAVAILABLE` (text in `errors.passwordResetUnavailable`), is shown as an alert and keeps the token and the form |
+| `/unsubscribe` | `UnsubscribePage` | No | None | Target of the trial-reminder email's body link. Reads the token only from the fragment `#t=<token>` (never the query string), posts it in the body to `POST /email/unsubscribe` and shows one neutral answer, the same for a valid or an invalid link. Sends no Referer while mounted (`<meta name="referrer" content="no-referrer">`) and removes the fragment from the address bar. Spec: `e2e/email-unsubscribe.spec.mjs` |
 | `/profile` | `ProfilePage` | Yes | Layout | User profile. Editing the email shows a "Current password" field (`emailChangePassword`) that is sent as `currentPassword` and is required only while the email differs from the saved one; Cancel and a successful save clear it. There is no self-service account deletion yet: "Request deletion" opens a `mailto:` to the support address from the privacy policy |
 | `/r/:token` | `PublicReceiptPage` | No | None | Public receipt share link; rendered with `<SEO noindex />` (a capability URL, kept out of search results; `public/robots.txt` must not disallow `/r/`, or crawlers never see the noindex) |
 | `/tools` | `ToolsHubPage` | No | None | Ukrainian tool directory |
@@ -136,6 +137,7 @@ and a reload is the way out. Errors in event handlers and queries never reach it
 | `/tools/tovarnyi-chek`, `/tools/komertsiyna-propozytsiya` | `SalesReceiptToolPage`, `QuoteToolPage` | No | None | Non-fiscal receipt and quote PDFs in UAH |
 | `/tools/kalkulyator-pdv` | `VatCalculatorToolPage` | No | None | Client-side VAT breakdown and invoice handoff |
 | `/tools/invoice-fop` | `InvoiceFopToolPage` | No | None | Ukrainian form for an English USD or EUR invoice for a non-VAT seller |
+| `/uk/it-fop` | `ItFopLandingPage` | No | None | Ukrainian-only paid-traffic landing for IT sole proprietors (monthly invoice + act); see "Prerendered pages" |
 | `/blog` | `BlogListPage` | No | None | Blog listing; prerendered at build time |
 | `/blog/:slug` | `BlogPostPage` | No | None | Blog post (markdown); prerendered at build time |
 | `/terms`, `/privacy`, `/refund-policy`, `/cookie-policy` | Legal pages | No | None | Prerender in English and follow the interface language (en/ru/uk; any other language shows English) — see "Legal pages" |
@@ -167,7 +169,7 @@ and a reload is the way out. Errors in event handlers and queries never reach it
 
 ### Prerendered pages (blog)
 
-The landing pages, four legal pages, tool directory, eight tools, blog list and every article are written out as static HTML at build time, so crawlers
+The landing pages, the `/uk/it-fop` landing, four legal pages, tool directory, eight tools, blog list and every article are written out as static HTML at build time, so crawlers
 and link previews that run no JavaScript get the article text and the page's own `<title>`, meta,
 canonical and hreflang tags. `yarn build` is `vite build && node prerender.mjs`; plain `vite dev`
 and a bare `vite build` produce no prerendered pages and behave as before.
@@ -181,13 +183,14 @@ and a bare `vite build` produce no prerendered pages and behave as before.
 | `prerender.mjs` | Bundles `render.tsx` for Node, renders each target, writes `dist/landing.html` for `/`, `dist/<path>/index.html` for other targets and `dist/sitemap.xml` |
 | `src/prerender/takeover.ts`, `PrerenderedRoutePage.tsx`, `head.ts` | The browser side: handing the static page over to the live app |
 
-- **Which URLs:** The nine Ukrainian tool URLs, three landing URLs, four English legal pages, `/blog` in English, plus one page per post in `content/blog` in the post's
+- **Which URLs:** The nine Ukrainian tool URLs, three landing URLs, `/uk/it-fop` (Ukrainian), four English legal pages, `/blog` in English, plus one page per post in `content/blog` in the post's
   language (`BlogPost.lang`, `en` or `uk`). Its registration link uses the language of the article.
 - **Blog indexing** defaults to including new posts in the language lists and sitemap with their publication date.
   In `content/blog/index.ts`, `isIndexablePost` strips the optional `-uk` suffix and checks `EXCLUDED_BASE_SLUGS`.
   Both versions of each excluded post stay available at their original URLs (HTTP 200) but disappear from the sitemap
   and English and Ukrainian lists, including the English fallback for Russian readers.
-- **Free tools (`/tools`):** `src/lib/tools/tool-registry.ts` supplies canonical paths, metadata, sitemap dates, related articles, download prefixes and registration labels. The act, quote and foreign invoice links include the Start intent only when billing is enabled. Each tool uses its visible Ukrainian FAQ from `pages/tools/content` for structured data. Keep tool styles in `components/tools/tools.css`, imported by `main.tsx` so they reach prerendered pages.
+- **IT-FOP landing (`/uk/it-fop`):** `pages/ItFopLandingPage.tsx` with its copy in `pages/landing-it-fop/` (written directly in Ukrainian, no locale keys; claims limited to features the app has, per advertising law art. 6 and 10). `IT_FOP_PATH` lives in `prerender/routes.tsx`; `render.tsx` targets it with `lang: "uk"`, and `sitemap.ts` lists it. `SEO` gets no `alternates`, so it is self-canonical with no hreflang. Its title and h1 ("Інвойс і акт щомісяця для IT-ФОП") differ from `/uk` and `/tools/invoice-fop`. With billing on it shows the 14-day Start trial with its conditions (`TrialOffer.tsx`) and links to `?auth=register&plan=start`; with billing off it shows plain `?auth=register` and no trial copy. It reuses the `public-tool` styles from `tools.css`. Being a prerendered route, Block 0 attribution and the beacon cover it with no extra code (`lib/analytics.ts` `isPublicPath`). It links to `/tools/invoice-fop`, and `ToolLayout` links back from that tool only. Internal links carry no UTM. The inline script in `index.html` sets `lang="uk"` for it before first paint, as for `/tools`.
+- **Free tools (`/tools`):** `src/lib/tools/tool-registry.ts` supplies canonical paths, metadata, sitemap dates, related articles, download prefixes and registration labels. `ToolCta` (below the form and after a PDF download in `PdfResultPanel`): with billing on, every tool shows "Збережіть реквізити — 14 днів Start безкоштовно" linking to `?auth=register&plan=start`; with billing off it shows the tool's own label with plain `?auth=register`. Each tool uses its visible Ukrainian FAQ from `pages/tools/content` for structured data. Keep tool styles in `components/tools/tools.css`, imported by `main.tsx` so they reach prerendered pages.
 - **Calculators:** `e2e/tools.spec.mjs` checks the import-free `lib/amount-in-words.ts` and `lib/vat.ts` ports against the backend. The VAT calculator extracts or adds 20%, 14% or 7%. Only a positive 20% gross total within `MAX_CENTS` links to the invoice with `?amount=<gross cents>&vat=1`. Only `rakhunok-na-oplatu` reads these parameters after mount. The amount-in-words tool passes only the amount.
 - **PDF forms:** `lib/tools/tool-form-profiles.ts` holds plain data for the six forms and their shared request builder. Only the act collects signatory details. The API can still print an optional signatory supplied for a primary waybill, receipt, quote or foreign invoice. The receipt starts with an editable retail buyer. Quotes accept a validity date from issue through day 365 and two optional terms of up to 300 characters each. The foreign invoice requires both addresses, a UA IBAN, bank name and Ukrainian SWIFT/BIC (uppercased before submission). It omits buyer tax ID and VAT ID, forces `vatPayer: false` and displays English words in USD or EUR.
 - **Primary waybill tool** (`vydatkova-nakladna`). The supplier and buyer form sends only base fields, with no bank details, foreign currency or invoice, act or quote fields. The tool slug selects the primary layout. Units are fixed to «шт.». The download prefix is `nakladna` and the CTA opens registration in both billing modes. The related article is `how-to-fill-in-a-waybill-uk`.
@@ -224,6 +227,7 @@ and a bare `vite build` produce no prerendered pages and behave as before.
 - **Tests:** `e2e/site-prerender.spec.mjs` renders all targets and checks both billing modes, localized metadata, FAQ, registration links and the sitemap. `e2e/blog-prerender.spec.mjs` covers the document functions and the handover (on
   a page composed with `composePage` from the dev index.html, since the dev server prerenders
   nothing); `infra-audit` checks that the build script, the Dockerfile and nginx agree.
+- **Fonts:** self-hosted, no Google Fonts. Manrope and Inter (variable) and DM Mono 400/500 woff2 files (latin and cyrillic subsets; DM Mono has latin only) with the OFL text live in `src/assets/fonts/`, which `SOURCE.md` ties to exact fontsource package versions and integrity hashes. `src/styles/fonts.css` (imported first in `main.tsx`) declares them under the family names `index.css` uses, with `font-display: swap` and fontsource unicode ranges. `index.html` preloads `/src/assets/fonts/manrope-cyrillic-wght-normal.woff2`; Vite rewrites it to the same hashed file the CSS references, and `composePage` keeps it on prerendered pages. nginx caches `woff2` with the other static assets for a year. `e2e/infra-audit.spec.mjs` builds into a temp directory and checks the output.
 - To prerender another public page: add it to the routes in `routes.tsx`, list its URL(s) in
   `prerenderTargets`, and make sure it renders an `<SEO>` and an `<h1>`.
 
@@ -629,6 +633,7 @@ const { theme, toggleTheme, setTheme } = useTheme()
 - Prerender and first client render use the build flag for pricing, paid FAQ and monthly offers. The capability response corrects the client value.
 - No provider key or environment is built into the frontend
 - Exported `useBilling()` hook provides `{ billingEnabled, isLoading }`
+- It also runs `usePromoCapture()` (`providers/promo-capture.ts`): a `?promo=CODE` on any page except `/r/` is stored for the checkout (see "Start trial and promo codes")
 - See `useCheckout` hook for usage
 
 ## Cross-Cutting Concerns
@@ -651,7 +656,7 @@ const { t, changeLanguage, currentLanguage, isReady } = useTranslation()
 
 **Convention:** Organize translation keys hierarchically (orders.recipient, settings.receiptTitle, etc.). Check JSON files for the full key structure.
 
-**Landing copy:** every claim on the landing page must be backed by code. The template count (`landing.stats.templatesValue`, `landing.grid.receipts.*`, `landing.templates.title`, the plan cards) must equal `TEMPLATE_METADATA` in `backend/src/modules/receipts/templates/metadata.ts`, and `e2e/locale-parity.spec.mjs` fails when any of them drifts. Plan limits (`landing.pricing.*`) mirror `PLAN_LIMITS` in `backend/src/modules/subscription/config/plans.config.ts`; the prerender spec checks displayed prices against the offer amounts derived from the plan catalog. There are no usage statistics, SLA, trial, priority support or webhooks on the page because the product has none. The hero's secondary button only scrolls to `#features`, so it says "See features". Keep copy plain: no internal tech names (Redis, S3, BullMQ) in user-facing text.
+**Landing copy:** every claim on the landing page must be backed by code. The template count (`landing.stats.templatesValue`, `landing.grid.receipts.*`, `landing.templates.title`, the plan cards) must equal `TEMPLATE_METADATA` in `backend/src/modules/receipts/templates/metadata.ts`, and `e2e/locale-parity.spec.mjs` fails when any of them drifts. Plan limits (`landing.pricing.*`) mirror `PLAN_LIMITS` in `backend/src/modules/subscription/config/plans.config.ts`; the prerender spec checks displayed prices against the offer amounts derived from the plan catalog. There are no usage statistics, SLA, priority support or webhooks on the page because the product has none. The product now has a 14-day Start trial (see "Start trial and promo codes"), but the landing copy does not advertise it yet: adding it is a separate copy change. The hero's secondary button only scrolls to `#features`, so it says "See features". Keep copy plain: no internal tech names (Redis, S3, BullMQ) in user-facing text.
 
 **Wording:** user-facing strings outside the landing say "document" (or "waybill" where the waybill is meant) instead of receipt/квитанція/чек; type names are `documentTypes.{waybill,quote,invoice,act,sales_receipt,packing_list,return_note}` (the sales receipt is "Товарний чек" / "Sales receipt"; never name a document "cash/касовий"), requisite labels `documentFields.{seller,buyer,details}.*`, document UI `documents.*`. Code identifiers keep the `receipt*` names. `avgOrderValue` ("Середній чек") is a retail term and stays.
 
@@ -769,8 +774,8 @@ const { loading, handleUpgrade, handleManage } = useCheckout()
 ```
 
 **Flow:**
-1. Call `subscriptionApi.checkout(plan)` → backend creates a Creem checkout
-2. Backend returns `checkoutUrl`
+1. Call `subscriptionApi.checkout(plan, discountCode?)` → backend creates a Creem checkout; a stored promo code (`readPromoCode()`) goes along as `discountCode`
+2. Backend returns `{ checkoutUrl, discountApplied }`. With a code sent and `discountApplied: false`, the stored code is forgotten and an error toast (`billing.promoNotApplied`, role `alert`) stays for 5 s before the redirect, so nobody reaches the payment page expecting a discount
 3. `window.location.assign(checkoutUrl)` — the checkout replaces the tab (a popup after an await would be blocked); the button stays busy until the tab unloads
 4. User pays on Creem's page; Creem returns them to `/settings?tab=subscription`
 5. The plan changes when the backend receives the webhook, not on return
@@ -785,6 +790,7 @@ answers with the status after the change, which replaces the `["subscription","s
 data, so every plan lock follows at once. `components/subscription/PlanCards.tsx` decides the
 button of each plan card ("Switch to <plan>"):
 
+- the own trial (`isTrialActive`, no live subscription): no card is "current", both paid cards read "Buy <plan>" (`billing.buyPlan`) and open the checkout, the Free card offers nothing, and the Start card notes the trial end (`trial.cardNote`). Never `changePlan`: the stored plan is still Free;
 - no live subscription: a higher paid plan opens the checkout (`handleUpgrade`);
 - `active` / `trialing` (`canChangePlan`): every other paid plan switches the subscription, and
   the Free card cancels it;
@@ -831,6 +837,46 @@ Forms never open the upgrade dialog themselves: their focus trap cannot hold a s
 The template carousel owns its upgrade dialog and stops its key listener while it is open.
 The hint on a locked template names the plan that really includes it (`templateIds` per plan in the
 catalog, compared with the backend by `locale-parity`).
+
+### Orders: repeat for a month
+
+`components/orders/` holds the "Repeat for a month" flow (`POST /orders/:id/repeat`, see
+business-logic.md "Repeat order"). `RepeatLastMonthButton` (Orders list header and dashboard) picks
+the newest non-cancelled order of last month, else the newest one, and opens `RepeatOrderDialog`;
+the order actions menu, row actions and `OrderDetails` open the same dialog for one order.
+`useRepeatPreview` shows stock per line (from the product endpoint), which documents the plan
+allows, what the retention cap would replace and the suggested act period (`previousMonthOf`: the
+whole previous calendar month in the document time zone). `useRepeatSubmit` posts the repeat, then
+the invoice, then the act, one after the other, and always lands on the new order; a document that
+failed shows there with its Retry. A document the plan locks shows a "start trial" link only when
+`useSubscription()` reports `trial.status === "available"`; otherwise, including while it loads,
+the row shows "Upgrade to Start". Both links point to `SUBSCRIPTION_TAB_PATH`
+(`/settings?tab=subscription`), where `Layout`'s `TrialBanner` offers the trial to an eligible
+account. Spec: `e2e/order-repeat.spec.mjs`.
+
+### Start trial and promo codes
+
+`GET /subscription/status` sends the **effective** `plan` ("pro" = Start while the own 14-day
+trial runs), so every lock and limit above follows the trial without change. `paidPlan` (the
+stored plan) and `trial` (`{status:"active", endsAt}` / `{status:"available"}` /
+`{status:"unavailable"}` / null) are parsed by `parseSubscriptionStatus`; an API that predates
+them gives `paidPlan = plan` and `trial = null`, and an unknown trial state reads as null (nothing
+is promised on a guess). Selling reads the stored plan: `canSellPlan` checks `paidPlan === "free"`,
+so a trial account still buys through the checkout (`?checkout=` prompt, refusal "pay" link,
+upgrade dialog, plan cards).
+
+| Piece | Role |
+|---|---|
+| `components/subscription/TrialBanner.tsx` | Mounted in `Layout` under the offline banner. Active trial (every page): days left (plural keys `trial.active.daysLeft_*`, warning style from 3 days), the end date, the Free retention note (`trial.active.retentionNote`: after the trial each new document can remove the oldest one over the Free per-type limit, or its file) and "Buy Start" when billing is on. `available` (dashboard and settings only): "Try Start free for 14 days", no card, and a start button. `unavailable` (same pages): a plain note, no buttons. Nothing for null or an unknown status |
+| `components/subscription/trial.ts` | `useStartTrial()` posts `POST /subscription/trial` and puts the answered status into `["subscription","status"]`; 409 `TRIAL_UNAVAILABLE` / `TRIAL_NOT_ELIGIBLE` toast `trial.errors.*` and reload the status, 429 shows the server's wait. `trialDaysLeft(endsAt)` counts a started day as one |
+| `hooks/usePlanIntentOffer.tsx` | A stored Start intent during the trial shows `trial.intentCovered` (data-testid `plan-intent-trial`) on the dashboard instead of the offer, opens no checkout dialog and keeps the intent for after the trial. A Pro intent is still offered. A paid stored plan or a live subscription clears both the intent and the promo code |
+| `components/layout/SidebarUser.tsx`, Settings → Subscription | The badge reads "Start · trial"; the current-plan card adds `trial.settingsNote` (no card, nothing charged) |
+| `lib/plan-intent.ts` | Promo code: `savePromoCodeFromSearch` / `readPromoCode` / `clearPromoCode`, key `rm.promoCode`, 7 days, only codes matching `^[A-Za-z0-9_.-]{1,64}$` (the backend's `discountCode` rule); a malformed `?promo=` leaves the stored code alone. Logging out does not clear it |
+
+While a code is stored, Settings → Subscription says it will be applied at checkout
+(`billing.promoPending`). Copy lives in the top-level `trial` and `billing` locale namespaces.
+Tests: `e2e/trial-banner.spec.mjs`,
+the trial and promo cases in `e2e/plan-intent.spec.mjs` and `checkTrial` in `e2e/plan-gating.spec.mjs`.
 
 **useSubscription hook** (`hooks/useSubscription.ts`):
 - Fetches current plan + usage (e.g., orders count)

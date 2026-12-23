@@ -46,3 +46,14 @@ export interface EmailProvider {
   /** Never rejects: every failure is reported as an outcome. */
   send(request: ProviderSendRequest): Promise<ProviderOutcome>;
 }
+
+/** RFC 8058 one-click unsubscribe headers, or null when the message carries no unsubscribe URL. */
+export function listUnsubscribeHeaders(
+  message: EmailMessage,
+): Readonly<Record<string, string>> | null {
+  if (!message.listUnsubscribeUrl) return null;
+  return {
+    "List-Unsubscribe": `<${message.listUnsubscribeUrl}>`,
+    "List-Unsubscribe-Post": "List-Unsubscribe=One-Click",
+  };
+}

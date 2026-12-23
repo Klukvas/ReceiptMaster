@@ -11,6 +11,8 @@ import { SubscriptionController } from "../subscription/subscription.controller"
 import { SubscriptionService } from "../subscription/subscription.service";
 import { UserSubscription } from "../subscription/entities/user-subscription.entity";
 import { JwtAuthGuard } from "../users/guards/jwt-auth.guard";
+import { UserThrottlerGuard } from "../../common/guards/user-throttler.guard";
+import { TrialService } from "../subscription/trial/trial.service";
 import { GlobalExceptionFilter } from "../../common/filters/GlobalExceptionFilter";
 
 describe("billing disabled HTTP boundary", () => {
@@ -19,6 +21,11 @@ describe("billing disabled HTTP boundary", () => {
     findOne: jest.fn(),
     update: jest.fn(),
     createQueryBuilder: jest.fn(),
+  };
+  const trials = {
+    grant: jest
+      .fn()
+      .mockResolvedValue({ outcome: "granted", endsAt: new Date() }),
   };
   const paidStatus = {
     plan: "business",
@@ -43,9 +50,12 @@ describe("billing disabled HTTP boundary", () => {
           provide: SubscriptionService,
           useValue: { getStatus: async () => paidStatus },
         },
+        { provide: TrialService, useValue: trials },
       ],
     })
       .overrideGuard(ThrottlerGuard)
+      .useValue({ canActivate: () => true })
+      .overrideGuard(UserThrottlerGuard)
       .useValue({ canActivate: () => true })
       .overrideGuard(JwtAuthGuard)
       .useValue({
@@ -89,4 +99,23 @@ describe("billing disabled HTTP boundary", () => {
       expect(repository.createQueryBuilder).not.toHaveBeenCalled();
     },
   );
+  it("refuses a malformed promo code before reaching billing", async () => {
+    for (const discountCode of ["", "with space", "x".repeat(65), "<script>"]) {
+      const response = await request(app.getHttpServer())
+        .post("/subscription/checkout")
+        .send({ plan: "pro", discountCode });
+      expect(response.status).toBe(400);
+    }
+    expect(repository.findOne).not.toHaveBeenCalled();
+  });
+  it("starts the own trial whether or not payments are on", async () => {
+    const response = await request(app.getHttpServer()).post(
+      "/subscription/trial",
+    );
+    expect(response.status).toBe(200);
+    expect(trials.grant).toHaveBeenCalledWith(
+      "11111111-1111-4111-8111-111111111111",
+      expect.any(String),
+    );
+  });
 });

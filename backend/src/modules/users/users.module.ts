@@ -16,6 +16,7 @@ import { PasswordResetService } from "./password-reset.service";
 import { PasswordResetStore } from "./password-reset-store";
 import { passwordResetRedisProvider } from "./password-reset-redis";
 import { WelcomeEmailService } from "./welcome-email.service";
+import { TrialModule } from "../subscription/trial/trial.module";
 
 @Module({
   imports: [
@@ -23,6 +24,8 @@ import { WelcomeEmailService } from "./welcome-email.service";
     TypeOrmModule.forFeature([User, RefreshToken, AuditLog]),
     PassportModule,
     EmailModule,
+    // The trial alone, not SubscriptionModule: registration needs only the grant.
+    TrialModule,
     JwtModule.registerAsync({
       imports: [ConfigModule],
       useFactory: async (configService: ConfigService) => ({

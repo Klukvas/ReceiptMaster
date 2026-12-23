@@ -21,6 +21,7 @@ import {
 } from "../modules/receipts/entities/receipt.entity";
 import { publicToolWireSchema } from "../modules/receipts/public-tools/tool-request.schema";
 import { TEMPLATE_METADATA } from "../modules/receipts/templates/metadata";
+import type { PlanFeature } from "../modules/subscription/config/plans.config";
 import type { SharedSchemaName } from "./api-docs.decorators";
 import { OpenApiSchema, zodComponents } from "./zod-openapi";
 
@@ -153,7 +154,124 @@ export const signoffStateSchema = z.object({
   stamp: signoffImageSchema.nullable(),
 });
 
+const planName = z.enum(["free", "pro", "business"]);
+const planFeatureNames = [
+  "analytics",
+  "profit",
+  "csvExport",
+  "logo",
+  "signoff",
+  "customNumbering",
+  "autoReceipt",
+  "suppliers",
+  "stockInsights",
+] as const satisfies readonly PlanFeature[];
+
+/** Mirrors `PlanLimits`; a unit test parses every plan's limits with it. */
+export const planLimitsSchema = z.object({
+  maxProducts: z.number().int().nullable(),
+  maxOrdersPerMonth: z.number().int().nullable(),
+  maxRecipients: z.number().int().nullable(),
+  allowedTemplateIds: z.array(z.string()).nullable(),
+  allowedDocumentTypes: z
+    .array(
+      z.enum([
+        "waybill",
+        "invoice",
+        "quote",
+        "act",
+        "sales_receipt",
+        "packing_list",
+        "return_note",
+      ]),
+    )
+    .nullable(),
+  documentsRetainedPerType: z.number().int().nullable(),
+  maxPresets: z.number().int(),
+  analyticsHistoryDays: z.number().int().nullable(),
+  hasAttribution: z.boolean(),
+  features: z.object(
+    Object.fromEntries(
+      planFeatureNames.map((name) => [name, z.boolean()]),
+    ) as Record<(typeof planFeatureNames)[number], z.ZodBoolean>,
+  ),
+});
+
+/** Mirrors `TrialStatus` in `subscription/trial/trial-state.ts`. */
+export const trialStatusSchema = z
+  .discriminatedUnion("status", [
+    z.object({
+      status: z.literal("active"),
+      endsAt: z
+        .string()
+        .datetime()
+        .describe("When the trial ends; the account is back on Free then"),
+    }),
+    z.object({ status: z.literal("available") }),
+    z.object({ status: z.literal("unavailable") }),
+  ])
+  .nullable()
+  .describe(
+    "active: the own Start trial runs on this free account. available: never trialled and never paid, POST /subscription/trial would start it. unavailable: never trialled and never paid, but trials are switched off or the daily or this client's IP limit refuses a grant now. null: nothing to offer (paid plan, trial already used, or a paid subscription now or before)",
+  );
+
+/** Mirrors `SubscriptionStatus` in `subscription.service.ts`. */
+export const subscriptionStatusSchema = z.object({
+  plan: planName.describe(
+    "The effective plan every check enforces: pro (Start) during the own trial",
+  ),
+  paidPlan: planName.describe(
+    "The stored plan billing works from; free during the own trial",
+  ),
+  trial: trialStatusSchema,
+  usage: z.object({
+    productsCount: z.number().int(),
+    ordersThisMonth: z.number().int(),
+    recipientsCount: z.number().int(),
+  }),
+  limits: planLimitsSchema.describe("The effective plan's limits and features"),
+  billingStatus: z
+    .enum([
+      "active",
+      "trialing",
+      "past_due",
+      "scheduled_cancel",
+      "paused",
+      "canceled",
+    ])
+    .nullable(),
+  currentPeriodEnd: z.string().datetime().nullable(),
+  hasBillingSubscription: z.boolean(),
+});
+
+/** Documentation twin of `CheckoutDto`. */
+export const checkoutRequestSchema = z.object({
+  plan: z.enum(["pro", "business"]),
+  discountCode: z
+    .string()
+    .regex(/^[A-Za-z0-9_.-]{1,64}$/)
+    .optional()
+    .describe(
+      "Creem promo code; a code Creem refuses never blocks the checkout (see discountApplied)",
+    ),
+});
+
+/** Components registered beside the named ones; their routes reference them by name. */
+const BILLING_SCHEMAS = {
+  SubscriptionStatus: subscriptionStatusSchema,
+  CheckoutRequest: checkoutRequestSchema,
+  CheckoutResponse: z.object({
+    checkoutUrl: z.string().describe("https URL of the Creem-hosted checkout"),
+    discountApplied: z
+      .boolean()
+      .describe(
+        "true when Creem accepted discountCode; false when none was sent or Creem refused it and the checkout was created without it",
+      ),
+  }),
+};
+
 export const SHARED_SCHEMAS = {
+  ...BILLING_SCHEMAS,
   ApiErrorResponse: z.object({
     error: z.union([z.string(), z.array(z.string())]),
     errorCode: z.string(),

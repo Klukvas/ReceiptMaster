@@ -57,8 +57,23 @@ export type BillingStatus =
   | "paused"
   | "canceled";
 
+/**
+ * The own 14-day Start trial. `available`: never trialled and never paid, a trial can be
+ * started; `unavailable`: the same account, but a start is refused right now (switched off
+ * or a limit reached); null: nothing to offer (paid plan, trial used, or paid before).
+ */
+export type TrialState =
+  | { status: "active"; endsAt: string }
+  | { status: "available" }
+  | { status: "unavailable" }
+  | null;
+
 export interface SubscriptionStatus {
+  /** The plan every check enforces: "pro" (Start) while the own trial runs. */
   plan: PlanName;
+  /** The stored plan; checkout and plan changes work from it. */
+  paidPlan: PlanName;
+  trial: TrialState;
   usage: SubscriptionUsage;
   limits: SubscriptionLimits;
   billingStatus: BillingStatus | null;
@@ -214,6 +229,27 @@ const parseLimits = (raw: Json): SubscriptionLimits => {
   };
 };
 
+const isDateString = (value: unknown): value is string =>
+  typeof value === "string" && Number.isFinite(Date.parse(value));
+
+/**
+ * Missing (an API that predates trials) or null means nothing to offer. A trial state this
+ * build does not know (a newer server) is also treated as nothing to offer: the UI then
+ * neither sells nor promises a trial on a guess.
+ */
+const parseTrial = (value: unknown): TrialState => {
+  if (value === undefined || value === null) return null;
+  if (!isRecord(value)) throw new MalformedStatusError("trial");
+  if (value.status === "active") {
+    if (!isDateString(value.endsAt))
+      throw new MalformedStatusError("trial.endsAt");
+    return { status: "active", endsAt: value.endsAt };
+  }
+  if (value.status === "available" || value.status === "unavailable")
+    return { status: value.status };
+  return null;
+};
+
 /**
  * The status as the UI reads it, built field by field from an untrusted body. A missing
  * limit is filled with "not restricted", so nothing is locked on a guess and the server
@@ -225,6 +261,9 @@ export const parseSubscriptionStatus = (raw: unknown): SubscriptionStatus => {
   const usage = section(raw, "usage");
   return {
     plan: raw.plan,
+    // Before trials existed the effective plan was the stored one.
+    paidPlan: read(raw, "paidPlan", isPlanName, raw.plan),
+    trial: parseTrial(raw.trial),
     usage: {
       productsCount: read(usage, "productsCount", isCount, 0),
       ordersThisMonth: read(usage, "ordersThisMonth", isCount, 0),
@@ -242,20 +281,43 @@ export const parseSubscriptionStatus = (raw: unknown): SubscriptionStatus => {
   };
 };
 
+export interface CheckoutResult {
+  checkoutUrl: string;
+  discountApplied: boolean;
+}
+
+const parseCheckoutResult = (raw: unknown): CheckoutResult => {
+  if (!isRecord(raw) || typeof raw.checkoutUrl !== "string" || !raw.checkoutUrl)
+    throw new Error("Malformed checkout response: checkoutUrl");
+  // An API that predates promo codes does not send the flag: no code was applied.
+  return {
+    checkoutUrl: raw.checkoutUrl,
+    discountApplied: raw.discountApplied === true,
+  };
+};
+
 export const subscriptionApi = {
   getStatus: async (): Promise<SubscriptionStatus> => {
     const response = await api.get<unknown>("/subscription/status");
     return parseSubscriptionStatus(response.data);
   },
 
+  /** `discountApplied` is false when no code was sent or Creem refused it (full price). */
   checkout: async (
     plan: "pro" | "business",
-  ): Promise<{ checkoutUrl: string }> => {
-    const response = await api.post<{ checkoutUrl: string }>(
-      "/subscription/checkout",
-      { plan },
-    );
-    return response.data;
+    discountCode?: string,
+  ): Promise<CheckoutResult> => {
+    const response = await api.post<unknown>("/subscription/checkout", {
+      plan,
+      ...(discountCode ? { discountCode } : {}),
+    });
+    return parseCheckoutResult(response.data);
+  },
+
+  /** Starts the own trial; answers with the status after it, like the plan changes below. */
+  startTrial: async (): Promise<SubscriptionStatus> => {
+    const response = await api.post<unknown>("/subscription/trial");
+    return parseSubscriptionStatus(response.data);
   },
 
   portal: async (): Promise<{ url: string }> => {
@@ -290,11 +352,22 @@ export const hasLiveSubscription = (
 ): boolean =>
   !!status?.hasBillingSubscription && status.billingStatus !== "canceled";
 
+/** The own trial is running: the account is on Start without paying for it. */
+export const isTrialActive = (
+  status: MaybeStatus,
+): status is SubscriptionStatus & {
+  trial: { status: "active"; endsAt: string };
+} => status?.trial?.status === "active";
+
+/**
+ * A plan is sold to an account that pays for nothing yet. It reads the stored plan, so an
+ * account inside its trial (shown as Start) still buys through the checkout.
+ */
 export const canSellPlan = (
   status: MaybeStatus,
   billingEnabled: boolean,
-): status is SubscriptionStatus & { plan: "free" } =>
-  billingEnabled && status?.plan === "free" && !hasLiveSubscription(status);
+): status is SubscriptionStatus =>
+  billingEnabled && status?.paidPlan === "free" && !hasLiveSubscription(status);
 
 /** The plan can be switched or the subscription cancelled only while it renews normally. */
 export const canChangePlan = (

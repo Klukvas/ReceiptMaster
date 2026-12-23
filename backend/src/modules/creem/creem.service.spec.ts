@@ -32,6 +32,7 @@ const makeSubscription = (
     creem_status: null,
     creem_event_at: null,
     current_period_end: null,
+    trial_ends_at: null,
     ...overrides,
   }) as UserSubscription;
 
@@ -72,9 +73,10 @@ function setup(configOverrides: ConfigValues = {}, isConfigured = true) {
   };
   const client = {
     isConfigured: jest.fn().mockReturnValue(isConfigured),
-    createCheckout: jest
-      .fn()
-      .mockResolvedValue("https://checkout.creem.io/ch_1"),
+    createCheckout: jest.fn().mockResolvedValue({
+      checkoutUrl: "https://checkout.creem.io/ch_1",
+      discountApplied: false,
+    }),
     createPortalLink: jest
       .fn()
       .mockResolvedValue("https://creem.io/my-orders/login/abc"),
@@ -112,13 +114,53 @@ describe("CreemService checkout", () => {
 
     await expect(
       service.createCheckout(USER_ID, USER_EMAIL, "business"),
-    ).resolves.toEqual({ checkoutUrl: "https://checkout.creem.io/ch_1" });
+    ).resolves.toEqual({
+      checkoutUrl: "https://checkout.creem.io/ch_1",
+      discountApplied: false,
+    });
     expect(client.createCheckout).toHaveBeenCalledWith({
       productId: BUSINESS_PRODUCT,
       userId: USER_ID,
       customerEmail: USER_EMAIL,
       successUrl: "https://app.example.test/settings?tab=subscription",
+      discountCode: undefined,
     });
+  });
+
+  it("passes a promo code through and reports whether Creem applied it", async () => {
+    const { service, client } = setup();
+    client.createCheckout.mockResolvedValue({
+      checkoutUrl: "https://checkout.creem.io/ch_2",
+      discountApplied: true,
+    });
+
+    await expect(
+      service.createCheckout(USER_ID, USER_EMAIL, "pro", "LAUNCH-50"),
+    ).resolves.toEqual({
+      checkoutUrl: "https://checkout.creem.io/ch_2",
+      discountApplied: true,
+    });
+    expect(client.createCheckout).toHaveBeenCalledWith(
+      expect.objectContaining({
+        productId: PRO_PRODUCT,
+        discountCode: "LAUNCH-50",
+      }),
+    );
+  });
+
+  it("lets a free account inside its own trial buy: the trial is no subscription", async () => {
+    const { service, repository, client } = setup();
+    repository.findOne.mockResolvedValue(
+      makeSubscription({
+        trial_ends_at: new Date(Date.now() + 7 * 86_400_000),
+      }),
+    );
+
+    await service.createCheckout(USER_ID, USER_EMAIL, "pro");
+
+    expect(client.createCheckout).toHaveBeenCalledWith(
+      expect.objectContaining({ productId: PRO_PRODUCT }),
+    );
   });
 
   it.each(["active", "trialing", "past_due", "scheduled_cancel", "paused"])(
@@ -259,10 +301,74 @@ describe("CreemService activation events", () => {
           plan: "pro",
           current_period_end: new Date(PERIOD_END),
           creem_event_at: new Date(EVENT_AT),
+          trial_ends_at: expect.any(Function),
         },
       );
     },
   );
+
+  describe("the own Start trial", () => {
+    const trialSql = (repository: { update: jest.Mock }) => {
+      const changes = repository.update.mock.calls[0][1];
+      return typeof changes.trial_ends_at === "function"
+        ? changes.trial_ends_at()
+        : changes.trial_ends_at;
+    };
+
+    it("marks the trial used by the first payment, keeping an end already set", async () => {
+      const { service, repository } = setup();
+
+      await service.handleWebhookEvent(
+        event("checkout.completed", {
+          id: "ch_1",
+          product: { id: PRO_PRODUCT },
+          customer: { id: "cust_1" },
+          metadata: { userId: USER_ID },
+          subscription: subscriptionPayload(),
+        }),
+      );
+
+      // COALESCE keeps a running trial's end and stamps "now" on one never trialled.
+      expect(trialSql(repository)).toBe('COALESCE("trial_ends_at", now())');
+    });
+
+    it("applies a payment made during the trial: the paid plan wins", async () => {
+      const { service, repository } = setup();
+      repository.findOne.mockResolvedValue(
+        makeSubscription({
+          trial_ends_at: new Date(Date.now() + 5 * 86_400_000),
+        }),
+      );
+
+      await service.handleWebhookEvent(
+        event("subscription.paid", subscriptionPayload()),
+      );
+
+      expect(repository.update).toHaveBeenCalledWith(
+        { id: "row-1" },
+        expect.objectContaining({
+          plan: "pro",
+          creem_status: "active",
+          creem_subscription_id: "sub_1",
+        }),
+      );
+      expect(trialSql(repository)).toBe('COALESCE("trial_ends_at", now())');
+    });
+
+    it("marks the trial used on every activation, renewals included", async () => {
+      const { service, repository } = setup();
+      repository.findOne.mockResolvedValue(linked());
+
+      await service.handleWebhookEvent(
+        event(
+          "subscription.paid",
+          subscriptionPayload({ metadata: undefined }),
+        ),
+      );
+
+      expect(trialSql(repository)).toBe('COALESCE("trial_ends_at", now())');
+    });
+  });
 
   it("resolves the business plan and keeps a trial marked as trialing", async () => {
     const { service, repository } = setup();
@@ -668,6 +774,10 @@ describe("CreemService downgrade cron", () => {
       creem_customer_id: null,
       current_period_end: null,
     });
+    // trial_ends_at is left in place too: a paid account stays trial-consumed on free.
+    expect(queryBuilder.set.mock.calls[0][0]).not.toHaveProperty(
+      "trial_ends_at",
+    );
     expect(queryBuilder.where).toHaveBeenCalledWith(
       "creem_status IN (:...statuses)",
       { statuses: ["canceled", "paused"] },

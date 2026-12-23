@@ -171,6 +171,16 @@ export async function run(results = new Results("signup attribution and public a
   });
 
   await fixture({}, async (page, register) => {
+    const path = "/uk/it-fop";
+    await visit(page, path + "?utm_source=google&utm_medium=cpc&utm_campaign=it-fop");
+    await page.locator('main a[href*="auth=register"]').first().click();
+    const body = await register();
+    results.check("IT-FOP landing CTA sends its first-touch campaign", isDeepStrictEqual(body.attribution, {
+      landingPath: path, utmSource: "google", utmMedium: "cpc", utmCampaign: "it-fop",
+    }));
+  });
+
+  await fixture({}, async (page, register) => {
     await visit(page, "/uk?auth=register");
     await page.evaluate((key) => localStorage.setItem(key, JSON.stringify({
       at: Date.now(), landingPath: "/r/private?token=hidden", referrerOrigin: "bad url",
@@ -203,7 +213,7 @@ export async function run(results = new Results("signup attribution and public a
   }
 
   await fixture({}, async (page, _register, state) => {
-    for (const path of ["/#pricing", "/uk", "/ru", "/tools", "/tools/suma-propysom",
+    for (const path of ["/#pricing", "/uk", "/ru", "/uk/it-fop", "/tools", "/tools/suma-propysom",
       "/blog", "/blog/markup-vs-margin", "/blog/markup-vs-margin-uk",
       "/terms", "/privacy", "/refund-policy", "/cookie-policy"]) {
       const before = state.requests.filter((r) => r === "GET /public-config").length;

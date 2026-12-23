@@ -1843,5 +1843,79 @@
     "link": "Share a document link",
     "done": "Completed",
     "pending": "To do"
+  },
+  "trial": {
+    "regionLabel": "{{plan}} trial",
+    "badge": "trial",
+    "active": {
+      "daysLeft_one": "{{plan}} trial: {{count}} day left",
+      "daysLeft_other": "{{plan}} trial: {{count}} days left",
+      "endsToday": "Your {{plan}} trial ends today",
+      "endsOn": "Free until {{date}}. Then the account goes back to Free and your data stays.",
+      "retentionNote": "After the trial, Free keeps the latest {{limit}} documents of each type: each new document can remove the oldest one over that limit, or its file."
+    },
+    "offer": {
+      "title": "Try {{plan}} free for 14 days",
+      "description": "No card needed. All document types, analytics, your logo and more. When it ends you are back on Free and your data stays.",
+      "start": "Start free trial"
+    },
+    "unavailable": "The free {{plan}} trial is not available right now. Your Free plan works as before.",
+    "started": "Your {{plan}} trial has started",
+    "errors": {
+      "unavailable": "The trial is not available right now. Please try again later.",
+      "notEligible": "This account can no longer start a trial.",
+      "generic": "Could not start the trial. Please try again."
+    },
+    "cardNote": "Free trial until {{date}}",
+    "settingsNote": "Free trial until {{date}}. No card on file, nothing will be charged.",
+    "intentCovered": "Your chosen {{plan}} plan is already on: free trial until {{date}}."
+  },
+  "billing": {
+    "buyPlan": "Buy {{plan}}",
+    "promoNotApplied": "Promo code {{code}} was not accepted. The checkout will be at the full price.",
+    "promoPending": "Promo code {{code}} will be applied at checkout."
+  },
+  "emailPrefs": {
+    "sectionTitle": "Email notifications",
+    "trialRemindersLabel": "Service reminders about the trial ending",
+    "trialRemindersHint": "Emails about payments and account security are always sent.",
+    "trialRemindersOn": "Trial reminders turned on",
+    "trialRemindersOff": "Trial reminders turned off",
+    "loadError": "Could not load your email settings.",
+    "saveError": "Could not save your email settings. Try again.",
+    "retry": "Try again",
+    "unsubscribeTitle": "Email settings",
+    "unsubscribeSaving": "Saving…",
+    "unsubscribeDoneBody": "If this link was valid, reminders about your trial ending are now switched off.",
+    "unsubscribeDoneHelp": "Emails about payments and account security still arrive. You can turn reminders back on in your profile.",
+    "unsubscribeError": "We could not save this right now. Check your connection and try again.",
+    "openProfile": "Open your profile"
+  },
+  "repeatOrder": {
+    "menuItem": "Repeat",
+    "lastMonthButton": "Repeat last month",
+    "title": "Repeat order {{number}}",
+    "intro": "A new order for {{recipient}} with the same products, quantities and prices. It gets its own number and today's date and is confirmed right away.",
+    "linesTitle": "What will be copied",
+    "total": "Total",
+    "inStock_one": "{{count}} in stock",
+    "inStock_other": "{{count}} in stock",
+    "notEnough": "Only {{available}} in stock, {{needed}} needed",
+    "productDeleted": "This product was deleted, so the order cannot be repeated",
+    "topUpOne": "{{available}} of {{name}} in stock — add {{missing}} and repeat",
+    "topUpMany_one": "Add the missing units of {{count}} product to stock and repeat",
+    "topUpMany_other": "Add the missing units of {{count}} products to stock and repeat",
+    "shortfallBlocked": "Without adding stock there is not enough to repeat this order.",
+    "documentsTitle": "Documents",
+    "invoiceRow": "Invoice: issued with a new number",
+    "actRow": "Act of completed work: issued with a new number for this period",
+    "documentLocked": "{{type}} is not in your plan",
+    "startTrial": "Start a free trial",
+    "upgradePlan": "Upgrade to {{plan}}",
+    "retentionReplaces": "Your plan keeps {{limit}} documents of this type: the new {{type}} replaces the oldest one, {{number}}.",
+    "retentionUnknown": "Your plan may remove the oldest {{type}} to make room for the new one.",
+    "submit": "Repeat",
+    "done": "Order {{number}} created with its documents",
+    "documentFailed": "The order was created, but the {{type}} was not issued: {{reason}}. To retry, press “Create: {{type}}” on the order."
   }
 }

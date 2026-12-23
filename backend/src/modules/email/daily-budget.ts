@@ -3,10 +3,14 @@ import type { EmailKind, EmailProviderName } from "./email.types";
 /**
  * Share of a provider's daily cap each kind may use. Registration is unverified, so welcome
  * mail stops at half the cap and can never spend the allowance password resets depend on.
+ * Lifecycle reminders come from a scan that could match many accounts at once, so they stop
+ * at 30% and a backlog never eats into password resets either.
  */
 export const BUDGET_SHARE: Readonly<Record<EmailKind, number>> = {
   password_reset: 1,
   welcome: 0.5,
+  trial_ending: 0.3,
+  payment_failed: 0.3,
 };
 
 const utcDayOf = (now: number): string =>

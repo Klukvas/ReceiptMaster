@@ -1,6 +1,6 @@
 # ReceiptMaster — Agent Context
 
-**Last Updated:** 2026-12-22
+**Last Updated:** 2026-12-23
 
 Start here. This folder is the engineering context set for **AI coding agents** working on
 ReceiptMaster. Read the one or two documents relevant to your task (routing table below) — you
@@ -37,12 +37,16 @@ Multi-tenancy is enforced by `user_id` scoping **plus** post-auth tenant context
 |---|---|
 | A backend module, guard, interceptor, job, auth, tenancy, "how do we do X in Nest" | [**backend-patterns.md**](./backend-patterns.md) |
 | A domain flow — orders, receipt/PDF generation, billing, subscriptions, notifications | [**business-logic.md**](./business-logic.md) |
-| Calling / changing an HTTP endpoint (all 115 HTTP operations, 114 on 86 paths in the OpenAPI contract, request/response shapes, webhooks) | [**api-reference.md**](./api-reference.md) |
+| Calling / changing an HTTP endpoint (all 121 HTTP operations, 120 on 91 paths in the OpenAPI contract, request/response shapes, webhooks) | [**api-reference.md**](./api-reference.md) |
 | Sentry initialization, unexpected 5xx capture, EU DSNs and event filtering | [Sentry error reporting](./backend-patterns.md#sentry-error-reporting) |
 | `GET /api/v1/public-config`, browser settings and caching | [Public runtime configuration](./backend-patterns.md#public-runtime-configuration) |
 | Integration env variables, release overrides, attribution activation and rotation | [Integration environment variables](./backend-patterns.md#integration-environment-variables) |
 | Operator Telegram bot and chat configuration | [Operator Telegram alerts](./backend-patterns.md#operator-telegram-alerts) |
 | Transactional email (Resend/Brevo failover, dormant mode), password reset, welcome email, email change with the current password | [backend-patterns.md](./backend-patterns.md) ("Transactional email"), [business-logic.md](./business-logic.md) (user management), [api-reference.md](./api-reference.md) (`/auth/password-reset/*`), [frontend.md](./frontend.md) (`/forgot-password`, `/reset-password`) |
+| 14-day Start trial and promo codes (`subscription/trial/`: grant, per-IP and daily caps, `POST /subscription/trial`; `TrialBanner`) | [backend-patterns.md](./backend-patterns.md#own-start-trial-settings), [business-logic.md](./business-logic.md) (billing and entitlements), [API](./api-reference.md#start-trial), [frontend.md](./frontend.md#start-trial-and-promo-codes) |
+| Lifecycle emails (`email/lifecycle/`: trial-ending and failed-payment scan, dormant), `/email/preferences`, `/email/unsubscribe` and the `/unsubscribe` page | [backend-patterns.md](./backend-patterns.md#lifecycle-emails-emaillifecycle), [business-logic.md](./business-logic.md) (user management), [API](./api-reference.md#unsubscribe-from-trial-reminders), [frontend.md](./frontend.md) (`/unsubscribe`) |
+| Repeat an order for a month (`POST /orders/:id/repeat`, then invoice and act) | [business-logic.md](./business-logic.md#repeat-order-повторити-за-місяць), [API](./api-reference.md#repeat-order), [frontend.md](./frontend.md#orders-repeat-for-a-month) |
+| `/uk/it-fop` landing for IT sole proprietors (prerendered, Ukrainian only) | [frontend.md](./frontend.md) ("Prerendered pages") |
 | Anonymous invoice, act, primary waybill, sales receipt and quote generators (`receipts/public-tools/`) | [API contract](./api-reference.md#public-tools), [rendering and limits](./backend-patterns.md), [document rules](./business-logic.md) |
 | Ukrainian tool directory and `/tools/vydatkova-nakladna`, PDF forms and blog links | [Frontend routes and prerendering](./frontend.md), [public tools API](./api-reference.md#public-tools) |
 | Any frontend work — pages, localized landing routes, prerendering and sitemap generation, data fetching, hooks, contexts, checkout, i18n, order documents (standard and primary waybill/quote/invoice/act/sales receipt/packing list/return note), requisites forms, the `/documents` list, document numbering and signature/stamp settings | [**frontend.md**](./frontend.md) |
@@ -60,9 +64,11 @@ market/
 │   ├── db/roles/            # production role scripts + rollout runbook (README.md)
 │   └── src/
 │       ├── main.ts, app.module.ts
-│       ├── modules/         # orders, products, receipts, recipients, settings,
-│       │                    #   subscription, suppliers, users, creem, telegram,
-│       │                    #   email (provider failover; imports no domain module)
+│       ├── modules/         # orders (incl. order repeat), products, receipts, recipients,
+│       │                    #   settings, subscription (trial/ = 14-day Start trial and caps),
+│       │                    #   suppliers, users, creem, telegram, email (provider failover;
+│       │                    #   imports no domain module; lifecycle/ = trial and failed-payment
+│       │                    #   emails, preferences, unsubscribe)
 │       ├── common/          # guards, interceptors, filters, pipes, subscribers,
 │       │                    #   tenancy (ALS/interceptor/query runners), idempotency (keyed creates),
 │       │                    #   middleware, services, utils, entities, dto
@@ -71,9 +77,11 @@ market/
 ├── frontend/                # React app
 │   ├── src/
 │   │   ├── main.tsx, App.tsx (routing + providers)
-│   │   ├── pages/           # public and dashboard routes, including DocumentsPage at /documents
+│   │   ├── pages/           # public and dashboard routes, including DocumentsPage at /documents,
+│   │   │                    #   UnsubscribePage at /unsubscribe, ItFopLandingPage at /uk/it-fop
 │   │   │   └── tools/       # directory and eight tools, including WaybillToolPage and Ukrainian content
-│   │   ├── components/      # per-feature UI; documents/ = /documents page, settings/ = document editor, numbering, signoff
+│   │   ├── components/      # per-feature UI; documents/ = /documents page, settings/ = document editor, numbering, signoff,
+│   │   │                    #   orders/ = order list and the repeat-for-a-month dialog, subscription/ = TrialBanner
 │   │   ├── services/        # OrderService, ReceiptService
 │   │   ├── lib/             # api.ts (Axios client + interceptors), auth-session.ts
 │   │   │                    #   (cross-tab refresh outcome), api-errors.ts, profit.ts
