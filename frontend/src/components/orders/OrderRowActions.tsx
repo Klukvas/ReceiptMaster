@@ -1,6 +1,7 @@
-import React from"react";
-import { Eye } from"lucide-react";
+import React, { useState } from"react";
+import { Eye, Repeat } from"lucide-react";
 import { OrderActionsMenu } from"./OrderActionsMenu";
+import { RepeatOrderDialog } from"./RepeatOrderDialog";
 import { useTranslation } from"../../hooks/useTranslation";
 import type { Order } from"../../lib/api";
 
@@ -30,6 +31,7 @@ export const OrderRowActions: React.FC<OrderRowActionsProps> = ({
  isDeleting,
 }) => {
  const { t } = useTranslation();
+ const [isRepeating, setIsRepeating] = useState(false);
 
  return (
  <div className="flex justify-end items-center gap-1">
@@ -40,6 +42,18 @@ export const OrderRowActions: React.FC<OrderRowActionsProps> = ({
  >
  <Eye className="w-4 h-4" />
  </button>
+
+ <button
+ onClick={() => setIsRepeating(true)}
+ className="p-1.5 pointer-coarse:p-3.5 rounded-lg hover:bg-surface-alt transition-colors text-content-tertiary hover:text-content-secondary"
+ title={t("repeatOrder.menuItem")}
+ aria-label={t("repeatOrder.menuItem")}
+ >
+ <Repeat className="w-4 h-4" />
+ </button>
+ {isRepeating && (
+ <RepeatOrderDialog order={order} isOpen onClose={() => setIsRepeating(false)} />
+ )}
 
  <OrderActionsMenu
  order={order}

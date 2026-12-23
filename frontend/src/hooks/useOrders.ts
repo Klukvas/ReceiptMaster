@@ -4,7 +4,10 @@ import toast from "react-hot-toast";
 import { receiptsApi, settingsApi, type Order } from "../lib/api";
 import { AUTO_RECEIPT_QUERY_KEY } from "./useAutoReceiptSetting";
 import { useTranslation } from "./useTranslation";
-import { orderService } from "../services/OrderService";
+import {
+  orderService,
+  type RepeatOrderBody,
+} from "../services/OrderService";
 import { receiptService } from "../services/ReceiptService";
 import { parseApiError } from "../lib/api-errors";
 import { showGeneratingToast } from "../lib/generating-toast";
@@ -47,6 +50,32 @@ export const useReceiptGenerationPolling = (orders: Order[]) => {
     }, RECEIPT_POLL_INTERVAL_MS);
     return () => clearInterval(intervalId);
   }, [isGenerating, queryClient]);
+};
+
+export type RepeatOrderInput = {
+  orderId: string;
+  body: RepeatOrderBody;
+  /** One key per dialog: a retry after a lost response replays instead of copying again. */
+  idempotencyKey: string;
+};
+
+/**
+ * Repeats an order. Errors go to the caller (the dialog shows them where the user is);
+ * success refreshes everything an order create moves, including stock and the quota.
+ */
+export const useRepeatOrder = () => {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ orderId, body, idempotencyKey }: RepeatOrderInput) =>
+      orderService.repeatOrder(orderId, body, idempotencyKey),
+    onSuccess: () => {
+      void invalidateOrderDependentQueries(queryClient);
+      queryClient.invalidateQueries({ queryKey: ["products"] });
+      queryClient.invalidateQueries({ queryKey: ["subscription", "status"] });
+      // Confirming may auto-create a receipt when the account setting is on.
+      queryClient.invalidateQueries({ queryKey: ["receipts"] });
+    },
+  });
 };
 
 export const useOrders = () => {

@@ -131,10 +131,7 @@ export class OrdersService {
    * snapshot errors) is logged and the order keeps its manual "Generate" path.
    * Sequential on purpose: generation serializes on a per-tenant advisory lock.
    */
-  private async autoGenerateReceipts(
-    orderIds: string[],
-    user: User,
-  ): Promise<void> {
+  async autoGenerateReceipts(orderIds: string[], user: User): Promise<void> {
     const isEnabled = await this.settingsService
       .getAutoGenerateReceipt(user.id)
       .catch((error: unknown) => {
@@ -247,95 +244,11 @@ export class OrdersService {
         }
       }
 
-      await this.subscriptionService.assertCanCreateOrderInTx(manager, user.id);
-      this.validateItems(createOrderDto.items);
-
-      // Check recipient existence and ownership
-      const recipient = await manager.findOne(Recipient, {
-        where: { id: createOrderDto.recipientId, user_id: user.id },
-      });
-      if (!recipient) {
-        throw ApiErrors.RECIPIENT_NOT_FOUND(createOrderDto.recipientId);
-      }
-
-      // Get products with pessimistic locking to prevent race conditions
-      const productIds = createOrderDto.items.map((item) => item.productId);
-      const products = await manager.find(Product, {
-        where: { id: In(productIds), user_id: user.id },
-        order: { id: "ASC" },
-        lock: { mode: "pessimistic_write" },
-      });
-
-      const productMap = new Map(products.map((p) => [p.id, p]));
-      const missingProductId = productIds.find((pid) => !productMap.has(pid));
-      if (missingProductId) {
-        throw ApiErrors.PRODUCT_NOT_FOUND(missingProductId);
-      }
-
-      // Check product quantities and calculate amounts
-      let subtotalCents = 0;
-      const currency = this.orderCurrency(products);
-
-      for (const itemDto of createOrderDto.items) {
-        const product = productMap.get(itemDto.productId)!;
-
-        // Check if product has enough quantity
-        if (product.quantity < itemDto.qty) {
-          throw ApiErrors.VALIDATION_ERROR(
-            "quantity",
-            `Not enough stock for "${product.name}". Available: ${product.quantity}, requested: ${itemDto.qty}`,
-          );
-        }
-
-        // Use custom price if provided, otherwise use product's sale price
-        const unitPriceCents =
-          itemDto.unitPriceCents ?? product.sale_price_cents;
-        const lineTotalCents = unitPriceCents * itemDto.qty;
-        subtotalCents += lineTotalCents;
-      }
-      this.assertStorableTotal(subtotalCents);
-
-      // Create order with calculated amounts
-      const newOrder = manager.create(Order, {
-        order_number: await nextOrderNumber(manager, user.id),
-        recipient_id: createOrderDto.recipientId,
-        status: OrderStatus.DRAFT,
-        currency: currency,
-        subtotal_cents: subtotalCents,
-        total_cents: subtotalCents,
-        created_by: "manually",
-        user_id: user.id,
-      });
-
-      const savedOrder = await manager.save(Order, newOrder);
-
-      // Create order items
-      for (const itemDto of createOrderDto.items) {
-        const product = productMap.get(itemDto.productId)!;
-        // Use custom price if provided, otherwise use product's sale price
-        const unitPriceCents =
-          itemDto.unitPriceCents ?? product.sale_price_cents;
-        const lineTotalCents = unitPriceCents * itemDto.qty;
-
-        const orderItem = manager.create(OrderItem, {
-          order_id: savedOrder.id,
-          product_id: product.id,
-          product_name: product.name,
-          unit_price_cents: unitPriceCents,
-          unit_cost_cents: snapshotCost(product),
-          qty: itemDto.qty,
-          line_total_cents: lineTotalCents,
-          user_id: user.id,
-        });
-
-        await manager.save(OrderItem, orderItem);
-
-        // Decrease product quantity
-        await manager.save(Product, {
-          ...product,
-          quantity: product.quantity - itemDto.qty,
-        });
-      }
+      const savedOrder = await this.createInTransaction(
+        manager,
+        createOrderDto,
+        user,
+      );
 
       // Save idempotency key if provided
       if (idempotencyKey) {
@@ -368,6 +281,108 @@ export class OrdersService {
     }
 
     return result;
+  }
+
+  /**
+   * The body of an order create inside the caller's transaction: quota check, recipient and
+   * product checks under product row locks, the DRAFT order with its lines, and the stock
+   * decrement. Also used by a repeat (`OrderRepeatService`), which runs it after its own
+   * stock top-up in the same transaction.
+   */
+  async createInTransaction(
+    manager: EntityManager,
+    createOrderDto: CreateOrderDto,
+    user: User,
+  ): Promise<Order> {
+    await this.subscriptionService.assertCanCreateOrderInTx(manager, user.id);
+    this.validateItems(createOrderDto.items);
+
+    // Check recipient existence and ownership
+    const recipient = await manager.findOne(Recipient, {
+      where: { id: createOrderDto.recipientId, user_id: user.id },
+    });
+    if (!recipient) {
+      throw ApiErrors.RECIPIENT_NOT_FOUND(createOrderDto.recipientId);
+    }
+
+    // Get products with pessimistic locking to prevent race conditions
+    const productIds = createOrderDto.items.map((item) => item.productId);
+    const products = await manager.find(Product, {
+      where: { id: In(productIds), user_id: user.id },
+      order: { id: "ASC" },
+      lock: { mode: "pessimistic_write" },
+    });
+
+    const productMap = new Map(products.map((p) => [p.id, p]));
+    const missingProductId = productIds.find((pid) => !productMap.has(pid));
+    if (missingProductId) {
+      throw ApiErrors.PRODUCT_NOT_FOUND(missingProductId);
+    }
+
+    // Check product quantities and calculate amounts
+    let subtotalCents = 0;
+    const currency = this.orderCurrency(products);
+
+    for (const itemDto of createOrderDto.items) {
+      const product = productMap.get(itemDto.productId)!;
+
+      // Check if product has enough quantity
+      if (product.quantity < itemDto.qty) {
+        throw ApiErrors.VALIDATION_ERROR(
+          "quantity",
+          `Not enough stock for "${product.name}". Available: ${product.quantity}, requested: ${itemDto.qty}`,
+        );
+      }
+
+      // Use custom price if provided, otherwise use product's sale price
+      const unitPriceCents = itemDto.unitPriceCents ?? product.sale_price_cents;
+      const lineTotalCents = unitPriceCents * itemDto.qty;
+      subtotalCents += lineTotalCents;
+    }
+    this.assertStorableTotal(subtotalCents);
+
+    // Create order with calculated amounts
+    const newOrder = manager.create(Order, {
+      order_number: await nextOrderNumber(manager, user.id),
+      recipient_id: createOrderDto.recipientId,
+      status: OrderStatus.DRAFT,
+      currency: currency,
+      subtotal_cents: subtotalCents,
+      total_cents: subtotalCents,
+      created_by: "manually",
+      user_id: user.id,
+    });
+
+    const savedOrder = await manager.save(Order, newOrder);
+
+    // Create order items
+    for (const itemDto of createOrderDto.items) {
+      const product = productMap.get(itemDto.productId)!;
+      // Use custom price if provided, otherwise use product's sale price
+      const unitPriceCents = itemDto.unitPriceCents ?? product.sale_price_cents;
+      const lineTotalCents = unitPriceCents * itemDto.qty;
+
+      const orderItem = manager.create(OrderItem, {
+        order_id: savedOrder.id,
+        product_id: product.id,
+        product_name: product.name,
+        unit_price_cents: unitPriceCents,
+        unit_cost_cents: snapshotCost(product),
+        qty: itemDto.qty,
+        line_total_cents: lineTotalCents,
+        user_id: user.id,
+      });
+
+      await manager.save(OrderItem, orderItem);
+
+      // Decrease product quantity
+      await manager.save(Product, {
+        ...product,
+        quantity: product.quantity - itemDto.qty,
+      });
+    }
+
+    return savedOrder;
   }
 
   /** Narrows an orders query by the list's search box, status and filters. */
@@ -519,11 +534,7 @@ export class OrdersService {
    */
   async confirm(id: string, user: User): Promise<Order> {
     const confirmed = await this.dataSource.transaction(async (manager) => {
-      const order = await this.lockOrder(manager, id, user.id);
-      if (order.status !== OrderStatus.DRAFT) {
-        throw ApiErrors.ORDER_CANNOT_BE_MODIFIED(id);
-      }
-      await this.transition(manager, order, OrderStatus.CONFIRMED);
+      await this.confirmInTransaction(manager, id, user.id);
       return manager.findOneOrFail(Order, {
         where: { id, user_id: user.id },
         relations: ["recipient", "items", "receipts"],
@@ -532,6 +543,19 @@ export class OrdersService {
     await this.invalidateDashboardCache(user.id);
     await this.autoGenerateReceipts([confirmed.id], user);
     return confirmed;
+  }
+
+  /** The confirm transition inside the caller's transaction; the caller runs `autoGenerateReceipts` after commit. */
+  async confirmInTransaction(
+    manager: EntityManager,
+    id: string,
+    userId: string,
+  ): Promise<void> {
+    const order = await this.lockOrder(manager, id, userId);
+    if (order.status !== OrderStatus.DRAFT) {
+      throw ApiErrors.ORDER_CANNOT_BE_MODIFIED(id);
+    }
+    await this.transition(manager, order, OrderStatus.CONFIRMED);
   }
 
   /**

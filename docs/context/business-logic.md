@@ -1,6 +1,6 @@
 # Business Logic & Domain Model
 
-**Last Updated:** 2026-12-22
+**Last Updated:** 2026-12-23
 
 This document describes the core business flows, entities, and rules that govern ReceiptMaster.
 
@@ -137,6 +137,41 @@ Deletion is a separate soft-delete operation:
 
 Files: `backend/src/modules/orders/orders.service.ts::cancel()`,
 `backend/src/modules/receipts/receipts.service.ts::voidForCancellation()`
+
+#### Repeat order ("Повторити за місяць")
+
+`POST /orders/:id/repeat` copies an order for the next billing month (`OrderRepeatService`,
+`order-repeat.ts`). What is copied: recipient, `productId`, `qty`, and each source line's own
+`unit_price_cents`. Everything else is fresh, because the copy goes through the ordinary create
+(`OrdersService.createInTransaction`, unchanged for `POST /orders`): new `order_number`, dates, line
+costs, status DRAFT → CONFIRMED (`confirmInTransaction` when `confirm`), `is_locked = false`,
+`returned_qty = 0`, no receipts or share links. Document numbers are not copied either: the client
+issues the invoice and then the act through `POST /receipts/orders/:newId/documents`, and the
+response's `contractRef` (the source's live act) and `actPeriod` prefill the act.
+
+One transaction, in lock order: the repeat's idempotency key lock (`order-repeat:<sha256>`) → with
+`topUpShortfall` the monthly-quota lock and the products `FOR UPDATE` in id order, adding exactly
+`needed − available` per product and writing a `STOCK_TOP_UP` row to `audit_logs` → create (takes
+the quota lock again, which PostgreSQL allows) → confirm. Any failure rolls the top-up back with it.
+
+Rules:
+- The order counts against the monthly quota like any create (402 when full).
+- Another tenant's id or a deleted source is 404 `ORDER_NOT_FOUND`; a deleted recipient or product
+  of the source gives the create's own 404 codes.
+- A **cancelled source may be repeated**: cancelling voided its documents and freed its quota
+  place, but its lines still describe the sale. Its voided act gives no `contractRef`. The client's
+  "Повторити минулий місяць" picks the newest non-cancelled order of the previous month, else the
+  newest non-cancelled order.
+- The act period is the previous calendar month in the account's document time zone
+  (`accountTimeZone`), editable in the dialog.
+- Without `topUpShortfall`, a shortfall is the usual 400 quantity error. Services still count stock
+  (council decision B1-D1); a real `track_stock` flag is deferred.
+- The Free plan has no acts: the dialog shows the act locked with a trial link and issues only what
+  the plan allows. If a document fails after the copy (e.g. 422 missing requisites), the client
+  opens the new order, whose document card offers Retry.
+
+Tests: `orders/order-repeat.spec.ts`, `order-repeat.service.spec.ts`,
+`test/order-repeat.e2e-spec.ts` (PostgreSQL, restricted role), `frontend/e2e/order-repeat.spec.mjs`.
 
 ---
 

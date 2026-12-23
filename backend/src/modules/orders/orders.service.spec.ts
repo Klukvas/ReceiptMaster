@@ -621,6 +621,101 @@ describe("OrdersService", () => {
     });
   });
 
+  describe("in-transaction steps used by a repeat", () => {
+    const repeatManager = (product: Record<string, unknown>) => ({
+      findOne: jest.fn().mockResolvedValue({ id: "rec-1", user_id: "user-1" }),
+      find: jest.fn().mockResolvedValue([product]),
+      create: jest.fn((entity, data) => ({ ...data })),
+      save: jest.fn((entity, data) => Promise.resolve({ id: "o-2", ...data })),
+      query: jest.fn(),
+    });
+    const widget = {
+      id: "prod-1",
+      user_id: "user-1",
+      sale_price_cents: 1000,
+      quantity: 3,
+      currency: "UAH",
+      name: "Widget",
+    };
+
+    it("createInTransaction writes through the caller's manager, keeping the given line price", async () => {
+      const manager = repeatManager(widget);
+
+      const order = await service.createInTransaction(
+        manager as any,
+        {
+          recipientId: "rec-1",
+          items: [{ productId: "prod-1", qty: 3, unitPriceCents: 750 }],
+        },
+        mockUser,
+      );
+
+      expect(dataSource.transaction).not.toHaveBeenCalled();
+      expect(order).toMatchObject({
+        status: OrderStatus.DRAFT,
+        total_cents: 2250,
+        order_number: 7,
+      });
+      expect(manager.save).toHaveBeenCalledWith(
+        OrderItem,
+        expect.objectContaining({ unit_price_cents: 750, qty: 3 }),
+      );
+      expect(manager.save).toHaveBeenCalledWith(
+        Product,
+        expect.objectContaining({ id: "prod-1", quantity: 0 }),
+      );
+    });
+
+    it("createInTransaction still refuses a shortfall with the usual quantity error", async () => {
+      const manager = repeatManager({ ...widget, quantity: 1 });
+
+      await expect(
+        service.createInTransaction(
+          manager as any,
+          { recipientId: "rec-1", items: [{ productId: "prod-1", qty: 3 }] },
+          mockUser,
+        ),
+      ).rejects.toMatchObject({
+        statusCode: 400,
+        errorCode: "VALIDATION_ERROR",
+        error: expect.stringContaining("Available: 1, requested: 3"),
+      });
+      expect(manager.save).not.toHaveBeenCalled();
+    });
+
+    it("confirmInTransaction fences the transition on the DRAFT it locked", async () => {
+      const manager = {
+        findOne: jest.fn().mockResolvedValue({ ...mockOrder }),
+        update: jest.fn().mockResolvedValue({ affected: 1 }),
+      };
+
+      await service.confirmInTransaction(manager as any, "order-1", "user-1");
+
+      expect(manager.findOne).toHaveBeenCalledWith(Order, {
+        where: { id: "order-1", user_id: "user-1" },
+        lock: { mode: "pessimistic_write" },
+      });
+      expect(manager.update).toHaveBeenCalledWith(
+        Order,
+        { id: "order-1", user_id: "user-1", status: OrderStatus.DRAFT },
+        { status: OrderStatus.CONFIRMED },
+      );
+      expect(dataSource.transaction).not.toHaveBeenCalled();
+    });
+
+    it("confirmInTransaction refuses an order that is no longer a draft", async () => {
+      const manager = {
+        findOne: jest.fn().mockResolvedValue({ ...mockConfirmedOrder }),
+        update: jest.fn(),
+      };
+
+      await expect(
+        service.confirmInTransaction(manager as any, "order-1", "user-1"),
+      ).rejects.toMatchObject({ errorCode: "ORDER_CANNOT_BE_MODIFIED" });
+      expect(manager.update).not.toHaveBeenCalled();
+    });
+  });
+
   describe("approveBatch", () => {
     it("should approve batch of draft orders", async () => {
       const manager = {

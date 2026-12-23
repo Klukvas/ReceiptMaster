@@ -39,6 +39,7 @@ import { formatProfit } from "../lib/profit";
 import { OrderStatusSummary } from "../components/dashboard/OrderStatusSummary";
 import { LowStockWidget } from "../components/dashboard/LowStockWidget";
 import { FirstStepsChecklist } from "../components/dashboard/FirstStepsChecklist";
+import { RepeatLastMonthButton } from "../components/orders/RepeatLastMonthButton";
 import { OnboardingModal } from "../components/onboarding/OnboardingModal";
 import { useTranslation } from "../hooks/useTranslation";
 import { useAuth } from "../hooks/useAuth";
@@ -412,7 +413,9 @@ export const DashboardHomePage = () => {
 
       {/* Quick actions */}
       <Card title={t("home.quickActions")}>
-        <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
+        {/* Five columns on desktop only while the repeat tile is in the grid, so it joins the
+            row instead of sitting alone in a fifth one; the row height does not change. */}
+        <div className="grid grid-cols-2 lg:grid-cols-4 lg:has-[[data-testid=repeat-last-month]]:grid-cols-5 gap-3 sm:gap-4">
           <Link to="/products?create=1">
             <Button
               variant="outline"
@@ -449,6 +452,12 @@ export const DashboardHomePage = () => {
               {t("navigation.analytics")}
             </Button>
           </Link>
+          {/* Shown once there is an order to copy: last month's, else the newest. Last in the
+              grid, so its late arrival moves no tile above it. */}
+          <RepeatLastMonthButton
+            appearance="tile"
+            className="w-full h-20 flex flex-col items-center justify-center"
+          />
         </div>
       </Card>
 

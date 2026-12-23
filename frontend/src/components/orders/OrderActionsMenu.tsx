@@ -1,5 +1,6 @@
 import { CustomizeDocumentModal } from "./CustomizeDocumentModal";
 import { CreateDocumentModal } from "./CreateDocumentModal";
+import { RepeatOrderDialog } from "./RepeatOrderDialog";
 import React, { useState, useRef, useEffect, useCallback, useId } from "react";
 import {
   MoreVertical,
@@ -13,6 +14,7 @@ import {
   Eye,
   Loader2,
   Lock,
+  Repeat,
 } from "lucide-react";
 import { useSubscription } from "../../hooks/useSubscription";
 import { isDocumentTypeAllowed } from "../../lib/subscriptionApi";
@@ -143,6 +145,7 @@ export const OrderActionsMenu: React.FC<OrderActionsMenuProps> = ({
   const [isOpen, setIsOpen] = useState(false);
   const [customizing, setCustomizing] = useState(false);
   const [creating, setCreating] = useState<CreateTarget | null>(null);
+  const [isRepeating, setIsRepeating] = useState(false);
   const { status: subscriptionStatus } = useSubscription();
   const documentTypeLockHint = usePlanLockHint("documentTypes");
   const upgradePrompt = useUpgradePrompt();
@@ -212,6 +215,14 @@ export const OrderActionsMenu: React.FC<OrderActionsMenuProps> = ({
       icon: Eye,
       label: t("orders.view"),
       onClick: (e) => handleAction(() => onView(order), e),
+      className: baseItem,
+    });
+
+    // Any order can be copied, a cancelled one too: its lines still say what was sold.
+    items.push({
+      icon: Repeat,
+      label: t("repeatOrder.menuItem"),
+      onClick: (e) => handleAction(() => setIsRepeating(true), e),
       className: baseItem,
     });
 
@@ -336,10 +347,6 @@ export const OrderActionsMenu: React.FC<OrderActionsMenuProps> = ({
       });
     }
 
-    if (order.status === "cancelled") {
-      // Future: Duplicate action
-    }
-
     // Delete always last
     items.push({
       icon: Trash2,
@@ -427,6 +434,16 @@ export const OrderActionsMenu: React.FC<OrderActionsMenuProps> = ({
         />
       )}
       {upgradePrompt.modal}
+      {isRepeating && (
+        <RepeatOrderDialog
+          order={order}
+          isOpen
+          onClose={() => {
+            setIsRepeating(false);
+            requestAnimationFrame(() => buttonRef.current?.focus());
+          }}
+        />
+      )}
       {creating && (
         <CreateDocumentModal
           order={order}

@@ -1,6 +1,6 @@
 # API Reference
 
-**Last Updated:** 2026-12-22
+**Last Updated:** 2026-12-23
 
 **Total Endpoints:** 115 HTTP operations across 19 controllers; 114 operations on 86 paths are in the OpenAPI contract (the signed Creem webhook is excluded from Swagger). This reference covers all controllers exhaustively.
 
@@ -752,7 +752,7 @@ Permanently deletes a recipient that has no orders. Recipients have no soft dele
 
 All endpoints require JWT auth. Scoped to authenticated user.
 
-File: `backend/src/modules/orders/orders.controller.ts` (17 endpoints)
+File: `backend/src/modules/orders/orders.controller.ts` (18 endpoints)
 
 ### Create Order
 
@@ -925,6 +925,62 @@ If the account's `autoGenerateReceipt` setting is on (see [Auto-generate receipt
 **Errors:**
 - 404 `ORDER_NOT_FOUND`
 - 400 `ORDER_CANNOT_BE_MODIFIED` — Not DRAFT (already confirmed or cancelled)
+
+---
+
+### Repeat Order
+
+**POST** `/orders/:id/repeat` (requires auth; `UserThrottlerGuard`, 10 per 60 s per user)
+
+"Repeat for a month": a fresh copy of the order — same recipient, products, quantities and each
+line's own `unit_price_cents` (not the product's current price) — made in **one** transaction:
+optional stock top-up, the ordinary order create (quota, recipient/product checks, stock decrement,
+new `order_number`, fresh dates and line costs, `is_locked = false`, `returned_qty = 0`, no receipts
+or share links), then confirm. The source order is only read. A cancelled source may be repeated.
+No document is issued here: the client then calls `POST /receipts/orders/:newId/documents` for the
+invoice and the act, prefilling the act with `contractRef` and `actPeriod` from this response.
+`:id` is validated with `ParseUUIDPipe` (400 for a non-UUID).
+
+**Headers:**
+
+| Header | Type | Optional | Notes |
+|--------|------|----------|-------|
+| Idempotency-Key | string | **no** | 1–255 visible ASCII characters; valid 24 h. Stored as `order-repeat:<sha256>` in `idempotency_keys` with a fingerprint of `{sourceOrderId, confirm, topUpShortfall}` |
+
+**Request Body** (`RepeatOrderDto`):
+```typescript
+{
+  confirm: boolean,         // true → the copy is CONFIRMED in the same transaction
+  topUpShortfall: boolean,  // true → add exactly the missing units to stock first (see below)
+}
+```
+
+**Response** (201, `RepeatOrderResponse`):
+```typescript
+{
+  order: Order,               // the new order with recipient, items and (empty) receipts
+  contractRef: string | null, // contractRef of the source order's live (non-void) act
+  actPeriod: { from: string, to: string } // previous calendar month, YYYY-MM-DD, in the account's document time zone
+}
+```
+
+With `topUpShortfall: true`, each product gets exactly `needed − available` units (summed over the
+order's lines) added under its row lock before the create subtracts them, and each top-up is
+written to `audit_logs` in the same transaction (`action: "STOCK_TOP_UP"`, `entity_type:
+"products"`, `old_values.quantity`, `new_values: { quantity, added, reason: "order_repeat",
+sourceOrderId }`). Without it a shortfall is the usual create error. A replay within 24 h answers
+the first copy with `X-Idempotency-Replayed: true` (creating, confirming and topping up nothing);
+`contractRef` and `actPeriod` are read again.
+
+**Errors:**
+- 400 `VALIDATION_ERROR` (`Idempotency-Key`) — header missing or not 1–255 visible ASCII
+- 400 `VALIDATION_ERROR` (`quantity`) — not enough stock and `topUpShortfall` is false
+- 400 `VALIDATION_ERROR` — body fields not booleans; mixed currencies; total above 2147483647 cents
+- 402 `ORDER_MONTHLY_LIMIT_EXCEEDED` — counts against the monthly quota like any create
+- 404 `ORDER_NOT_FOUND` — no such order for this account (another tenant's id included)
+- 404 `RECIPIENT_NOT_FOUND` / `PRODUCT_NOT_FOUND` — the source's recipient or a product was deleted
+- 422 `IDEMPOTENCY_KEY_REUSED` — the key was used for another source order or body
+- 429 `RATE_LIMITED`
 
 ---
 
@@ -2567,7 +2623,7 @@ throttler guard. Per-route limits:
   `/public/receipts/*` 20 per 60 s, Creem webhook 60 per 60 s
 - Per signed-in user (`UserThrottlerGuard`): document issuing 20 per 60 s in one bucket,
   `POST /receipts/test-preview` 10 per 60 s, `POST /receipts/preview` 30 per 60 s,
-  `PUT /settings/signoff/:kind` 10 per 60 s
+  `PUT /settings/signoff/:kind` 10 per 60 s, `POST /orders/:id/repeat` 10 per 60 s
 
 In front of the API, the production nginx (`frontend/nginx.conf`, `limit_req zone=api`) allows
 each client 10 requests/s on `/api/` with a burst of 40 (`nodelay`); beyond that nginx answers
