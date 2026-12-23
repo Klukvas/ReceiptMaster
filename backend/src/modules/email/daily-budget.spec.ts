@@ -19,6 +19,35 @@ describe("DailyBudget", () => {
     expect(budget.allows("resend", "password_reset", now)).toBe(true);
   });
 
+  it.each(["trial_ending", "payment_failed"] as const)(
+    "stops %s at 30%% of the cap and leaves the rest to password resets",
+    (kind) => {
+      const budget = new DailyBudget({ resend: 100, brevo: 300 });
+      const granted = Array.from({ length: 50 }, () =>
+        budget.tryReserve("resend", kind, now),
+      ).filter((reservation) => reservation !== null);
+
+      expect(granted).toHaveLength(30);
+      expect(budget.allows("resend", kind, now)).toBe(false);
+      expect(budget.allows("resend", "welcome", now)).toBe(true);
+      expect(budget.allows("resend", "password_reset", now)).toBe(true);
+    },
+  );
+
+  it("shares the 30% between both lifecycle kinds, not 30% each", () => {
+    const budget = new DailyBudget({ resend: 100, brevo: 300 });
+    for (let sent = 0; sent < 30; sent += 1)
+      budget.tryReserve(
+        "resend",
+        sent % 2 ? "trial_ending" : "payment_failed",
+        now,
+      );
+
+    expect(budget.allows("resend", "trial_ending", now)).toBe(false);
+    expect(budget.allows("resend", "payment_failed", now)).toBe(false);
+    expect(budget.usedToday("resend", now)).toBe(30);
+  });
+
   it("lets password resets use the whole cap and no more", () => {
     const budget = new DailyBudget({ resend: 100, brevo: 300 });
     spend(budget, 99);

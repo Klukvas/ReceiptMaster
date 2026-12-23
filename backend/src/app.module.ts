@@ -25,6 +25,7 @@ import { SettingsModule } from "./modules/settings/settings.module";
 import { TelegramModule } from "./modules/telegram/telegram.module";
 import { SuppliersModule } from "./modules/suppliers/suppliers.module";
 import { SubscriptionModule } from "./modules/subscription/subscription.module";
+import { LifecycleEmailModule } from "./modules/email/lifecycle/lifecycle-email.module";
 import { HealthController } from "./health.controller";
 import { MigrationService } from "./common/services/migration.service";
 import { DB_SESSION_OPTIONS } from "./config/database-session";
@@ -101,6 +102,7 @@ import { DB_SESSION_OPTIONS } from "./config/database-session";
     TelegramModule,
     SuppliersModule,
     SubscriptionModule,
+    LifecycleEmailModule,
   ],
   controllers: [HealthController],
   providers: [

@@ -1874,5 +1874,21 @@
     "buyPlan": "Buy {{plan}}",
     "promoNotApplied": "Promo code {{code}} was not accepted. The checkout will be at the full price.",
     "promoPending": "Promo code {{code}} will be applied at checkout."
+  },
+  "emailPrefs": {
+    "sectionTitle": "Email notifications",
+    "trialRemindersLabel": "Service reminders about the trial ending",
+    "trialRemindersHint": "Emails about payments and account security are always sent.",
+    "trialRemindersOn": "Trial reminders turned on",
+    "trialRemindersOff": "Trial reminders turned off",
+    "loadError": "Could not load your email settings.",
+    "saveError": "Could not save your email settings. Try again.",
+    "retry": "Try again",
+    "unsubscribeTitle": "Email settings",
+    "unsubscribeSaving": "Saving…",
+    "unsubscribeDoneBody": "If this link was valid, reminders about your trial ending are now switched off.",
+    "unsubscribeDoneHelp": "Emails about payments and account security still arrive. You can turn reminders back on in your profile.",
+    "unsubscribeError": "We could not save this right now. Check your connection and try again.",
+    "openProfile": "Open your profile"
   }
 }
