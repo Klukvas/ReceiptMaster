@@ -24,6 +24,7 @@ EMAIL_VALUES = {
 RELEASE_SHA = 'b' * 40
 SIGNUP_MIGRATION = 'AddSignupAttribution1794300000000'
 TRIAL_MIGRATION = 'AddStartTrial1794400000000'
+EMAIL_PREFERENCES_MIGRATION = 'AddEmailPreferences1794500000000'
 INTEGRATION_MARKERS = {
     'SENTRY_DSN': 'test-private-dsn-701', 'SENTRY_FRONTEND_DSN': 'test-public-dsn-702',
     'CF_BEACON_TOKEN': 'test-beacon-703', 'ATTRIBUTION_ENABLED': 'test-attribution-704',
@@ -119,6 +120,20 @@ class ReleasePrecheckTests(unittest.TestCase):
         self.assertEqual(known.count(TRIAL_MIGRATION), 1)
         self.assertEqual(known, sorted(known))
         for pending in ([], [TRIAL_MIGRATION], [SIGNUP_MIGRATION, TRIAL_MIGRATION]):
+            with self.subTest(pending=pending):
+                self.history = [name for name in known if name not in pending]
+                self.assertEqual(self.check()[9], self.history)
+    def test_email_preferences_allowlists_and_release_history(self):
+        expected = self.ns['EXPECTED_MIGRATIONS']
+        known = self.ns['KNOWN_MIGRATIONS']
+        timestamp = lambda name: int(name[-13:])
+        self.assertEqual(expected[expected.index(TRIAL_MIGRATION) + 1], EMAIL_PREFERENCES_MIGRATION)
+        self.assertEqual(expected, sorted(expected, key=timestamp))
+        self.assertEqual(expected.count(EMAIL_PREFERENCES_MIGRATION), 1)
+        self.assertEqual(known.count(EMAIL_PREFERENCES_MIGRATION), 1)
+        self.assertEqual(known, sorted(known))
+        for pending in ([], [EMAIL_PREFERENCES_MIGRATION], [TRIAL_MIGRATION, EMAIL_PREFERENCES_MIGRATION],
+                        [SIGNUP_MIGRATION, TRIAL_MIGRATION, EMAIL_PREFERENCES_MIGRATION]):
             with self.subTest(pending=pending):
                 self.history = [name for name in known if name not in pending]
                 self.assertEqual(self.check()[9], self.history)

@@ -29,6 +29,8 @@ type Fixture = {
   readonly plan?: "free" | "pro";
   readonly status?: "past_due" | "active";
   readonly creemSubscriptionId?: string;
+  /** A Creem event was applied once: the account has paid at some point. */
+  readonly paidBefore?: boolean;
   readonly optedOut?: boolean;
   readonly emailLocale?: "uk" | "ru" | "en";
 };
@@ -76,13 +78,8 @@ describeIsolatedPostgres(
     let service: LifecycleEmailService;
 
     beforeAll(async () => {
+      // Runs the whole chain, so AddStartTrial1794400000000 provides `trial_ends_at`.
       db = await openMigratedAppDatabase(connection, "befix_lifecycle_email");
-      // Integration scaffolding: `trial_ends_at` arrives with AddStartTrial1794400000000 from the
-      // billing package. Until that migration is merged into this chain, the column is added
-      // here only when missing; once it is merged this statement does nothing.
-      await db.admin.query(
-        `ALTER TABLE user_subscriptions ADD COLUMN IF NOT EXISTS trial_ends_at timestamptz NULL`,
-      );
     }, 60000);
 
     afterAll(async () => {
@@ -121,8 +118,9 @@ describeIsolatedPostgres(
         hours === undefined ? null : new Date(Date.now() + hours * 3600_000);
       await db.admin.query(
         `INSERT INTO user_subscriptions
-           (user_id, plan, creem_status, creem_subscription_id, current_period_end, trial_ends_at)
-         VALUES ($1, $2, $3, $4, $5, $6)`,
+           (user_id, plan, creem_status, creem_subscription_id, current_period_end, trial_ends_at,
+            creem_event_at)
+         VALUES ($1, $2, $3, $4, $5, $6, CASE WHEN $7::boolean THEN now() END)`,
         [
           id,
           fixture.plan ?? "free",
@@ -130,6 +128,7 @@ describeIsolatedPostgres(
           fixture.creemSubscriptionId ?? null,
           hoursFromNow(fixture.periodEndsInHours),
           hoursFromNow(fixture.trialEndsInHours),
+          fixture.paidBefore ?? false,
         ],
       );
       return id;
@@ -156,6 +155,8 @@ describeIsolatedPostgres(
         plan: "pro",
         creemSubscriptionId: "sub_1",
       });
+      // Paid during the trial, then refunded and moved back to Free before the trial's end.
+      await account({ trialEndsInHours: 60, paidBefore: true });
 
       await service.scan();
 

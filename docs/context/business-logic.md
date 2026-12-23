@@ -166,8 +166,8 @@ Rules:
   (`accountTimeZone`), editable in the dialog.
 - Without `topUpShortfall`, a shortfall is the usual 400 quantity error. Services still count stock
   (council decision B1-D1); a real `track_stock` flag is deferred.
-- The Free plan has no acts: the dialog shows the act locked with a trial link and issues only what
-  the plan allows. If a document fails after the copy (e.g. 422 missing requisites), the client
+- The Free plan has no acts: the dialog shows the act locked, with a trial link while a trial is
+  available and an upgrade link otherwise, and issues only what the plan allows. If a document fails after the copy (e.g. 422 missing requisites), the client
   opens the new order, whose document card offers Retry.
 
 Tests: `orders/order-repeat.spec.ts`, `order-repeat.service.spec.ts`,
@@ -662,7 +662,7 @@ See [monitoring setup](../../ops/monitoring.md).
 
 **Lifecycle emails (service emails, shipped dormant).** An hourly scan (`email/lifecycle/lifecycle-email.service.ts`, at minute 30) sends two factual emails and nothing else; there is no marketing email and no consent flag (moved to a later block, decision B1-D6):
 
-- **Trial ending:** to an active account whose `user_subscriptions.trial_ends_at` (from the trial migration `AddStartTrial1794400000000`) is 2 to 3 days away, that is still on the stored plan `free` with no Creem subscription, and that has not switched reminders off (`users.lifecycle_email_opt_out_at IS NULL`). It states the end date, that the account then returns to the Free limits with no automatic charge, and that orders, clients and documents stay (with the Free retention rule). It carries a body link to `/unsubscribe#t=<token>` and the `List-Unsubscribe` / `List-Unsubscribe-Post: List-Unsubscribe=One-Click` headers.
+- **Trial ending:** to an active account whose `user_subscriptions.trial_ends_at` (from the trial migration `AddStartTrial1794400000000`) is 2 to 3 days away, that is still on the stored plan `free` with no Creem subscription and has never paid (`creem_event_at IS NULL`, the same "never paid" marker the trial grant uses; an account that paid during its trial and was moved back to Free keeps a future `trial_ends_at`), and that has not switched reminders off (`users.lifecycle_email_opt_out_at IS NULL`). It states the end date, that the account then returns to the Free limits with no automatic charge, and that orders, clients and documents stay (with the Free retention rule). It carries a body link to `/unsubscribe#t=<token>` and the `List-Unsubscribe` / `List-Unsubscribe-Post: List-Unsubscribe=One-Click` headers.
 - **Payment failed:** to an active account whose `creem_status` is `past_due` and whose `current_period_end` is between 3 days ago and 31 days from now. It says the payment did not go through, to update the payment method on the billing page from the profile, and that past the period end the account returns to Free. It is sent whatever the opt-out says and has no unsubscribe link.
 
 Each email is sent at most once per period: the scan inserts a claim `(user_id, kind, dedupe_key)` into `email_deliveries` (`dedupe_key` = the UTC date of the trial end or the period end) with `ON CONFLICT DO NOTHING` before it sends. A transient failure, a spent budget or email going dormant mid-run gives the claim back (the next hourly run retries; a budget or dormant stop ends that kind for the run); a provider rejection or an unmailable address keeps it, so it is never retried. Both kinds together use at most 30% of a provider's daily cap. Templates are tested to contain no sales wording, prices or amounts, and carry no client names or document links. While email is dormant the scan returns before reading the database.

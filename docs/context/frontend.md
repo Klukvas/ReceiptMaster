@@ -127,6 +127,7 @@ and a reload is the way out. Errors in event handlers and queries never reach it
 | `/settings` | `SettingsPage` | Yes | Layout | One **Documents** tab, Subscription and Advanced. Documents has three sub-tabs (`components/settings/DocumentsTab.tsx`, `?section=company|design|numbering`, default `company`): **Company details** (the editor's business card, `CompanyRequisitesCard` «Tax, bank and signatory» right under it, customer details, then signature/stamp), **Design** (template, colour and logo, texts, language and formats, saved sets) and **Numbering**. One `useDocumentDraft` serves the first two, so an unsaved design change and the preview carry across them; `DocumentEditor`'s `visibleGroups` picks the groups (`DOCUMENT_GROUPS` in `document-layout.ts`). Old links keep working: `?tab=company` → Company details, `?tab=receipt|language` → Design. The last sub-tab is remembered while another tab is open. Tabs follow the ARIA tabs pattern (arrow keys, Home/End, roving tabindex) with a fade on the right while tabs are scrolled out of view. The sticky save bar of `DocumentEditor` appears only when there is a draft, a save in progress or an error (always in the "Customize document" modal); a successful save shows a toast. On the settings page it saves the design draft and the requisites together (`hooks/useDocumentsSave.ts`); while a sticky bar is on screen, `html` gets `scroll-padding-bottom` (`[data-sticky-save-bar]` in `index.css`) so a focused field is not hidden under it. `--color-ring` is opaque so the focus indicator stays above 3:1 |
 | `/forgot-password` | `ForgotPasswordPage` | No | None | Asks for an account email and calls `authApi.requestPasswordReset({ email, locale })`; shows the same confirmation whatever the answer. Linked from `LoginForm` ("Forgot password?") |
 | `/reset-password` | `ResetPasswordPage` | No | None | Reads the token from the URL fragment `#token=<43 base64url chars>` (`lib/password-reset-token.ts`), then removes the fragment from the address bar (history state kept) so it stays out of history and referrers; the token lives in component state only. A missing or malformed token shows the "link no longer works" stage. Submits `authApi.confirmPasswordReset({ token, password })`. Stages: form, success (button to `/?auth=login`), invalid. `PASSWORD_RESET_TOKEN_INVALID` drops the token and shows the invalid stage; any other error, including 503 `PASSWORD_RESET_UNAVAILABLE` (text in `errors.passwordResetUnavailable`), is shown as an alert and keeps the token and the form |
+| `/unsubscribe` | `UnsubscribePage` | No | None | Target of the trial-reminder email's body link. Reads the token only from the fragment `#t=<token>` (never the query string), posts it in the body to `POST /email/unsubscribe` and shows one neutral answer, the same for a valid or an invalid link. Sends no Referer while mounted (`<meta name="referrer" content="no-referrer">`) and removes the fragment from the address bar. Spec: `e2e/email-unsubscribe.spec.mjs` |
 | `/profile` | `ProfilePage` | Yes | Layout | User profile. Editing the email shows a "Current password" field (`emailChangePassword`) that is sent as `currentPassword` and is required only while the email differs from the saved one; Cancel and a successful save clear it. There is no self-service account deletion yet: "Request deletion" opens a `mailto:` to the support address from the privacy policy |
 | `/r/:token` | `PublicReceiptPage` | No | None | Public receipt share link; rendered with `<SEO noindex />` (a capability URL, kept out of search results; `public/robots.txt` must not disallow `/r/`, or crawlers never see the noindex) |
 | `/tools` | `ToolsHubPage` | No | None | Ukrainian tool directory |
@@ -837,6 +838,22 @@ The template carousel owns its upgrade dialog and stops its key listener while i
 The hint on a locked template names the plan that really includes it (`templateIds` per plan in the
 catalog, compared with the backend by `locale-parity`).
 
+### Orders: repeat for a month
+
+`components/orders/` holds the "Repeat for a month" flow (`POST /orders/:id/repeat`, see
+business-logic.md "Repeat order"). `RepeatLastMonthButton` (Orders list header and dashboard) picks
+the newest non-cancelled order of last month, else the newest one, and opens `RepeatOrderDialog`;
+the order actions menu, row actions and `OrderDetails` open the same dialog for one order.
+`useRepeatPreview` shows stock per line (from the product endpoint), which documents the plan
+allows, what the retention cap would replace and the suggested act period (`previousMonthOf`: the
+whole previous calendar month in the document time zone). `useRepeatSubmit` posts the repeat, then
+the invoice, then the act, one after the other, and always lands on the new order; a document that
+failed shows there with its Retry. A document the plan locks shows a "start trial" link only when
+`useSubscription()` reports `trial.status === "available"`; otherwise, including while it loads,
+the row shows "Upgrade to Start". Both links point to `SUBSCRIPTION_TAB_PATH`
+(`/settings?tab=subscription`), where `Layout`'s `TrialBanner` offers the trial to an eligible
+account. Spec: `e2e/order-repeat.spec.mjs`.
+
 ### Start trial and promo codes
 
 `GET /subscription/status` sends the **effective** `plan` ("pro" = Start while the own 14-day
@@ -858,7 +875,7 @@ upgrade dialog, plan cards).
 
 While a code is stored, Settings → Subscription says it will be applied at checkout
 (`billing.promoPending`). Copy lives in the top-level `trial` and `billing` locale namespaces.
-Tests: `e2e/trial-banner.spec.mjs` (not registered in `e2e/run.mjs` yet; run it on its own),
+Tests: `e2e/trial-banner.spec.mjs`,
 the trial and promo cases in `e2e/plan-intent.spec.mjs` and `checkTrial` in `e2e/plan-gating.spec.mjs`.
 
 **useSubscription hook** (`hooks/useSubscription.ts`):

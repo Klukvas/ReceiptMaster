@@ -1911,6 +1911,7 @@
     "actRow": "Act of completed work: issued with a new number for this period",
     "documentLocked": "{{type}} is not in your plan",
     "startTrial": "Start a free trial",
+    "upgradePlan": "Upgrade to {{plan}}",
     "retentionReplaces": "Your plan keeps {{limit}} documents of this type: the new {{type}} replaces the oldest one, {{number}}.",
     "retentionUnknown": "Your plan may remove the oldest {{type}} to make room for the new one.",
     "submit": "Repeat",

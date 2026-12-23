@@ -189,6 +189,8 @@ describe("LifecycleEmailService", () => {
     expect(trial.sql).toContain('"lifecycle_email_opt_out_at" IS NULL');
     expect(trial.sql).toContain("s.\"plan\" = 'free'");
     expect(trial.sql).toContain('s."creem_subscription_id" IS NULL');
+    // Paid during the trial and moved back to Free before its end: never a trial reminder.
+    expect(trial.sql).toContain('s."creem_event_at" IS NULL');
     expect(payment.params.slice(0, 2)).toEqual([
       SEND_WINDOWS.payment_failed.fromHours,
       SEND_WINDOWS.payment_failed.toHours,

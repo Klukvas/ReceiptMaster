@@ -4,7 +4,8 @@
 //    for the new order, and opens that order;
 //  - a stock shortfall offers a pre-checked "add M and repeat" (sent as topUpShortfall); unticked,
 //    the repeat is blocked;
-//  - on a plan without acts, the act row is locked with a "start trial" link and no act is requested;
+//  - on a plan without acts, the act row is locked and no act is requested; its link promises the
+//    trial only when the status says one is available, otherwise it offers the upgrade to Start;
 //  - a refused act (422) still lands on the new order and says what failed;
 //  - "Repeat last month" picks the newest order that is not cancelled;
 //  - node-only: the previous-month period and the shortfall sums of `repeat-order.ts`.
@@ -47,10 +48,16 @@ const REQUISITES_MISSING = {
   fields: ["seller.taxId"],
 };
 
-/** Mocks for one run; `stock` and `plan` shape the scenario, `seen` records what the app sent. */
+/** Mocks for one run; `stock`, `plan` and `trial` shape the scenario, `seen` records what the app sent. */
 const setup = async (
   page,
-  { stock = STOCKED.quantity, plan = "business", failAct = false, orders = [sourceOrder] } = {},
+  {
+    stock = STOCKED.quantity,
+    plan = "business",
+    trial = null,
+    failAct = false,
+    orders = [sourceOrder],
+  } = {},
 ) => {
   const seen = { repeats: [], documents: [] };
   const state = createState(orders);
@@ -60,7 +67,7 @@ const setup = async (
       return true;
     };
     const { path, method } = request;
-    if (path === "/subscription/status") return answer(subscriptionStatusFor(plan));
+    if (path === "/subscription/status") return answer({ ...subscriptionStatusFor(plan), trial });
     if (path === `/products/${STOCKED.id}` && method === "GET")
       return answer({ ...STOCKED, quantity: stock });
     if (path === "/receipts/retention") return answer({ limit: null, count: 0, replaces: null });
@@ -198,7 +205,7 @@ export const run = async () => {
 
   await withPage(VIEWPORT, async (page) => {
     page.setDefaultTimeout(6000);
-    const { seen, state } = await setup(page, { plan: "free" });
+    const { seen, state } = await setup(page, { plan: "free", trial: { status: "available" } });
     const actAllowed = (subscriptionStatusFor("free").limits.allowedDocumentTypes ?? []).includes("act");
     const dialog = await openRepeatFromRow(page);
     if (actAllowed) {
@@ -208,7 +215,7 @@ export const run = async () => {
     const locked = dialog.getByTestId("repeat-locked-act");
     await locked.waitFor();
     results.check(
-      "on a plan without acts the act row is locked with a trial link",
+      "on a plan without acts and a trial available, the locked act links to the trial",
       (await locked.getByRole("link", { name: "Start a free trial" }).getAttribute("href")) ===
         "/settings?tab=subscription",
     );
@@ -220,6 +227,28 @@ export const run = async () => {
       seen.documents.join(" | "),
     );
   });
+
+  for (const [label, trial] of [
+    ["a refused trial start", { status: "unavailable" }],
+    ["a used trial or an earlier payment", null],
+  ]) {
+    await withPage(VIEWPORT, async (page) => {
+      page.setDefaultTimeout(6000);
+      await setup(page, { plan: "free", trial });
+      if ((subscriptionStatusFor("free").limits.allowedDocumentTypes ?? []).includes("act")) return;
+      const dialog = await openRepeatFromRow(page);
+      const locked = dialog.getByTestId("repeat-locked-act");
+      await locked.waitFor();
+      const upgrade = locked.getByRole("link", { name: "Upgrade to Start" });
+      await upgrade.waitFor();
+      results.check(
+        `on a plan without acts and ${label}, the locked act offers the upgrade, not the trial`,
+        (await upgrade.getAttribute("href")) === "/settings?tab=subscription" &&
+          (await locked.getByText("Start a free trial").count()) === 0,
+        await locked.innerText(),
+      );
+    });
+  }
 
   await withPage(VIEWPORT, async (page) => {
     page.setDefaultTimeout(6000);

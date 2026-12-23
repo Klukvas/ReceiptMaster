@@ -2,10 +2,12 @@ import { Link } from "react-router-dom";
 import { CheckCircle, Lock } from "lucide-react";
 import type { DetailsErrors } from "../../lib/document-details";
 import type { RetentionFinding } from "../../lib/document-retention";
+import { useSubscription } from "../../hooks/useSubscription";
 import { useTranslation } from "../../hooks/useTranslation";
+import { planDisplayName } from "../../lib/plan-catalog";
 import type { ActPeriod } from "../../services/OrderService";
 import { Input } from "../ui/Input";
-import { TRIAL_CTA_PATH } from "./repeat-order";
+import { SUBSCRIPTION_TAB_PATH, UPGRADE_PLAN } from "./repeat-order";
 import type { RepeatDocument, RepeatPreview } from "./useRepeatPreview";
 
 type RepeatDocumentRowsProps = {
@@ -15,19 +17,27 @@ type RepeatDocumentRowsProps = {
   onPeriodChange: (period: ActPeriod) => void;
 };
 
+/**
+ * The trial is promised only when the status says one can be started; a used trial, an
+ * earlier payment, a refused start or a status still loading get the plain upgrade.
+ */
 function LockedRow({ type }: { type: RepeatDocument }) {
   const { t } = useTranslation();
+  const { status } = useSubscription();
+  const isTrialAvailable = status?.trial?.status === "available";
   return (
     <li
       data-testid={`repeat-locked-${type}`}
       className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-dashed border-[var(--color-border)] px-3 py-2"
     >
       <span className="flex items-center gap-2 text-sm text-content-secondary">
-        <Lock aria-hidden className="h-3.5 w-3.5 text-warning-base" />
+        <Lock aria-hidden className="h-3.5 w-3.5 shrink-0 text-warning-base" />
         {t("repeatOrder.documentLocked", { type: t(`documentTypes.${type}`) })}
       </span>
-      <Link to={TRIAL_CTA_PATH} className="text-sm font-medium text-accent-base hover:underline">
-        {t("repeatOrder.startTrial")}
+      <Link to={SUBSCRIPTION_TAB_PATH} className="text-sm font-medium text-accent-base hover:underline">
+        {isTrialAvailable
+          ? t("repeatOrder.startTrial")
+          : t("repeatOrder.upgradePlan", { plan: planDisplayName(t, UPGRADE_PLAN) })}
       </Link>
     </li>
   );
@@ -45,7 +55,7 @@ function RetentionNote({ type, finding }: { type: RepeatDocument; finding: Reten
   );
 }
 
-/** The documents issued after the copy: the invoice, then the act with its period; locked ones offer the trial. */
+/** The documents issued after the copy: the invoice, then the act with its period; locked ones offer the trial or an upgrade. */
 export function RepeatDocumentRows({ preview, period, periodErrors, onPeriodChange }: RepeatDocumentRowsProps) {
   const { t } = useTranslation();
   const errorText = (field: string) => (periodErrors[field] ? t(periodErrors[field]) : undefined);
@@ -62,7 +72,7 @@ export function RepeatDocumentRows({ preview, period, periodErrors, onPeriodChan
         {preview.isAllowed.invoice ? (
           <li data-testid="repeat-document-invoice" className="rounded-lg bg-surface-alt px-3 py-2">
             <span className="flex items-center gap-2 text-sm text-content">
-              <CheckCircle aria-hidden className="h-3.5 w-3.5 text-success-base" />
+              <CheckCircle aria-hidden className="h-3.5 w-3.5 shrink-0 text-success-base" />
               {t("repeatOrder.invoiceRow")}
             </span>
             {preview.retention.invoice && <RetentionNote type="invoice" finding={preview.retention.invoice} />}
@@ -73,7 +83,7 @@ export function RepeatDocumentRows({ preview, period, periodErrors, onPeriodChan
         {preview.isAllowed.act ? (
           <li data-testid="repeat-document-act" className="space-y-2 rounded-lg bg-surface-alt px-3 py-2">
             <span className="flex items-center gap-2 text-sm text-content">
-              <CheckCircle aria-hidden className="h-3.5 w-3.5 text-success-base" />
+              <CheckCircle aria-hidden className="h-3.5 w-3.5 shrink-0 text-success-base" />
               {t("repeatOrder.actRow")}
             </span>
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">

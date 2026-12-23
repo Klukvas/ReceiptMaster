@@ -1,8 +1,10 @@
 import type { Order } from "../../lib/api";
 import type { ActPeriod } from "../../services/OrderService";
 
-/** Where the plans are; a locked document's "start trial" link goes there. */
-export const TRIAL_CTA_PATH = "/settings?tab=subscription";
+/** Where the plans are; a locked document's trial or upgrade link goes there. */
+export const SUBSCRIPTION_TAB_PATH = "/settings?tab=subscription";
+/** The cheapest plan with acts (stored as "pro", sold as Start), named by the upgrade link. */
+export const UPGRADE_PLAN = "pro" as const;
 
 /** One product the repeat needs more of than is in stock. */
 export type StockShortfall = {

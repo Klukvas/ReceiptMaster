@@ -42,8 +42,11 @@ export interface LifecycleCandidate {
  * tenant context. Deliveries already made are not filtered here: `email_deliveries` is FORCE
  * RLS, and the per-account claim decides that.
  *
- * `trial_ends_at` comes from AddStartTrial1794400000000 (billing package); this query fails
- * until that migration is applied.
+ * trial_ending matches the running-trial rule of `effectivePlanOf`: stored plan free and the
+ * own trial not yet over. A payment keeps a future `trial_ends_at` (it is only filled when
+ * empty), and the hourly downgrade clears the Creem ids but keeps `creem_event_at`; so
+ * `creem_event_at IS NULL`, the "never paid" marker the trial grant also uses, keeps out an
+ * account that paid during its trial and was moved back to Free before that date.
  */
 const CANDIDATE_SQL: Readonly<Record<LifecycleEmailKind, string>> = {
   trial_ending: `
@@ -55,6 +58,7 @@ const CANDIDATE_SQL: Readonly<Record<LifecycleEmailKind, string>> = {
        AND s."trial_ends_at" <  now() + ($2 * interval '1 hour')
        AND s."plan" = 'free'
        AND s."creem_subscription_id" IS NULL
+       AND s."creem_event_at" IS NULL
        AND u."isActive"
        AND u."lifecycle_email_opt_out_at" IS NULL
      ORDER BY s."trial_ends_at", u."id"

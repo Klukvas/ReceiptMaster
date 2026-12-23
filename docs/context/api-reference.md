@@ -2,7 +2,7 @@
 
 **Last Updated:** 2026-12-23
 
-**Total Endpoints:** 120 HTTP operations across 20 controllers; 119 operations on 90 paths are in the OpenAPI contract (the signed Creem webhook is excluded from Swagger). This reference covers all controllers exhaustively.
+**Total Endpoints:** 121 HTTP operations across 21 controllers; 120 operations on 91 paths are in the OpenAPI contract (the signed Creem webhook is excluded from Swagger). This reference covers all controllers exhaustively.
 
 ReceiptMaster API follows REST conventions. All endpoints require JWT authentication (Bearer token) unless noted otherwise. The document generator at `POST /public/tools/documents` accepts anonymous requests.
 

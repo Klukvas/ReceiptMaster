@@ -15,6 +15,7 @@ import {
 const MIGRATIONS_DIR = join(__dirname, "../src/config/migrations");
 const MIGRATION_FILE = "1794500000000-AddEmailPreferences.ts";
 const MIGRATION = "AddEmailPreferences1794500000000";
+const TRIAL_MIGRATION = "AddStartTrial1794400000000";
 const ENTITIES = [join(__dirname, "../src/**/*.entity.ts")];
 
 /**
@@ -128,6 +129,11 @@ describeIsolatedPostgres(
     it("is the only pending migration and adds the columns and the RLS-forced table", async () => {
       const applied = await current.runMigrations({ transaction: "all" });
       expect(applied.map((migration) => migration.name)).toEqual([MIGRATION]);
+      // The trial migration ships in the same release and must already be in place before it.
+      const history = (
+        await current.query(`SELECT name FROM migrations ORDER BY timestamp`)
+      ).map(({ name }: { name: string }) => name);
+      expect(history.slice(-2)).toEqual([TRIAL_MIGRATION, MIGRATION]);
 
       expect(await userColumns()).toEqual([
         "email_locale",
