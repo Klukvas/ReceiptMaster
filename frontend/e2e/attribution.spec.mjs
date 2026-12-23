@@ -343,5 +343,42 @@ export async function run(results = new Results("signup attribution and public a
         !state.requests.includes("POST /test-beacon") && (await beaconCount(page)) === 0);
     });
   }
+
+  await fixture({}, async (page, _register, state) => {
+    await visit(page, "/?utm_source=dormant");
+    const { at, ...record } = (await stored(page)) ?? {};
+    results.check("dormant pixels: first touch is captured at boot exactly as before",
+      Number.isFinite(at) && isDeepStrictEqual(record, { landingPath: "/", utmSource: "dormant" }) &&
+      (await attributionCalls(page)).includes("setItem") &&
+      state.requests.filter((r) => r === "GET /public-config").length === 1 &&
+      (await page.evaluate(() => localStorage.getItem("rm.consent.v1"))) === null);
+  });
+
+  // With a pixel id configured the banner is active and capture waits for the visitor.
+  // Called directly: until public-config.ts accepts the pixel fields, it reports the
+  // widened body as disabled and boot skips attribution; afterwards boot calls it too.
+  const pixels = { ...config, cfBeaconToken: null, metaPixelId: "123456789012345", googleTagId: "G-TEST12345" };
+  for (const choice of ["Accept", "Reject"]) {
+    await fixture({ config: pixels }, async (page) => {
+      for (const host of ["https://connect.facebook.net/**", "https://www.googletagmanager.com/**"])
+        await page.route(host, (route) => route.fulfill({ contentType: "application/javascript", body: "" }));
+      await visit(page, "/?utm_source=consent");
+      await page.evaluate(async () => {
+        const { startConsentedAttribution } = await import("/src/lib/attribution.ts");
+        startConsentedAttribution(new URL(location.href), document.referrer);
+        await (await import("/src/lib/ad-pixel-config.ts")).getAdPixelConfig();
+      });
+      const undecided = await stored(page);
+      await page.locator(".consent-banner").getByRole("button", { name: choice }).click();
+      const after = choice === "Accept"
+        ? await waitFor(() => stored(page), { label: "consented first touch" }).then(() => stored(page))
+        : await stored(page);
+      results.check("active banner: undecided stores nothing, " + choice + (choice === "Accept"
+        ? " stores the initial landing" : " never stores"),
+      undecided === null && (choice === "Accept"
+        ? after?.landingPath === "/" && after.utmSource === "consent"
+        : after === null), JSON.stringify(after));
+    });
+  }
   return results;
 }

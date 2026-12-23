@@ -1,5 +1,7 @@
+import { getAdPixelConfig } from "./ad-pixel-config";
 import { isPublicPath } from "./analytics";
 import type { SignupAttribution } from "./api-types";
+import { adPixelsConfigured, getConsent, subscribeConsent } from "./consent";
 import { getPublicConfig } from "./public-config";
 
 const key = "rm.attribution.v1";
@@ -92,6 +94,32 @@ export function startAttribution(url: URL | undefined, referrer: string) {
   } catch {
     // Registration works without storage.
   }
+}
+
+/**
+ * While the consent banner is active (a pixel id is set), the first touch is stored only after
+ * the visitor accepts (EDPB Guidelines 2/2023 treat localStorage like cookies). The landing is
+ * kept in memory until then and dropped on rejection. Dormant: the pixel config settles in the
+ * same task as the public config, so the capture runs as before.
+ */
+export function startConsentedAttribution(url: URL | undefined, referrer: string) {
+  void getAdPixelConfig().then((pixels) => {
+    if (!adPixelsConfigured(pixels)) {
+      startAttribution(url, referrer);
+      return;
+    }
+    const decided = getConsent();
+    if (decided) {
+      if (decided.ads) startAttribution(url, referrer);
+      return;
+    }
+    const stop = subscribeConsent(() => {
+      const decision = getConsent();
+      if (!decision) return;
+      stop();
+      if (decision.ads) startAttribution(url, referrer);
+    });
+  });
 }
 
 export function clearAttribution() {

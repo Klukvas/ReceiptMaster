@@ -1,0 +1,165 @@
+/* Consent banner: a bottom sheet that scrolls inside itself, so it never covers the page for good. */
+.consent-banner {
+  position: fixed;
+  z-index: 150;
+  right: 16px;
+  bottom: 16px;
+  left: 16px;
+  box-sizing: border-box;
+  max-width: 560px;
+  max-height: min(60vh, 440px);
+  margin-left: auto;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  /* The actions row carries the bottom padding, so it can stick to the banner's real edge. */
+  --consent-pad: 20px;
+  padding: var(--consent-pad) var(--consent-pad) 0;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius);
+  background: var(--color-bg-elevated);
+  box-shadow: var(--shadow-lg);
+  color: var(--color-text);
+  font-family: var(--font-sans);
+}
+.consent-banner:focus-visible {
+  outline: 2px solid var(--color-ring);
+  outline-offset: 2px;
+}
+.consent-banner__title {
+  margin: 0 0 6px;
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 1.4;
+}
+.consent-banner__body {
+  margin: 0 0 4px;
+  color: var(--color-text-secondary);
+  font-size: 14px;
+  line-height: 1.5;
+}
+.consent-banner__links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 16px;
+  margin: 0 0 12px;
+  font-size: 14px;
+}
+.consent-banner__links a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  color: var(--color-text-accent);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+/*
+ * Equal columns and one shared style: Accept and Reject carry the same weight. The row sticks to
+ * the bottom of the scrolling banner, so both choices stay in view however long the text gets.
+ */
+.consent-banner__actions {
+  position: sticky;
+  bottom: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 12px;
+  margin: 0 calc(-1 * var(--consent-pad));
+  padding: 12px var(--consent-pad);
+  /* Clears the home indicator on notched phones. */
+  padding-bottom: calc(var(--consent-pad) + env(safe-area-inset-bottom));
+  background: var(--color-bg-elevated);
+}
+.consent-banner__button {
+  min-width: 0;
+  min-height: 44px;
+  padding: 10px 16px;
+  overflow-wrap: anywhere;
+  border: 1px solid var(--color-border-hover);
+  border-radius: var(--radius);
+  background: var(--color-bg);
+  color: var(--color-text);
+  font: inherit;
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: border-color 0.15s;
+}
+.consent-banner__button:hover {
+  border-color: var(--color-text-tertiary);
+}
+.consent-banner__button:focus-visible {
+  outline: 2px solid var(--color-ring);
+  outline-offset: 2px;
+}
+/* The current choice, shown when the banner is re-opened: a check mark, not only colour. */
+.consent-banner__button[aria-pressed="true"] {
+  font-weight: 700;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.consent-banner__button[aria-pressed="true"]::before {
+  content: "\2713\00a0";
+}
+@media (max-width: 480px) {
+  .consent-banner {
+    --consent-pad: 16px;
+    right: 8px;
+    bottom: 8px;
+    left: 8px;
+    max-height: 70vh;
+    max-height: min(70vh, 100dvh - 24px);
+  }
+  .consent-banner__button {
+    padding: 10px 8px;
+  }
+}
+
+/* "Cookie settings" in the landing footer, styled like its sibling links. */
+.consent-footer-button {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--l-muted, var(--color-text-secondary));
+  font: inherit;
+  font-size: 13px;
+  text-align: inherit;
+  cursor: pointer;
+  transition: color 0.15s;
+}
+.consent-footer-button:hover {
+  color: var(--l-text, var(--color-text));
+}
+.consent-footer-button:focus-visible {
+  outline: 2px solid var(--color-ring);
+  outline-offset: 2px;
+  border-radius: 2px;
+}
+@media (pointer: coarse) {
+  .consent-footer-button {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+  }
+}
+
+/* "Cookie settings" inside the Cookie Policy text, styled as an inline link. */
+.consent-inline-button {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--color-text-accent);
+  font: inherit;
+  text-align: inherit;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  cursor: pointer;
+}
+.consent-inline-button:focus-visible {
+  outline: 2px solid var(--color-ring);
+  outline-offset: 2px;
+  border-radius: 2px;
+}
+@media (pointer: coarse) {
+  .consent-inline-button {
+    min-height: 44px;
+  }
+}

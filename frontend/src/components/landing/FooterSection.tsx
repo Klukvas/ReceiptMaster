@@ -4,6 +4,7 @@ import React from "react";
 import { Link } from "react-router-dom";
 import { useTranslation } from "../../hooks/useTranslation";
 import { SUPPORT_EMAIL } from "../../lib/support";
+import { openConsentSettings, useAdPixelsConfigured } from "../../lib/consent";
 
 const FluxLabBadge = () => (
   <a
@@ -75,10 +76,18 @@ const FluxLabBadge = () => (
   </a>
 );
 
+// The extra "Cookie settings" item no longer fits on one line beside the logo and
+// copyright, so the row wraps; without pixels the footer renders exactly as before.
+const COOKIE_SETTINGS_LINKS_STYLE: React.CSSProperties = {
+  flexWrap: "wrap",
+  rowGap: 8,
+};
+
 export const FooterSection: React.FC = React.memo(() => {
   const { t, currentLanguage } = useTranslation();
   const landingPath = landingPathFor(currentLanguage);
   const { billingEnabled } = useBilling();
+  const adPixelsConfigured = useAdPixelsConfigured();
 
   return (
     <footer className="landing-footer">
@@ -88,7 +97,10 @@ export const FooterSection: React.FC = React.memo(() => {
           receipt<em>master</em>
         </span>
       </a>
-      <div className="landing-footer-links">
+      <div
+        className="landing-footer-links"
+        style={adPixelsConfigured ? COOKIE_SETTINGS_LINKS_STYLE : undefined}
+      >
         <a href={`${landingPath}#features`}>{t("landing.footer.features")}</a>
         {billingEnabled && <a href={`${landingPath}#pricing`}>{t("landing.footer.pricing")}</a>}
         <Link to="/tools">{t("landing.footer.tools")}</Link>
@@ -98,6 +110,17 @@ export const FooterSection: React.FC = React.memo(() => {
         <Link to="/terms">{t("landing.footer.terms")}</Link>
         <Link to="/refund-policy">{t("landing.footer.refundPolicy")}</Link>
         <Link to="/cookie-policy">{t("landing.footer.cookiePolicy")}</Link>
+        {adPixelsConfigured && (
+          <button
+            type="button"
+            className="consent-footer-button"
+            onClick={openConsentSettings}
+          >
+            {t("landing.footer.cookieSettings", {
+              defaultValue: "Cookie settings",
+            })}
+          </button>
+        )}
         {/* The address itself, not a "Contact" label: the payment provider checks that it is visible here. */}
         <a href={`mailto:${SUPPORT_EMAIL}`}>{SUPPORT_EMAIL}</a>
       </div>

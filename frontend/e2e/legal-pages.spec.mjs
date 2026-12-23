@@ -35,6 +35,19 @@ const TRIAL_CLAUSE = {
   ru: ["14-дневный пробный период тарифа Start", "Платежная карта не требуется", "автоматически возвращается на тариф Free"],
   uk: ["14-денний пробний період тарифу Start", "Платіжна картка не потрібна", "автоматично повертається на тариф Free"],
 };
+// Consent-based ad pixels and Google sign-in: every new section stays marked as dormant.
+const AD_PIXELS = {
+  en: { both: ["disabled until we announce activation", "joint controller", "independent controller",
+    "Meta Platforms Ireland", "Cookie settings", "withdraw"],
+  privacy: ["identity provider", "\"sub\"", "6(1)(a)", "Data Privacy Framework"], cookie: ["Reject"] },
+  ru: { both: ["до объявления о запуске", "совместн", "независим",
+    "Meta Platforms Ireland", "Настройк", "отозвать"],
+  privacy: ["поставщиком идентификации", "«sub»", "6(1)(a)", "Data Privacy Framework"], cookie: ["Отклонить"] },
+  uk: { both: ["до оголошення про запуск", "спільн", "незалежн",
+    "Meta Platforms Ireland", "Налаштуван", "відкликати"],
+  privacy: ["постачальник ідентифікації", "«sub»", "6(1)(a)", "Data Privacy Framework"], cookie: ["Відхилити"] },
+};
+const PIXEL_COOKIES = ["_fbp", "_ga", "_gcl_au"];
 
 const CYRILLIC = /[Ѐ-ӿ]/g;
 const UKRAINIAN_ONLY = /[іїєґІЇЄҐ]/g;
@@ -108,6 +121,21 @@ export const run = async () => {
             ["Cloudflare Web Analytics", "Sentry", "Telegram", "Resend", "Brevo"].every(
               (term) => shown.providers.includes(term),
             ),
+            shown.providers,
+          );
+          const pixelTerms = [
+            ...AD_PIXELS[expected].both,
+            ...PIXEL_COOKIES,
+            ...(path === "/privacy" ? AD_PIXELS[expected].privacy : [...AD_PIXELS[expected].cookie, "rm.consent.v1"]),
+          ];
+          results.check(
+            label + " discloses dormant consent-based Meta (joint) and Google (independent) pixels, cookies and withdrawal",
+            pixelTerms.every((term) => shown.text.includes(term)),
+            pixelTerms.filter((term) => !shown.text.includes(term)).join(", "),
+          );
+          results.check(
+            label + " lists Meta and Google next to the existing processors",
+            ["Meta Platforms Ireland", "Google Ireland"].every((term) => shown.providers.includes(term)),
             shown.providers,
           );
           results.check(
