@@ -104,6 +104,13 @@ export const run = async () => {
             shown.updated,
           );
           results.check(
+            label + " lists analytics, diagnostics, alerts and pending mail processors",
+            ["Cloudflare Web Analytics", "Sentry", "Telegram", "Resend", "Brevo"].every(
+              (term) => shown.providers.includes(term),
+            ),
+            shown.providers,
+          );
+          results.check(
             label + " names no Google Fonts and says fonts are self-hosted",
             !/Google Fonts|googleapis|gstatic/i.test(shown.text) &&
               (path === "/privacy" || shown.text.includes(SELF_HOSTED_FONTS[expected])),
@@ -128,13 +135,6 @@ export const run = async () => {
             TRIAL_CLAUSE[expected].every((term) => shown.text.includes(term)) &&
               /23.*2026/.test(shown.updated),
             shown.updated,
-          );
-          results.check(
-            label + " lists analytics, diagnostics, alerts and pending mail processors",
-            ["Cloudflare Web Analytics", "Sentry", "Telegram", "Resend", "Brevo"].every(
-              (term) => shown.providers.includes(term),
-            ),
-            shown.providers,
           );
         }
 
