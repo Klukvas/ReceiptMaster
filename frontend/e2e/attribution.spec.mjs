@@ -92,19 +92,34 @@ const fixture = (options, run) =>
       await dialog.locator('button[type="submit"]').click();
       afterSubmit?.();
       await response;
-      if (options.success) await page.waitForURL("**/dashboard");
+      if (options.success) {
+        await page.waitForURL("**/dashboard");
+        await page.waitForLoadState("load");
+      }
       return bodies[0];
     };
     await run(page, register, state);
   });
 
-const stored = (page) => page.evaluate((key) => JSON.parse(localStorage.getItem(key)), key);
-const untouched = (page) => page.evaluate(() => window.attributionCalls.length === 0);
+const readPage = async (page, read) => {
+  try {
+    return await read();
+  } catch (error) {
+    if (!error.message.includes("Execution context was destroyed")) throw error;
+    await page.waitForLoadState("load");
+    return read();
+  }
+};
+
+const stored = (page) =>
+  readPage(page, () => page.evaluate((key) => JSON.parse(localStorage.getItem(key)), key));
+const attributionCalls = (page) => readPage(page, () => page.evaluate(() => window.attributionCalls));
+const untouched = async (page) => (await attributionCalls(page)).length === 0;
 const removedOnlyAfterSuccess = async (page, state) =>
   state.beforeSuccess.calls.length === 0 &&
-  isDeepStrictEqual(await page.evaluate(() => window.attributionCalls), ["removeItem"]) &&
+  isDeepStrictEqual(await attributionCalls(page), ["removeItem"]) &&
   (await stored(page)) === null;
-const beaconCount = (page) => page.locator("script[data-cf-beacon]").count();
+const beaconCount = (page) => readPage(page, () => page.locator("script[data-cf-beacon]").count());
 
 export async function run(results = new Results("signup attribution and public analytics")) {
   await fixture({ success: true }, async (page, register) => {
@@ -243,7 +258,7 @@ export async function run(results = new Results("signup attribution and public a
       isDeepStrictEqual(body.attribution, firstTouch) &&
       isDeepStrictEqual(state.beforeSuccess.calls, ["getItem"]), JSON.stringify(body.attribution));
     results.check("dashboard signup removes the first touch once after success",
-      isDeepStrictEqual(await page.evaluate(() => window.attributionCalls), ["getItem", "removeItem"]) &&
+      isDeepStrictEqual(await attributionCalls(page), ["getItem", "removeItem"]) &&
       (await stored(page)) === null);
   });
 

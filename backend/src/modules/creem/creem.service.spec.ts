@@ -721,7 +721,11 @@ describe("CreemService webhook failure alerts", () => {
     ]);
   });
 
-  it.each(["subscription.paid", "subscription.update", "subscription.canceled"])(
+  it.each([
+    "subscription.paid",
+    "subscription.update",
+    "subscription.canceled",
+  ])(
     "reports the local row and rethrows a failed %s write",
     async (eventType) => {
       const { service, repository, alerts } = setup();

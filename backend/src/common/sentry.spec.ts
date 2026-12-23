@@ -177,9 +177,9 @@ describe("manual Sentry reporting", () => {
       );
       const names = ["AbCdEfGhIjKlMnOp", raw];
       for (const name of names) {
-        jest.mocked(Sentry.captureException).mockImplementationOnce(
-          sdk.captureException,
-        );
+        jest
+          .mocked(Sentry.captureException)
+          .mockImplementationOnce(sdk.captureException);
         const error = Object.assign(new Error(raw), {
           name,
           details: { raw },

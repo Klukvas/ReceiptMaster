@@ -64,7 +64,9 @@ function isOrigin(value: string): boolean {
 }
 
 // Read only known scalar fields, even when the discarded input is deeply nested.
-export function sanitizeAttribution(value: unknown): AttributionDto | undefined {
+export function sanitizeAttribution(
+  value: unknown,
+): AttributionDto | undefined {
   if (!value || typeof value !== "object" || Array.isArray(value)) {
     return undefined;
   }
