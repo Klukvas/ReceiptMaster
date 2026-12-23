@@ -9,6 +9,7 @@ import { validateLogin, type AuthField } from "../../lib/auth-validation";
 import { Button } from "../ui/Button";
 import { FieldError } from "../ui/FieldError";
 import { PasswordToggleButton } from "./PasswordToggleButton";
+import { GoogleSignInButton } from "./GoogleSignInButton";
 import {
   clearSessionExpired,
   hasSessionExpired,
@@ -160,6 +161,8 @@ export const LoginForm: React.FC = () => {
               {isLoading ? t("common.loading") : t("auth.login")}
             </Button>
           </div>
+
+          <GoogleSignInButton />
 
           <div className="text-center">
             <p className="text-sm text-content-secondary">

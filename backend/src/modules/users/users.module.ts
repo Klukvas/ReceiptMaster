@@ -17,6 +17,11 @@ import { PasswordResetStore } from "./password-reset-store";
 import { passwordResetRedisProvider } from "./password-reset-redis";
 import { WelcomeEmailService } from "./welcome-email.service";
 import { TrialModule } from "../subscription/trial/trial.module";
+import { GoogleAuthController } from "./google/google-auth.controller";
+import { GoogleAccountLinker } from "./google/google-account-linker";
+import { GoogleSignInService } from "./google/google-sign-in.service";
+import { GoogleSignInStore } from "./google/google-sign-in-store";
+import { GoogleSignInEnabledGuard } from "./google/google-sign-in-enabled.guard";
 
 @Module({
   imports: [
@@ -37,7 +42,7 @@ import { TrialModule } from "../subscription/trial/trial.module";
       inject: [ConfigService],
     }),
   ],
-  controllers: [UsersController, PasswordResetController],
+  controllers: [UsersController, PasswordResetController, GoogleAuthController],
   providers: [
     UsersService,
     JwtStrategy,
@@ -46,6 +51,10 @@ import { TrialModule } from "../subscription/trial/trial.module";
     PasswordResetStore,
     passwordResetRedisProvider,
     WelcomeEmailService,
+    GoogleSignInEnabledGuard,
+    GoogleSignInStore,
+    GoogleAccountLinker,
+    GoogleSignInService,
   ],
   exports: [UsersService],
 })

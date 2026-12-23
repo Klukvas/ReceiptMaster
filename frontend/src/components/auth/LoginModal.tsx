@@ -1,4 +1,4 @@
-import React, { useRef, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { Mail, Lock } from "lucide-react";
 import { useAuth } from "../../hooks/useAuth";
 import { useFieldErrors } from "../../hooks/useFieldErrors";
@@ -10,6 +10,8 @@ import { Button } from "../ui/Button";
 import { FieldError } from "../ui/FieldError";
 import { Modal } from "../ui/Modal";
 import { PasswordToggleButton } from "./PasswordToggleButton";
+import { GoogleSignInButton } from "./GoogleSignInButton";
+import { takeLoginPrefill } from "./login-prefill";
 import toast from "react-hot-toast";
 import { Link } from "react-router-dom";
 
@@ -40,6 +42,13 @@ export const LoginModal: React.FC<LoginModalProps> = ({
     password: "",
   });
   const { errors, clearField, showErrors, messageFor } = useFieldErrors(t);
+
+  // The dialog stays mounted while closed, so the prefill is taken when it opens.
+  useEffect(() => {
+    if (!isOpen) return;
+    const prefill = takeLoginPrefill();
+    if (prefill) setFormData((prev) => ({ ...prev, email: prefill }));
+  }, [isOpen]);
 
   const borderFor = (field: AuthField) =>
     errors[field] ? "border-danger-base" : "border-[var(--color-border)]";
@@ -173,6 +182,8 @@ export const LoginModal: React.FC<LoginModalProps> = ({
         <Button type="submit" className="w-full" disabled={isLoading}>
           {isLoading ? t("common.loading") : t("auth.login")}
         </Button>
+
+        <GoogleSignInButton />
 
         {/* Switch to Register */}
         {onSwitchToRegister && (

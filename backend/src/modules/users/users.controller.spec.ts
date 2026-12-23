@@ -21,6 +21,9 @@ describe("UsersController", () => {
       revokeRefreshToken: jest.fn().mockResolvedValue(undefined),
       updateProfile: jest.fn(),
       changePassword: jest.fn().mockResolvedValue(mockAuthResponse),
+      signInMethodsOf: jest
+        .fn()
+        .mockResolvedValue({ googleLinked: false, hasPassword: true }),
     } as any;
 
     welcomeEmails = { sendDetached: jest.fn() };
@@ -120,6 +123,36 @@ describe("UsersController", () => {
 
       expect(result).not.toHaveProperty("password");
       expect(result).toHaveProperty("email", "test@test.com");
+    });
+
+    it("adds googleLinked and hasPassword, and never exposes google_sub or password_set", async () => {
+      usersService.signInMethodsOf.mockResolvedValueOnce({
+        googleLinked: true,
+        hasPassword: false,
+      });
+      const req = {
+        user: {
+          id: "user-1",
+          email: "test@test.com",
+          password: "hashed",
+          isActive: true,
+          // Not selected for req.user today; dropped anyway should that ever change.
+          google_sub: "google-subject-1",
+          password_set: false,
+        },
+      };
+
+      const result = await controller.getProfile(req);
+
+      expect(usersService.signInMethodsOf).toHaveBeenCalledWith("user-1");
+      expect(result).toEqual({
+        id: "user-1",
+        email: "test@test.com",
+        isActive: true,
+        googleLinked: true,
+        hasPassword: false,
+      });
+      expect(JSON.stringify(result)).not.toContain("google-subject-1");
     });
   });
 

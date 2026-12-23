@@ -10,6 +10,7 @@ import { Button } from "../ui/Button";
 import { FieldError } from "../ui/FieldError";
 import { Modal } from "../ui/Modal";
 import { PasswordToggleButton } from "./PasswordToggleButton";
+import { GoogleSignInButton } from "./GoogleSignInButton";
 import toast from "react-hot-toast";
 import { PasswordBytesHint } from "./PasswordBytesHint";
 
@@ -200,6 +201,8 @@ export const RegisterModal: React.FC<RegisterModalProps> = ({
         <Button type="submit" className="w-full" disabled={isLoading}>
           {isLoading ? t("common.loading") : t("auth.register")}
         </Button>
+
+        <GoogleSignInButton />
 
         {/* Switch to Login */}
         {onSwitchToLogin && (

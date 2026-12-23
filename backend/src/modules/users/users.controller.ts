@@ -16,7 +16,7 @@ import {
   ApiBearerAuth,
 } from "@nestjs/swagger";
 import { ThrottlerGuard, Throttle } from "@nestjs/throttler";
-import { UsersService } from "./users.service";
+import { SignInMethods, UsersService } from "./users.service";
 import { RegisterDto } from "./dto/register.dto";
 import { LoginDto } from "./dto/login.dto";
 import { UpdateProfileDto } from "./dto/update-profile.dto";
@@ -137,11 +137,25 @@ export class UsersController {
   @UseGuards(JwtAuthGuard)
   @ApiBearerAuth("bearer")
   @ApiOperation({ summary: "Get current user profile" })
-  @ApiResponse({ status: 200, description: "User profile", type: User })
+  @ApiResponse({
+    status: 200,
+    description:
+      "User profile, with `googleLinked` (a Google account is connected) and `hasPassword` (false for an account created through Google until a password reset sets one)",
+    type: User,
+  })
   @ApiResponse({ status: 401, description: "Unauthorized" })
-  async getProfile(@Request() req): Promise<Omit<User, "password">> {
-    const { password: _password, ...userWithoutPassword } = req.user;
-    return userWithoutPassword;
+  async getProfile(
+    @Request() req,
+  ): Promise<Omit<User, "password" | "google_sub"> & SignInMethods> {
+    // google_sub is not selected for req.user; dropped here too so it can never leak.
+    const {
+      password: _password,
+      google_sub: _googleSub,
+      password_set: _passwordSet,
+      ...profile
+    } = req.user as User;
+    const methods = await this.usersService.signInMethodsOf(profile.id);
+    return { ...profile, ...methods };
   }
 
   @Patch("profile")
