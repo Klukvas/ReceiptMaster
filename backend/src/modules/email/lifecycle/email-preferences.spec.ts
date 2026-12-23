@@ -11,7 +11,7 @@ const SECRET = "test-jwt-secret-that-is-at-least-32-characters";
 const USER = "0b6c2f8e-7d4a-4f1e-9c3b-5a6d7e8f9a0b";
 
 function setup(optedOut = false) {
-  const query = jest.fn(async (sql: string) =>
+  const query = jest.fn(async (sql: string, _params?: unknown[]) =>
     sql.includes("SELECT") ? [{ optedOut }] : [[], 1],
   );
   const tokens = new UnsubscribeTokens(SECRET);

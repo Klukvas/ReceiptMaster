@@ -59,6 +59,13 @@ export const run = async () => {
     "../lib/subscriptionApi": {
       subscriptionApi: { checkout: () => calls++, portal: () => calls++ },
     },
+    "../lib/plan-intent": {
+      readPromoCode: () => {
+        calls++;
+        return null;
+      },
+      clearPromoCode: () => calls++,
+    },
     "react-hot-toast": { error: () => calls++ },
   });
   const checkout = useCheckout();
@@ -110,6 +117,8 @@ export const run = async () => {
         },
         "./billing-enabled": { resolveBillingEnabled },
         "./billing-route": { isBillingAllowedOn },
+        // Promo capture has its own coverage in plan-intent.spec.mjs; here it must stay inert.
+        "./promo-capture": { usePromoCapture: () => {} },
         "react-router-dom": { useLocation: () => ({ pathname }) },
       },
       (source) =>

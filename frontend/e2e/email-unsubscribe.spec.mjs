@@ -110,55 +110,65 @@ const unsubscribePage = async (results) => {
   });
 };
 
+const SWITCH_SELECTOR = '[aria-labelledby="email-trial-reminders-label"]';
+
+/** Mocks /email/preferences; a PATCH answers after `patchDelayMs` so a busy window is visible. */
+const openProfile = async (page, { patchDelayMs = 0 } = {}) => {
+  const state = createState();
+  const patches = [];
+  let optedOut = false;
+  state.handlers.push(async (route, request, json) => {
+    if (request.path !== PREFERENCES_PATH) return false;
+    if (request.method === "PATCH") {
+      const body = JSON.parse(request.body);
+      patches.push(body);
+      optedOut = body.lifecycleOptOut;
+      if (patchDelayMs > 0) await new Promise((resolve) => setTimeout(resolve, patchDelayMs));
+    }
+    await json(route, { lifecycleOptOut: optedOut });
+    return true;
+  });
+  await installApiMocks(page, state);
+  await page.goto(`${BASE_URL}/profile`);
+  const toggle = page.getByRole("switch", { name: "Service reminders about the trial ending" });
+  await toggle.waitFor();
+  await waitUntilIdle(page);
+  return { toggle, patches };
+};
+
+const waitUntilIdle = (page) =>
+  page.waitForFunction(
+    (selector) => document.querySelector(selector)?.getAttribute("aria-disabled") !== "true",
+    SWITCH_SELECTOR,
+  );
+
+const waitForChecked = (page, checked) =>
+  page.waitForFunction(
+    ([selector, expected]) =>
+      document.querySelector(selector)?.getAttribute("aria-checked") === expected,
+    [SWITCH_SELECTOR, String(checked)],
+  );
+
 const profileSwitch = async (results) => {
   await withPage(DESKTOP, async (page) => {
     page.setDefaultTimeout(6000);
-    const state = createState();
-    const patches = [];
-    let optedOut = false;
-    state.handlers.push(async (route, request, json) => {
-      if (request.path !== PREFERENCES_PATH) return false;
-      if (request.method === "PATCH") {
-        const body = JSON.parse(request.body);
-        patches.push(body);
-        optedOut = body.lifecycleOptOut;
-      }
-      await json(route, { lifecycleOptOut: optedOut });
-      return true;
-    });
-    await installApiMocks(page, state);
-    await page.goto(`${BASE_URL}/profile`);
-    const toggle = page.getByRole("switch", { name: "Service reminders about the trial ending" });
-    await toggle.waitFor();
-    await page.waitForFunction(
-      () => !document.querySelector('[aria-labelledby="email-trial-reminders-label"]')?.disabled,
-    );
+    const { toggle, patches } = await openProfile(page);
     results.check(
       "profile: reminders show as on while the account has not opted out",
       (await toggle.getAttribute("aria-checked")) === "true",
     );
 
     await toggle.click();
-    await page.waitForFunction(
-      () =>
-        document.querySelector('[aria-labelledby="email-trial-reminders-label"]')
-          ?.getAttribute("aria-checked") === "false",
-    );
+    await waitForChecked(page, false);
     results.check(
       "profile: switching off sends { lifecycleOptOut: true }",
       JSON.stringify(patches) === JSON.stringify([{ lifecycleOptOut: true }]),
       JSON.stringify(patches),
     );
 
-    await page.waitForFunction(
-      () => !document.querySelector('[aria-labelledby="email-trial-reminders-label"]')?.disabled,
-    );
+    await waitUntilIdle(page);
     await toggle.click();
-    await page.waitForFunction(
-      () =>
-        document.querySelector('[aria-labelledby="email-trial-reminders-label"]')
-          ?.getAttribute("aria-checked") === "true",
-    );
+    await waitForChecked(page, true);
     results.check(
       "profile: switching back on sends { lifecycleOptOut: false }",
       JSON.stringify(patches) ===
@@ -168,6 +178,34 @@ const profileSwitch = async (results) => {
     results.check(
       "profile: the switch says payment and security emails always arrive",
       (await page.getByText("Emails about payments and account security are always sent.").count()) === 1,
+    );
+  });
+
+  await withPage(DESKTOP, async (page) => {
+    page.setDefaultTimeout(6000);
+    const { toggle, patches } = await openProfile(page, { patchDelayMs: 600 });
+    await toggle.focus();
+    await page.keyboard.press("Space");
+    await page.waitForFunction(
+      (selector) => document.querySelector(selector)?.getAttribute("aria-busy") === "true",
+      SWITCH_SELECTOR,
+    );
+    await page.keyboard.press("Space");
+    await waitForChecked(page, false);
+    await waitUntilIdle(page);
+    results.check(
+      "profile: pressing Space twice while saving sends one request",
+      JSON.stringify(patches) === JSON.stringify([{ lifecycleOptOut: true }]),
+      JSON.stringify(patches),
+    );
+    const focused = await page.evaluate(
+      (selector) => document.activeElement === document.querySelector(selector),
+      SWITCH_SELECTOR,
+    );
+    results.check(
+      "profile: keyboard focus stays on the switch after a Space toggle",
+      focused,
+      await page.evaluate(() => document.activeElement?.tagName ?? "none"),
     );
   });
 };
