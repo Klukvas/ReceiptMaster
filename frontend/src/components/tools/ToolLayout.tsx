@@ -1,7 +1,8 @@
 import type { ReactNode } from "react";
 import { Link } from "react-router-dom";
 import { getPostBySlug } from "../../../content/blog";
-import { hub, tools, type Tool } from "../../lib/tools/tool-registry";
+import { fop, hub, tools, type Tool } from "../../lib/tools/tool-registry";
+import { IT_FOP_PATH } from "../../prerender/routes";
 import { LandingShell } from "../landing/LandingShell";
 import { SEO } from "../seo/SEO";
 import { SITE_URL } from "../seo/constants";
@@ -79,6 +80,11 @@ export function ToolLayout({
         {tool.slug && (
           <p>
             <ToolCta tool={tool} />
+          </p>
+        )}
+        {tool.slug === fop.slug && (
+          <p>
+            <Link to={IT_FOP_PATH}>Інвойс і акт щомісяця для IT-ФОП</Link>
           </p>
         )}
         <section>

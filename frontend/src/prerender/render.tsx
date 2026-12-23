@@ -16,6 +16,7 @@ import {
   LEGAL_PATHS,
   TOOL_PATHS,
   BLOG_POST_PATH,
+  IT_FOP_PATH,
   findPrerenderedRoute,
   prerenderedRouteElements,
 } from "./routes";
@@ -33,6 +34,7 @@ export interface PrerenderTarget {
 export const prerenderTargets: readonly PrerenderTarget[] = [
   ...LANDING_TARGETS,
   ...TOOL_PATHS.map(path => ({ path, lang: "uk" as const })),
+  { path: IT_FOP_PATH, lang: "uk" },
   ...LEGAL_PATHS.map((path) => ({ path, lang: "en" as const })),
   { path: BLOG_LIST_PATH, lang: "en" },
   ...blogPosts.map((post) => ({

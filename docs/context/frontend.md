@@ -136,6 +136,7 @@ and a reload is the way out. Errors in event handlers and queries never reach it
 | `/tools/tovarnyi-chek`, `/tools/komertsiyna-propozytsiya` | `SalesReceiptToolPage`, `QuoteToolPage` | No | None | Non-fiscal receipt and quote PDFs in UAH |
 | `/tools/kalkulyator-pdv` | `VatCalculatorToolPage` | No | None | Client-side VAT breakdown and invoice handoff |
 | `/tools/invoice-fop` | `InvoiceFopToolPage` | No | None | Ukrainian form for an English USD or EUR invoice for a non-VAT seller |
+| `/uk/it-fop` | `ItFopLandingPage` | No | None | Ukrainian-only paid-traffic landing for IT sole proprietors (monthly invoice + act); see "Prerendered pages" |
 | `/blog` | `BlogListPage` | No | None | Blog listing; prerendered at build time |
 | `/blog/:slug` | `BlogPostPage` | No | None | Blog post (markdown); prerendered at build time |
 | `/terms`, `/privacy`, `/refund-policy`, `/cookie-policy` | Legal pages | No | None | Prerender in English and follow the interface language (en/ru/uk; any other language shows English) — see "Legal pages" |
@@ -167,7 +168,7 @@ and a reload is the way out. Errors in event handlers and queries never reach it
 
 ### Prerendered pages (blog)
 
-The landing pages, four legal pages, tool directory, eight tools, blog list and every article are written out as static HTML at build time, so crawlers
+The landing pages, the `/uk/it-fop` landing, four legal pages, tool directory, eight tools, blog list and every article are written out as static HTML at build time, so crawlers
 and link previews that run no JavaScript get the article text and the page's own `<title>`, meta,
 canonical and hreflang tags. `yarn build` is `vite build && node prerender.mjs`; plain `vite dev`
 and a bare `vite build` produce no prerendered pages and behave as before.
@@ -181,13 +182,14 @@ and a bare `vite build` produce no prerendered pages and behave as before.
 | `prerender.mjs` | Bundles `render.tsx` for Node, renders each target, writes `dist/landing.html` for `/`, `dist/<path>/index.html` for other targets and `dist/sitemap.xml` |
 | `src/prerender/takeover.ts`, `PrerenderedRoutePage.tsx`, `head.ts` | The browser side: handing the static page over to the live app |
 
-- **Which URLs:** The nine Ukrainian tool URLs, three landing URLs, four English legal pages, `/blog` in English, plus one page per post in `content/blog` in the post's
+- **Which URLs:** The nine Ukrainian tool URLs, three landing URLs, `/uk/it-fop` (Ukrainian), four English legal pages, `/blog` in English, plus one page per post in `content/blog` in the post's
   language (`BlogPost.lang`, `en` or `uk`). Its registration link uses the language of the article.
 - **Blog indexing** defaults to including new posts in the language lists and sitemap with their publication date.
   In `content/blog/index.ts`, `isIndexablePost` strips the optional `-uk` suffix and checks `EXCLUDED_BASE_SLUGS`.
   Both versions of each excluded post stay available at their original URLs (HTTP 200) but disappear from the sitemap
   and English and Ukrainian lists, including the English fallback for Russian readers.
-- **Free tools (`/tools`):** `src/lib/tools/tool-registry.ts` supplies canonical paths, metadata, sitemap dates, related articles, download prefixes and registration labels. The act, quote and foreign invoice links include the Start intent only when billing is enabled. Each tool uses its visible Ukrainian FAQ from `pages/tools/content` for structured data. Keep tool styles in `components/tools/tools.css`, imported by `main.tsx` so they reach prerendered pages.
+- **IT-FOP landing (`/uk/it-fop`):** `pages/ItFopLandingPage.tsx` with its copy in `pages/landing-it-fop/` (written directly in Ukrainian, no locale keys; claims limited to features the app has, per advertising law art. 6 and 10). `IT_FOP_PATH` lives in `prerender/routes.tsx`; `render.tsx` targets it with `lang: "uk"`, and `sitemap.ts` lists it. `SEO` gets no `alternates`, so it is self-canonical with no hreflang. Its title and h1 ("Інвойс і акт щомісяця для IT-ФОП") differ from `/uk` and `/tools/invoice-fop`. With billing on it shows the 14-day Start trial with its conditions (`TrialOffer.tsx`) and links to `?auth=register&plan=start`; with billing off it shows plain `?auth=register` and no trial copy. It reuses the `public-tool` styles from `tools.css`. Being a prerendered route, Block 0 attribution and the beacon cover it with no extra code (`lib/analytics.ts` `isPublicPath`). It links to `/tools/invoice-fop`, and `ToolLayout` links back from that tool only. Internal links carry no UTM. The inline script in `index.html` sets `lang="uk"` for it before first paint, as for `/tools`.
+- **Free tools (`/tools`):** `src/lib/tools/tool-registry.ts` supplies canonical paths, metadata, sitemap dates, related articles, download prefixes and registration labels. `ToolCta` (below the form and after a PDF download in `PdfResultPanel`): with billing on, every tool shows "Збережіть реквізити — 14 днів Start безкоштовно" linking to `?auth=register&plan=start`; with billing off it shows the tool's own label with plain `?auth=register`. Each tool uses its visible Ukrainian FAQ from `pages/tools/content` for structured data. Keep tool styles in `components/tools/tools.css`, imported by `main.tsx` so they reach prerendered pages.
 - **Calculators:** `e2e/tools.spec.mjs` checks the import-free `lib/amount-in-words.ts` and `lib/vat.ts` ports against the backend. The VAT calculator extracts or adds 20%, 14% or 7%. Only a positive 20% gross total within `MAX_CENTS` links to the invoice with `?amount=<gross cents>&vat=1`. Only `rakhunok-na-oplatu` reads these parameters after mount. The amount-in-words tool passes only the amount.
 - **PDF forms:** `lib/tools/tool-form-profiles.ts` holds plain data for the six forms and their shared request builder. Only the act collects signatory details. The API can still print an optional signatory supplied for a primary waybill, receipt, quote or foreign invoice. The receipt starts with an editable retail buyer. Quotes accept a validity date from issue through day 365 and two optional terms of up to 300 characters each. The foreign invoice requires both addresses, a UA IBAN, bank name and Ukrainian SWIFT/BIC (uppercased before submission). It omits buyer tax ID and VAT ID, forces `vatPayer: false` and displays English words in USD or EUR.
 - **Primary waybill tool** (`vydatkova-nakladna`). The supplier and buyer form sends only base fields, with no bank details, foreign currency or invoice, act or quote fields. The tool slug selects the primary layout. Units are fixed to «шт.». The download prefix is `nakladna` and the CTA opens registration in both billing modes. The related article is `how-to-fill-in-a-waybill-uk`.
@@ -224,6 +226,7 @@ and a bare `vite build` produce no prerendered pages and behave as before.
 - **Tests:** `e2e/site-prerender.spec.mjs` renders all targets and checks both billing modes, localized metadata, FAQ, registration links and the sitemap. `e2e/blog-prerender.spec.mjs` covers the document functions and the handover (on
   a page composed with `composePage` from the dev index.html, since the dev server prerenders
   nothing); `infra-audit` checks that the build script, the Dockerfile and nginx agree.
+- **Fonts:** self-hosted, no Google Fonts. Manrope and Inter (variable) and DM Mono 400/500 woff2 files (latin and cyrillic subsets; DM Mono has latin only) with the OFL text live in `src/assets/fonts/`, which `SOURCE.md` ties to exact fontsource package versions and integrity hashes. `src/styles/fonts.css` (imported first in `main.tsx`) declares them under the family names `index.css` uses, with `font-display: swap` and fontsource unicode ranges. `index.html` preloads `/src/assets/fonts/manrope-cyrillic-wght-normal.woff2`; Vite rewrites it to the same hashed file the CSS references, and `composePage` keeps it on prerendered pages. nginx caches `woff2` with the other static assets for a year. `e2e/infra-audit.spec.mjs` builds into a temp directory and checks the output.
 - To prerender another public page: add it to the routes in `routes.tsx`, list its URL(s) in
   `prerenderTargets`, and make sure it renders an `<SEO>` and an `<h1>`.
 

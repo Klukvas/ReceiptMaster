@@ -5,6 +5,10 @@
   color: var(--color-content);
   line-height: 1.55;
 }
+/* Keep hash-linked sections (e.g. #trial) clear of the fixed site header. */
+.public-tool [id] {
+  scroll-margin-top: 84px;
+}
 .public-tool h1 {
   font-size: clamp(2rem, 5vw, 3rem);
   line-height: 1.12;
@@ -17,6 +21,10 @@
   font-size: 1.35rem;
   font-weight: 650;
   margin: 1.8rem 0 0.7rem;
+}
+/* The card's padding already spaces a leading heading; its own margin would double it. */
+.public-tool .tool-card > h2:first-child {
+  margin-top: 0;
 }
 .public-tool p {
   margin: 0.8rem 0;
@@ -107,6 +115,10 @@
 .public-tool :focus-visible {
   outline: 2px solid currentColor;
   outline-offset: 2px;
+}
+/* The filled button's text colour matches the card, so a currentColor ring would vanish. */
+.public-tool .tool-action:focus-visible {
+  outline-color: var(--color-content);
 }
 .public-tool table,
 .public-tool output {

@@ -179,6 +179,31 @@ export const privacyEn: LegalContent = {
         or bank details.
       </p>
 
+      <h3>3.5 Service Emails and Trial Protection</h3>
+      <p>
+        Once service email is enabled, we send two kinds of service email about
+        your account: a reminder a few days before a free trial ends, and a
+        notice when a subscription payment fails. We send them to perform our
+        contract with you (GDPR Article 6(1)(b)) and in our legitimate interest
+        in telling you about changes to your plan (Article 6(1)(f)). You can
+        switch off the trial-ending reminder with the unsubscribe link in that
+        email. Failed-payment notices cannot be switched off while you have a
+        paid subscription.
+      </p>
+      <p>
+        To avoid sending the same email twice, we keep an email delivery log
+        (email_deliveries). It records which kind of service email was sent to
+        which account and for which period, and nothing else from the message.
+        The log is kept while your account exists and is deleted with it.
+      </p>
+      <p>
+        To prevent abuse of free trials, when a trial is requested we compute a
+        keyed hash (HMAC) of your IP address and count it in a temporary store
+        for 24 hours, to limit how many trials can start from one network. We
+        do not store the IP address itself for this purpose and use the hash
+        for nothing else.
+      </p>
+
       <h2>4. How We Use Your Data</h2>
       <p>We use your personal data to:</p>
       <ul>
@@ -245,11 +270,6 @@ export const privacyEn: LegalContent = {
               <td>Telegram</td>
               <td>Order and shop messages, only if you use the Telegram bot</td>
               <td>The messages the bot sends and receives</td>
-            </tr>
-            <tr>
-              <td>Google Fonts</td>
-              <td>Delivering the fonts used by our pages</td>
-              <td>IP address and browser details when a page loads</td>
             </tr>
             <tr>
               <td>Cloudflare Web Analytics</td>
@@ -330,6 +350,11 @@ export const privacyEn: LegalContent = {
           Backup copies are removed when the backups expire.
         </li>
         <li>
+          <strong>Email delivery log:</strong> Kept while your account exists
+          and deleted with it. The trial-protection counter is deleted
+          automatically after 24 hours.
+        </li>
+        <li>
           <strong>Security logs:</strong> Kept while your account exists and
           deleted together with your data.
         </li>
@@ -406,7 +431,7 @@ export const privacyEn: LegalContent = {
       <h2>11. International Data Transfers</h2>
       <p>
         Our servers are in Germany. Providers including Creem and its partners,
-        Cloudflare, Google and Telegram may process data outside Ukraine or the
+        Cloudflare and Telegram may process data outside Ukraine or the
         EEA, including in the US. For restricted transfers we require an
         applicable adequacy decision or safeguards such as standard contractual
         clauses. Contact us for details.

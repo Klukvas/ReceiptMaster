@@ -20,6 +20,21 @@ const PAGES = [
   { path: "/cookie-policy", title: { en: "Cookie Policy", ru: "cookie", uk: "cookie" } },
 ];
 const LANGUAGES = ["en", "ru", "uk"];
+const SELF_HOSTED_FONTS = {
+  en: "load their fonts from our own server",
+  ru: "загружают шрифты с нашего собственного сервера",
+  uk: "завантажують шрифти з нашого власного сервера",
+};
+const PRIVACY_ADDITIONS = {
+  en: ["trial-ending reminder", "unsubscribe link", "Failed-payment notices cannot be switched off"],
+  ru: ["Напоминание об окончании пробного периода", "ссылке для отписки", "нельзя отключить"],
+  uk: ["Нагадування про завершення пробного періоду", "посиланням для відписки", "не можна вимкнути"],
+};
+const TRIAL_CLAUSE = {
+  en: ["14-day trial of the Start", "No payment card is required", "returns to the Free plan automatically"],
+  ru: ["14-дневный пробный период тарифа Start", "Платежная карта не требуется", "автоматически возвращается на тариф Free"],
+  uk: ["14-денний пробний період тарифу Start", "Платіжна картка не потрібна", "автоматично повертається на тариф Free"],
+};
 
 const CYRILLIC = /[Ѐ-ӿ]/g;
 const UKRAINIAN_ONLY = /[іїєґІЇЄҐ]/g;
@@ -85,7 +100,33 @@ export const run = async () => {
             label + " discloses dormant attribution, expiry, legal basis and notice",
             [dormant[expected], "localStorage", "90", "6(1)(f)", "30"].every(
               (term) => shown.text.includes(term),
-            ) && /22.*2026/.test(shown.updated),
+            ) && /23.*2026/.test(shown.updated),
+            shown.updated,
+          );
+          results.check(
+            label + " names no Google Fonts and says fonts are self-hosted",
+            !/Google Fonts|googleapis|gstatic/i.test(shown.text) &&
+              (path === "/privacy" || shown.text.includes(SELF_HOSTED_FONTS[expected])),
+            shown.text.match(/.{0,80}Google.{0,80}/)?.[0],
+          );
+        }
+        if (path === "/privacy") {
+          results.check(
+            label + " discloses service emails, the delivery log and trial IP hashing",
+            [
+              ...PRIVACY_ADDITIONS[expected],
+              "email_deliveries",
+              "HMAC",
+              "24",
+              "6(1)(b)",
+            ].every((term) => shown.text.includes(term)),
+          );
+        }
+        if (path === "/terms") {
+          results.check(
+            label + " has the trial clause and is dated 23 December 2026",
+            TRIAL_CLAUSE[expected].every((term) => shown.text.includes(term)) &&
+              /23.*2026/.test(shown.updated),
             shown.updated,
           );
           results.check(
