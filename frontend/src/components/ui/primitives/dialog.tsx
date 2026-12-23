@@ -171,7 +171,7 @@ function Dialog({
     >
       <div
         ref={rootRef}
-        className="fixed inset-0 z-50 flex items-center justify-center"
+        className="fixed inset-0 z-50 flex items-center justify-center pt-[env(safe-area-inset-top)] pr-[env(safe-area-inset-right)] pb-[env(safe-area-inset-bottom)] pl-[env(safe-area-inset-left)]"
       >
         <div
           className="fixed inset-0 bg-black/50 backdrop-blur-sm"
@@ -263,7 +263,7 @@ const DialogContent = React.forwardRef<
     ref={ref}
     className={cn(
       "relative m-4 rounded-[var(--radius,10px)] border border-[var(--color-border)] bg-[var(--color-surface)] p-6 shadow-lg",
-      "max-h-[90vh] overflow-y-auto",
+      "max-h-[90vh] supports-[height:100dvh]:max-h-[min(90vh,calc(100dvh-2rem-env(safe-area-inset-top)-env(safe-area-inset-bottom)))] overflow-y-auto",
       className,
     )}
     {...props}

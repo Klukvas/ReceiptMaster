@@ -100,9 +100,10 @@ const fixture = (options, run) =>
 
 const stored = (page) => page.evaluate((key) => JSON.parse(localStorage.getItem(key)), key);
 const untouched = (page) => page.evaluate(() => window.attributionCalls.length === 0);
-const onlyRemovedAfterSuccess = async (page, state) =>
+const removedOnlyAfterSuccess = async (page, state) =>
   state.beforeSuccess.calls.length === 0 &&
-  isDeepStrictEqual(await page.evaluate(() => window.attributionCalls), ["removeItem"]);
+  isDeepStrictEqual(await page.evaluate(() => window.attributionCalls), ["removeItem"]) &&
+  (await stored(page)) === null;
 const beaconCount = (page) => page.locator("script[data-cf-beacon]").count();
 
 export async function run(results = new Results("signup attribution and public analytics")) {
@@ -122,6 +123,15 @@ export async function run(results = new Results("signup attribution and public a
       }), JSON.stringify(body.attribution));
     results.check("successful registration clears storage", (await stored(page)) === null);
     results.check("dashboard reload has no beacon", (await beaconCount(page)) === 0);
+  });
+
+  await fixture({}, async (page, register) => {
+    const source = "😀".repeat(65);
+    await visit(page, "/?auth=register&utm_source=" + source + "&utm_content=x" + source);
+    const { attribution } = await register();
+    results.check("signup caps campaign fields at 128 UTF-16 units without splitting emoji",
+      attribution?.utmSource === "😀".repeat(64) && attribution.utmContent === "x" + "😀".repeat(63),
+      JSON.stringify(attribution));
   });
 
   await fixture({ seed: "broken JSON", config: { ...config, cfBeaconToken: null } }, async (page, register) => {
@@ -172,8 +182,8 @@ export async function run(results = new Results("signup attribution and public a
         (await beaconCount(page)) === (options.blocked || label === "disabled" ? 1 : 0));
       const body = await register();
       results.check(label + " preserves signup without attribution", !("attribution" in body));
-      if (!options.blocked) results.check(label + " only removes attribution once after success",
-        await onlyRemovedAfterSuccess(page, state));
+      if (!options.blocked) results.check(label + " only removes attribution after successful signup",
+        await removedOnlyAfterSuccess(page, state));
     });
   }
 
@@ -221,8 +231,23 @@ export async function run(results = new Results("signup attribution and public a
     results.check("prerender takeover and SPA navigation keep one beacon", (await beaconCount(page)) === 1);
   });
 
-  const delayed = holdConfig();
   const firstTouch = { landingPath: "/uk", utmSource: "first" };
+  await fixture({
+    success: true,
+    seed: JSON.stringify({ at: Date.now(), ...firstTouch }),
+  }, async (page, register, state) => {
+    await visit(page, "/dashboard");
+    await page.locator('form a[href="/?auth=register"]').click();
+    const body = await register();
+    results.check("signup from the dashboard login sends the stored first touch",
+      isDeepStrictEqual(body.attribution, firstTouch) &&
+      isDeepStrictEqual(state.beforeSuccess.calls, ["getItem"]), JSON.stringify(body.attribution));
+    results.check("dashboard signup removes the first touch once after success",
+      isDeepStrictEqual(await page.evaluate(() => window.attributionCalls), ["getItem", "removeItem"]) &&
+      (await stored(page)) === null);
+  });
+
+  const delayed = holdConfig();
   await fixture({
     success: true,
     seed: JSON.stringify({ at: Date.now(), ...firstTouch }),
@@ -253,8 +278,8 @@ export async function run(results = new Results("signup attribution and public a
     const body = await register();
     results.check("signup deadline omits the existing first touch while config is pending",
       state.beforeSuccess.configPending && !("attribution" in body));
-    results.check("successful signup removes the stale record once even if config never arrives",
-      await onlyRemovedAfterSuccess(page, state) && (await stored(page)) === null);
+    results.check("successful signup removes the first touch once while config is pending",
+      await removedOnlyAfterSuccess(page, state));
   });
 
   const late = holdConfig();

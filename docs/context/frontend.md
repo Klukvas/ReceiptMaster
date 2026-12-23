@@ -1,6 +1,6 @@
 # ReceiptMaster Frontend — Agent Onboarding
 
-**Last Updated:** 2026-12-22
+**Last Updated:** 2026-12-23
 **Stack:** React 19.1, TypeScript ~5.8, Vite 7.1, Tailwind CSS v4, TanStack React Query 5.86
 
 This document teaches an AI coding agent how the ReceiptMaster frontend works and how to build features here.
@@ -48,7 +48,8 @@ Before router effects, `main.tsx` snapshots the initial URL and referrer and sta
 The D2 response must contain exactly
 `{ sentryDsn: string | null, cfBeaconToken: string | null, release: string | null, attributionEnabled: boolean }`.
 A non-200, network error, three-second timeout or invalid payload disables every integration.
-The browser DSN and release are available to error reporting through that same promise.
+Once the public config resolves, `main.tsx` calls `initSentry(config)` on all routes
+without delaying the first render. If initialization fails, error reporting stays disabled.
 
 `lib/analytics.ts` matches the original pathname against the prerender route registry.
 The landing pages (`/`, `/uk`, `/ru`) include pricing anchors. Tools, legal pages
@@ -69,10 +70,12 @@ including direct traffic. The first valid `rm.attribution.v1` localStorage recor
 `referrerOrigin` (255) and public `landingPath` (512, no query or fragment).
 The client strips controls, trims and revalidates stored fields. Corrupt, expired or
 inaccessible data never blocks registration. Signup waits up to 1.2 seconds for the shared
-boot promise. If config is still pending, failed or disabled, signup skips `getItem` and
-`setItem` for the attribution key and omits the request field. After every successful registration,
-`AuthContext` attempts one guarded `localStorage.removeItem("rm.attribution.v1")` before
-dashboard navigation, even if capture was disabled or config never arrived. Failed
+boot promise. With attribution enabled, signup reads an existing record even after a
+private entry such as `/dashboard`. Private entries never capture a new first touch.
+If config is still pending, failed or disabled, signup neither reads nor writes the record
+and omits the request field. After successful registration, `AuthContext` attempts one guarded
+`localStorage.removeItem("rm.attribution.v1")` before dashboard navigation regardless
+of config state. Failed
 registration leaves the record intact. The signup deadline leaves the shared config
 fetch running, but a late response cannot recreate the record after success.
 Activation requires owner review after the 30-day notice period,

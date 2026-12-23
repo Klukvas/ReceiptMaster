@@ -12,6 +12,55 @@
         }
       }
     },
+    "/public-config": {
+      "get": {
+        "operationId": "PublicConfigController_getPublicConfig",
+        "summary": "Get public browser configuration (no auth)",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "sentryDsn",
+                    "cfBeaconToken",
+                    "release",
+                    "attributionEnabled"
+                  ],
+                  "properties": {
+                    "sentryDsn": {
+                      "type": "string",
+                      "nullable": true
+                    },
+                    "cfBeaconToken": {
+                      "type": "string",
+                      "nullable": true
+                    },
+                    "release": {
+                      "type": "string",
+                      "nullable": true
+                    },
+                    "attributionEnabled": {
+                      "type": "boolean"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests"
+          }
+        },
+        "tags": [
+          "public-config"
+        ]
+      }
+    },
     "/products": {
       "post": {
         "operationId": "ProductsController_create",

@@ -22,7 +22,7 @@ interface RegisterModalProps {
 const EMPTY_FORM = { email: "", password: "", confirmPassword: "" };
 
 const INPUT_CLASS =
-  "w-full pl-10 py-2 border rounded-md shadow-sm focus:outline-none focus:ring-2 focus:ring-[var(--color-ring)] focus:border-accent-base bg-elevated text-content";
+  "w-full pl-10 py-2 border rounded-md shadow-sm focus:outline-none focus:ring-2 focus:ring-[var(--color-ring)] focus:border-accent-base bg-elevated text-content placeholder:text-content-tertiary";
 
 export const RegisterModal: React.FC<RegisterModalProps> = ({
   isOpen,

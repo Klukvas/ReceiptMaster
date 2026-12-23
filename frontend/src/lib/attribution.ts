@@ -13,7 +13,6 @@ const fields = {
   ref: "ref",
 } as const;
 const campaigns = Object.keys(fields) as (keyof typeof fields)[];
-let enabled = false;
 let registered = false;
 
 function externalOrigin(value: unknown) {
@@ -39,7 +38,8 @@ function sanitize(value: Record<string, unknown>): SignupAttribution | undefined
     const raw = value[field];
     if (typeof raw !== "string") continue;
     const clean = raw.replace(/[\p{Cc}\p{Cs}]/gu, "").trim();
-    if (clean) result[field] = Array.from(clean).slice(0, 128).join("").trimEnd();
+    // Match the server's UTF-16 limit and drop any surrogate split by the cut.
+    if (clean) result[field] = clean.slice(0, 128).replace(/\p{Cs}$/u, "").trimEnd();
   }
   return result;
 }
@@ -57,7 +57,7 @@ function readRecord(raw: string | null): SignupAttribution | undefined {
 }
 
 export async function registrationAttribution(): Promise<SignupAttribution | undefined> {
-  // Boot's handler captures the first touch on this same promise before we read it.
+  // On public entries, boot captures the first touch on this same promise before we read it.
   // Bound only signup's wait, leaving the shared request running for other consumers.
   let timer: ReturnType<typeof setTimeout> | undefined;
   try {
@@ -67,7 +67,7 @@ export async function registrationAttribution(): Promise<SignupAttribution | und
         timer = setTimeout(() => resolve(undefined), 1200);
       }),
     ]);
-    if (!config?.attributionEnabled || !enabled || registered) return;
+    if (!config?.attributionEnabled || registered) return;
     return readRecord(window.localStorage.getItem(key));
   } catch {
     // Config or storage may be unavailable.
@@ -76,10 +76,9 @@ export async function registrationAttribution(): Promise<SignupAttribution | und
   }
 }
 
-export function startAttribution(url: URL, referrer: string) {
+export function startAttribution(url: URL | undefined, referrer: string) {
   // Config can arrive after successful signup, before the document unloads.
-  if (registered) return;
-  enabled = true;
+  if (registered || !url) return;
   try {
     if (readRecord(window.localStorage.getItem(key))) return;
     const values: Record<string, unknown> = {
@@ -97,7 +96,6 @@ export function startAttribution(url: URL, referrer: string) {
 
 export function clearAttribution() {
   registered = true;
-  // A previous visit may have saved a record even if this boot never got config.
   try {
     window.localStorage.removeItem(key);
   } catch {
