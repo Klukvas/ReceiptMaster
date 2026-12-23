@@ -2,9 +2,20 @@ import { useEffect, useState } from "react";
 import { useBilling } from "../providers/BillingProvider";
 import { useTranslation } from "./useTranslation";
 import { subscriptionApi } from "../lib/subscriptionApi";
+import { clearPromoCode, readPromoCode } from "../lib/plan-intent";
 import toast from "react-hot-toast";
 
 type CheckoutLoading = "pro" | "business" | "manage" | null;
+
+/**
+ * How long the "promo code not applied" notice stays on screen before the checkout replaces
+ * the page: long enough to read one sentence, so nobody reaches the payment page expecting a
+ * discount it will not show.
+ */
+const PROMO_REFUSED_NOTICE_MS = 5000;
+
+const pause = (ms: number) =>
+  new Promise<void>((resolve) => window.setTimeout(resolve, ms));
 
 export const useCheckout = () => {
   const { billingEnabled } = useBilling();
@@ -40,10 +51,28 @@ export const useCheckout = () => {
     }
   };
 
+  /** The checkout URL; a stored promo code goes along, and a refused one is said out loud first. */
+  const resolveCheckoutUrl = async (plan: "pro" | "business") => {
+    const promoCode = readPromoCode();
+    const { checkoutUrl, discountApplied } = await subscriptionApi.checkout(
+      plan,
+      promoCode ?? undefined,
+    );
+    if (promoCode && !discountApplied) {
+      // Creem refused it; asking again with the same code would only repeat the refusal.
+      clearPromoCode();
+      toast.error(t("billing.promoNotApplied", { code: promoCode }), {
+        duration: PROMO_REFUSED_NOTICE_MS,
+      });
+      await pause(PROMO_REFUSED_NOTICE_MS);
+    }
+    return checkoutUrl;
+  };
+
   const handleUpgrade = (plan: "pro" | "business") =>
     redirectTo(
       plan,
-      async () => (await subscriptionApi.checkout(plan)).checkoutUrl,
+      () => resolveCheckoutUrl(plan),
       t("subscription.checkoutError", "Failed to start checkout"),
     );
 

@@ -3,6 +3,7 @@ import { useLocation } from "react-router-dom";
 import { api } from "../lib/api";
 import { resolveBillingEnabled } from "./billing-enabled";
 import { isBillingAllowedOn } from "./billing-route";
+import { usePromoCapture } from "./promo-capture";
 
 interface BillingContextValue {
   isLoading: boolean;
@@ -29,6 +30,7 @@ export const BillingProvider: React.FC<{ children: React.ReactNode }> = ({
   const [isLoading, setIsLoading] = useState(buildBillingEnabled);
   const [billingEnabled, setBillingEnabled] = useState(buildBillingEnabled);
   const isAllowedHere = isBillingAllowedOn(useLocation().pathname);
+  usePromoCapture();
 
   // One check per page load: leaving for /r/ and coming back reuses it, and a navigation
   // mid-way does not throw the result away.

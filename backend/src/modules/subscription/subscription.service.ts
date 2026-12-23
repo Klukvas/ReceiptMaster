@@ -1,4 +1,4 @@
-import { Injectable } from "@nestjs/common";
+import { Injectable, Optional } from "@nestjs/common";
 import { InjectRepository, InjectDataSource } from "@nestjs/typeorm";
 import { Repository, DataSource, EntityManager } from "typeorm";
 import { ApiErrors } from "../../common/errors/ApiError";
@@ -10,16 +10,24 @@ import {
 import { PLAN_LIMITS, PlanFeature, PlanLimits } from "./config/plans.config";
 import {
   assertPlanFeature,
+  effectivePlanOf,
   isTemplateAllowed,
+  paidPlanOf,
   planDefaults,
   readPlanLimits,
 } from "./plan-access";
+import { TrialService } from "./trial/trial.service";
+import { activeTrialOf, type TrialStatus } from "./trial/trial-state";
 import { Recipient } from "../recipients/entities/recipient.entity";
 import { Product } from "../products/entities/product.entity";
 import { Order, OrderStatus } from "../orders/entities/order.entity";
 
 export interface SubscriptionStatus {
+  /** The plan the account's checks enforce: a running trial reads as Start. */
   plan: PlanName;
+  /** The stored plan, which billing (checkout, plan changes) works from. */
+  paidPlan: PlanName;
+  trial: TrialStatus;
   usage: {
     productsCount: number;
     ordersThisMonth: number;
@@ -42,6 +50,7 @@ export class SubscriptionService {
     private orderRepository: Repository<Order>,
     @InjectDataSource()
     private dataSource: DataSource,
+    @Optional() private readonly trials?: TrialService,
   ) {}
 
   private async getOrCreate(userId: string): Promise<UserSubscription> {
@@ -84,10 +93,19 @@ export class SubscriptionService {
     );
   }
 
-  async getStatus(userId: string): Promise<SubscriptionStatus> {
+  /** `clientIp` lets the trial report whether this client's IP cap would refuse a grant. */
+  async getStatus(
+    userId: string,
+    clientIp: string | null = null,
+  ): Promise<SubscriptionStatus> {
     const subscription = await this.getOrCreate(userId);
+    const now = new Date();
     // A plan name this build does not know reads as free, like every other plan check.
-    const limits = PLAN_LIMITS[subscription.plan] ?? PLAN_LIMITS.free;
+    const plan = effectivePlanOf(subscription, now);
+    const limits = PLAN_LIMITS[plan];
+    const trial = this.trials
+      ? await this.trials.statusFor(subscription, clientIp, now)
+      : activeTrialOf(subscription, now);
 
     const [productsCount, ordersThisMonth, recipientsCount] = await Promise.all(
       [
@@ -100,7 +118,9 @@ export class SubscriptionService {
     );
 
     return {
-      plan: subscription.plan,
+      plan,
+      paidPlan: paidPlanOf(subscription),
+      trial,
       usage: { productsCount, ordersThisMonth, recipientsCount },
       limits,
       billingStatus: subscription.creem_status ?? null,
@@ -138,7 +158,7 @@ export class SubscriptionService {
 
   async assertCanCreateOrder(userId: string): Promise<void> {
     const subscription = await this.getOrCreate(userId);
-    const limits = PLAN_LIMITS[subscription.plan];
+    const limits = PLAN_LIMITS[effectivePlanOf(subscription)];
 
     if (limits.maxOrdersPerMonth === null) return;
 

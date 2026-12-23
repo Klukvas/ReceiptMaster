@@ -1,8 +1,8 @@
 # API Reference
 
-**Last Updated:** 2026-12-22
+**Last Updated:** 2026-12-23
 
-**Total Endpoints:** 115 HTTP operations across 19 controllers; 114 operations on 86 paths are in the OpenAPI contract (the signed Creem webhook is excluded from Swagger). This reference covers all controllers exhaustively.
+**Total Endpoints:** 116 HTTP operations across 19 controllers; 115 operations on 87 paths are in the OpenAPI contract (the signed Creem webhook is excluded from Swagger). This reference covers all controllers exhaustively.
 
 ReceiptMaster API follows REST conventions. All endpoints require JWT authentication (Bearer token) unless noted otherwise. The document generator at `POST /public/tools/documents` accepts anonymous requests.
 
@@ -59,6 +59,13 @@ Attribution is masked in audit bodies and omitted from account responses.
   expires_in: number
 }
 ```
+
+After the account is committed, registration grants the own 14-day Start trial (see
+*Start Trial*): the response waits for the grant, so the first `GET /subscription/status`
+already shows `trial.status = "active"`. A refusal (kill switch, daily cap, 3 trials from this IP
+in 24 h, a grant lock busy for over 2 s) or a failure is logged with the user id only and the
+account starts on Free; the response is the same 201 either way. With Redis down the
+registration grant skips the per-IP cap (logged); only the daily cap applies.
 
 **Errors:**
 - 409 `USER_ALREADY_EXISTS` — Email already registered; also the answer when two registrations race and the unique email index rejects the loser's insert (never a 500)
@@ -1543,7 +1550,7 @@ are also disabled. Enabling production billing requires all Creem settings (`CRE
 
 All endpoints require JWT auth.
 
-File: `backend/src/modules/subscription/subscription.controller.ts` (3 endpoints)
+File: `backend/src/modules/subscription/subscription.controller.ts` (7 endpoints)
 
 ### Get Subscription Status
 
@@ -1554,13 +1561,19 @@ Returns current plan and usage metrics.
 **Response** (200):
 ```typescript
 {
-  plan: "free" | "pro" | "business",
+  plan: "free" | "pro" | "business",     // effective plan: "pro" (Start) while the own trial runs
+  paidPlan: "free" | "pro" | "business", // stored plan; billing (checkout, change-plan) works from it
+  trial:
+    | { status: "active", endsAt: string }  // free account inside its trial; ISO end
+    | { status: "available" }               // never trialled, never paid: POST /subscription/trial starts it
+    | { status: "unavailable" }             // never trialled, never paid, but a grant is refused now
+    | null,                                 // nothing to offer: paid plan, trial used, or paid before
   usage: {
     productsCount: number,
     ordersThisMonth: number,   // orders created this UTC month, excluding cancelled and deleted ones
     recipientsCount: number
   },
-  limits: {                             // the plan's row of PLAN_LIMITS, passed through
+  limits: {                             // the effective plan's row of PLAN_LIMITS, passed through
     maxProducts: number | null,         // null = unlimited
     maxOrdersPerMonth: number | null,
     maxRecipients: number | null,
@@ -1580,7 +1593,38 @@ Returns current plan and usage metrics.
 }
 ```
 
-`plan` is the stored name: `pro` is sold as "Start" and `business` as "Pro".
+`plan` and `paidPlan` are stored names: `pro` is sold as "Start" and `business` as "Pro".
+Every plan check enforces `plan`; during the trial a paid card must go to checkout (never
+`change-plan`), because `paidPlan` is still `free`.
+
+`trial.status = "unavailable"` is derived, not stored: the account is free, has never had a trial
+(`trial_ends_at` empty) and never paid (`creem_subscription_id` and `creem_event_at` empty), and a
+grant would be refused right now because `TRIAL_ENABLED=false`, the daily cap is reached, this
+client's IP subject already started 3 trials in 24 hours, or Redis cannot be read (the API then
+refuses, see *Start Trial*). It turns back into `available` once
+that changes. A refusal at registration therefore shows as `unavailable` on the status read that
+follows it from the same client.
+
+### Start Trial
+
+**POST** `/subscription/trial` (200)
+
+Starts the own 14-day Start trial for an account that has never had one and never paid. No card,
+no charge; at the end the account is back on Free with its data kept. Same body as
+`GET /subscription/status`, with `trial.status = "active"`. Throttled with `UserThrottlerGuard`:
+5 requests a minute per account.
+
+- 409 `TRIAL_NOT_ELIGIBLE`: already trialled (running or ended), on a paid plan, or has or had a
+  paid subscription. Concurrent requests grant exactly one trial; the rest get this.
+- 409 `TRIAL_UNAVAILABLE`: trials are switched off, the daily cap is reached, 3 trials already
+  started from this IPv4 address or IPv6 /64 in 24 hours (parallel requests from one address
+  start at most 3), Redis is unavailable so the address cannot be counted (fails closed, logged),
+  or another grant held the grant lock for over 2 s. Nothing changes; status reports
+  `trial.status = "unavailable"` (except for the short lock wait, which is not repeated).
+- 429 `RATE_LIMITED` (with `retryAfterSeconds`).
+
+New accounts get the trial at `POST /auth/register` under the same rules; a refusal or a failure
+there never fails registration (the account starts on Free).
 
 **Plan refusals (any endpoint).** A request the plan does not cover answers HTTP 402 with
 `{ error, errorCode, ... }`:
@@ -1611,7 +1655,8 @@ range. See `business-logic.md`, *Plans & Limits*.
 **POST** `/subscription/checkout`
 
 Creates a Creem-hosted checkout for the plan's product and returns its URL. The user's id
-goes to Creem as checkout `metadata.userId` (and `request_id`). The account email prefills
+goes to Creem as checkout `metadata.userId` (and `request_id`; `<userId>:nodiscount` for the
+retry without a refused promo code). The account email prefills
 the checkout. Only a successful call to this route records the `CHECKOUT_STARTED` audit
 action. It indicates checkout creation, without confirming payment. Plan changes retain
 their separate audit behavior.
@@ -1619,7 +1664,10 @@ their separate audit behavior.
 Errors use `ApiErrors`:
 
 - 400 `SUBSCRIPTION_ALREADY_EXISTS` while the user has a live subscription (any status but
-  `canceled`): the plan is changed with `POST /subscription/change-plan`
+  `canceled`): the plan is changed with `POST /subscription/change-plan`. A free account inside
+  the own trial has no subscription and checks out like any free account
+- 400 validation error for an unknown plan or a `discountCode` outside the pattern below
+- 429 `RATE_LIMITED`: more than 5 checkouts a minute for this account (`UserThrottlerGuard`)
 - 502 `PAYMENT_PROVIDER_FAILED` on a Creem failure or an unexpected response
 - 503 `BILLING_UNAVAILABLE` when billing is on but the API key or the plan's product id is
   missing (the gap is named in the log only)
@@ -1627,16 +1675,25 @@ Errors use `ApiErrors`:
 **Request Body:**
 ```typescript
 {
-  plan: "pro" | "business"
+  plan: "pro" | "business",
+  discountCode?: string   // ^[A-Za-z0-9_.-]{1,64}$, sent to Creem as discount_code
 }
 ```
 
 **Response** (201):
 ```typescript
 {
-  checkoutUrl: string     // https URL on Creem; the frontend navigates the tab to it
+  checkoutUrl: string,      // https URL on Creem; the frontend navigates the tab to it
+  discountApplied: boolean  // false when no code was sent or Creem refused it
 }
 ```
+
+A refused code never blocks payment: when Creem answers 400 or 422 and the body mentions the
+discount, the checkout is created once more without the code (under the distinct `request_id`
+`<userId>:nodiscount`, so Creem cannot dedupe it against the refused attempt) and
+`discountApplied` is `false`. Any other failure, with or without a code, is the usual 502. A
+rejected code is logged only as `hmac:<16 hex>`, an HMAC-SHA256 under a key derived from
+`JWT_SECRET` (context `promo-log:v1`).
 
 ---
 
@@ -2567,7 +2624,8 @@ throttler guard. Per-route limits:
   `/public/receipts/*` 20 per 60 s, Creem webhook 60 per 60 s
 - Per signed-in user (`UserThrottlerGuard`): document issuing 20 per 60 s in one bucket,
   `POST /receipts/test-preview` 10 per 60 s, `POST /receipts/preview` 30 per 60 s,
-  `PUT /settings/signoff/:kind` 10 per 60 s
+  `PUT /settings/signoff/:kind` 10 per 60 s, `POST /subscription/trial` 5 per 60 s,
+  `POST /subscription/checkout` 5 per 60 s
 
 In front of the API, the production nginx (`frontend/nginx.conf`, `limit_req zone=api`) allows
 each client 10 requests/s on `/api/` with a burst of 40 (`nodelay`); beyond that nginx answers

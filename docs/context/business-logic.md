@@ -1,6 +1,6 @@
 # Business Logic & Domain Model
 
-**Last Updated:** 2026-12-22
+**Last Updated:** 2026-12-23
 
 This document describes the core business flows, entities, and rules that govern ReceiptMaster.
 
@@ -313,7 +313,7 @@ complete Creem credentials, product IDs, frontend URL and explicit production en
 
 **Entities:**
 
-- `UserSubscription`: Plan, Creem customer/subscription IDs and status (`creem_*` columns, status typed as `BillingStatus`), `creem_event_at` (time of the last applied webhook event), end of the paid period. Created by `1794100000000-ReplaceBillingProviderColumns`, which also drops the previous provider's columns. That migration is **not additive**: the deploy keeps migrations when it rolls images back, and the earlier images select the dropped columns, so a rollback of this release also needs the migration reverted (its `down` re-creates them empty)
+- `UserSubscription`: Plan, Creem customer/subscription IDs and status (`creem_*` columns, status typed as `BillingStatus`), `creem_event_at` (time of the last applied webhook event), end of the paid period, and `trial_ends_at` (the own Start trial, `AddStartTrial1794400000000`, additive: older images ignore it and read trial accounts as free). Created by `1794100000000-ReplaceBillingProviderColumns`, which also drops the previous provider's columns. That migration is **not additive**: the deploy keeps migrations when it rolls images back, and the earlier images select the dropped columns, so a rollback of this release also needs the migration reverted (its `down` re-creates them empty)
 - `Product`: User's products (not to be confused with Creem products, which are the Pro and Business plans; these are the items being sold)
 - `Order`: Transactions recorded in ReceiptMaster
 
@@ -340,8 +340,16 @@ The stored plan names are `free` / `pro` / `business`; they are **sold as Free /
 Features are `analytics`, `profit`, `csvExport` (UI only: the CSV is built in the browser), `logo`,
 `signoff`, `customNumbering`, `autoReceipt`, `suppliers`, `stockInsights`.
 
-**Where the plan is read.** `subscription/plan-access.ts` (`readPlan`, `readPlanLimits`,
-`assertPlanFeature`) works with any `EntityManager`, so a check runs inside the caller's
+**Effective vs stored plan.** Every check enforces the *effective* plan
+(`plan-access.ts::effectivePlanOf` / `readEffectivePlan`): the stored plan when it is not `free`;
+otherwise `pro` (Start) while `trial_ends_at > now()`; otherwise `free`. The trial therefore ends
+by itself at `trial_ends_at` with no job and no write, and the existing downgrade behaviour (data
+kept, templates fall back, retention trims over-limit documents of purge types one by one) covers
+its end. Billing reads the *stored* plan (`paidPlanOf`): checkout, `changePlan`, the webhook, and
+the paid-user counts of the growth funnel (`reporting.growth_funnel` reads the `plan` column).
+
+**Where the plan is read.** `subscription/plan-access.ts` (`readPlan` = the effective plan,
+`readPlanLimits`, `assertPlanFeature`) works with any `EntityManager`, so a check runs inside the caller's
 transaction without new dependencies; `SubscriptionService` wraps the same functions. A missing
 subscription row is the free plan and no row is created by a check. Refusals are HTTP 402:
 `PRODUCT_LIMIT_EXCEEDED`, `ORDER_MONTHLY_LIMIT_EXCEEDED`, `RECIPIENT_LIMIT_EXCEEDED`,
@@ -385,10 +393,73 @@ subscription row is the free plan and no row is created by a check. Refusals are
 **Rollout.** These limits apply to every account, including existing free ones. They must ship
 together with billing going live: with `BILLING_ENABLED=false` nobody can buy the higher plan.
 
+**Own Start trial (14 days, no card).** Module `subscription/trial/` (`TrialModule`, imported
+by both `UsersModule` and `SubscriptionModule`, so there is no Users↔Subscription import).
+
+- *Eligible:* stored plan `free`, `trial_ends_at`, `creem_subscription_id` and `creem_event_at`
+  all empty (never trialled, never paid). A missing row is eligible.
+- *Grant points:* `POST /auth/register` after the account is committed (awaited, never throws:
+  a refusal or failure is logged and the account starts on Free), and `POST /subscription/trial`
+  for an existing free account (409 `TRIAL_NOT_ELIGIBLE` / `TRIAL_UNAVAILABLE`).
+- *Atomic grant* (`TrialService.grant`): inside one transaction with `SET LOCAL lock_timeout =
+  '2s'` and holding `pg_advisory_xact_lock(hashtext('start-trial-grant'))`, count today's grants,
+  then one
+  `INSERT … ON CONFLICT (user_id) DO UPDATE SET trial_ends_at = now() + 14 days WHERE
+  trial_ends_at IS NULL AND plan = 'free' AND creem_subscription_id IS NULL AND creem_event_at
+  IS NULL RETURNING trial_ends_at`. No row returned = not eligible (a concurrent grant or payment
+  won). Concurrent grants for one account grant exactly one. A lock wait over 2 s (PostgreSQL
+  `55P03`) is a refusal (`busy`): a stalled grant never holds registrations, which still succeed
+  on Free.
+- *Kill switch* `TRIAL_ENABLED` (default true): off grants nothing; running trials continue.
+- *Daily cap* `TRIAL_DAILY_CAP` (default 50) per UTC day across all accounts, counted from the
+  column (`trial_ends_at >= today 00:00 UTC + 14 days`, partial index). The grant that fills the
+  cap sends one operator alert `trial_cap <YYYY-MM-DD>` (`OpsAlertsService`).
+- *Per-IP cap:* 3 grants per IPv4 address or IPv6 /64 in 24 h, in Redis under
+  `trial:ip:<HMAC>` (key derived from `JWT_SECRET` with context `start-trial-ip:v1`, subject from
+  `users/client-ip-subject.ts`), on its own fail-fast Redis client. The slot is reserved before
+  the grant transaction by one Lua script (`INCR`, `EXPIRE` on the first slot, put back and
+  refused when the count exceeds 3), so parallel requests from one address grant at most 3. A
+  grant that is then refused (daily cap, lock timeout), finds the account ineligible or fails
+  gives the slot back (`DECR`). *Redis down:* `POST /subscription/trial` fails closed (refused as
+  `TRIAL_UNAVAILABLE`, reason `ip_unchecked`, logged `trial.ip_check_failed on_failure=refuse`)
+  and the status reports `unavailable`; the registration grant fails open (logged
+  `on_failure=grant`) and skips the IP cap, so only the daily cap bounds it.
+- *Refusal:* the account stays Free and `GET /subscription/status` reports
+  `trial.status = "unavailable"` while the refusal would repeat (see `api-reference.md`).
+- *Sticky consumption:* every activation webhook writes `trial_ends_at = COALESCE(trial_ends_at,
+  now())`, so a paying account keeps a running trial's end (irrelevant: the paid plan wins) and an
+  account that ever paid can never trial later, even after the downgrade cron (which never
+  touches `trial_ends_at`) and even when the event carried no `created_at`.
+- *Paying during the trial* is a normal checkout: the account has no Creem subscription yet. The
+  frontend must send every paid card to checkout, never `change-plan`, during the trial. If that
+  subscription is downgraded before the original `trial_ends_at` (cancelled, refunded), the
+  account reads as Start again until that original end: COALESCE kept the end (B1-D3), so the
+  remaining trial days come back. It is never a new trial; the grant stays refused.
+- *Known gap (accepted):* an account that paid **before this release**, whose activation webhook
+  had no `created_at` and that was already downgraded to Free, has `creem_event_at`,
+  `creem_subscription_id` and `trial_ends_at` all NULL, so it can start one trial. No data
+  backfill: that is a production data write the owner must approve, and the cost is at most one
+  14-day trial per such account.
+- *Rollback:* an image rollback ignores the column, so trial accounts read as Free until the new
+  image is back; `down()` drops the column and index (trials lost).
+- Package D's "trial ends in 3 days" scan uses the same partial index.
+- *Runbook, trial-cap abuse:* when the `trial_cap` alert repeats on consecutive days without
+  matching sign-up growth, lower `TRIAL_DAILY_CAP` (0 grants none) or set `TRIAL_ENABLED=false`
+  in the server env file and run a normal release. The kill switch stops only new trials:
+  running trials keep Start until their `trial_ends_at`.
+
+**Promo codes.** Checkout accepts `discountCode` (`^[A-Za-z0-9_.-]{1,64}$`), sent to Creem as
+`discount_code`. Creem validates it. Only a 400/422 whose body mentions the discount is retried
+once without the code under the distinct `request_id` `<userId>:nodiscount` (so Creem cannot
+dedupe it against the refused attempt; webhooks link the account by `metadata.userId`), answering
+`discountApplied: false`; any other error propagates as 502. Codes reach logs only as
+`hmac:<16 hex>`, an HMAC-SHA256 under a key derived from `JWT_SECRET` with context
+`promo-log:v1`, so a short code cannot be recovered by hashing guesses.
+
 **Subscription Lifecycle:**
 
 1. **User Registers**
-   - Starts on FREE plan
+   - Starts on FREE plan, with the own 14-day Start trial when it is granted (above)
    - Granted default admin user subscription at startup (via seed data)
 
 2. **User Upgrades to Pro**
@@ -401,6 +472,7 @@ together with billing going live: with `BILLING_ENABLED=false` nobody can buy th
      payment lands can both be paid. Activation then logs an error naming both subscription
      ids, and one has to be cancelled in Creem by hand
    - The redirect back grants nothing: only webhooks change the plan
+   - An optional `discountCode` is passed to Creem; a refused code never blocks the checkout
 
 3. **Creem Webhook Received** (`POST /creem/webhook`)
    - `creem-signature` is the hex HMAC-SHA256 of the raw body with `CREEM_WEBHOOK_SECRET`
@@ -462,6 +534,8 @@ CREEM_WEBHOOK_SECRET           # For signature verification
 CREEM_PRO_PRODUCT_ID           # Creem product for the Pro plan
 CREEM_BUSINESS_PRODUCT_ID      # Creem product for the Business plan
 CREEM_ENVIRONMENT              # "test" (test-api.creem.io) or "production" (api.creem.io)
+TRIAL_ENABLED                  # own Start trial kill switch; default true ("" = default)
+TRIAL_DAILY_CAP                # trial grants per UTC day; default 50 ("" = default), 0..100000
 ```
 
 **Webhook Handling:**

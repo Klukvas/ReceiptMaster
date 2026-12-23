@@ -81,6 +81,25 @@ export const envSchema = z
       return value;
     }, z.boolean().default(false)),
 
+    // Own Start trial: the kill switch defaults to on. Operators type this one by hand in
+    // an emergency, so true/false/1/0 count in any case and around spaces; empty is the default.
+    TRIAL_ENABLED: z.preprocess((value) => {
+      if (typeof value !== "string") return value;
+      const flag = value.trim().toLowerCase();
+      if (flag === "") return undefined;
+      if (flag === "true" || flag === "1") return true;
+      if (flag === "false" || flag === "0") return false;
+      return value;
+    }, z.boolean().default(true)),
+    // Trials granted per UTC day across all accounts; 0 grants none.
+    TRIAL_DAILY_CAP: z.preprocess(
+      (value) => (value === "" ? undefined : value),
+      z
+        .union([z.number(), z.string().regex(/^\d{1,6}$/)])
+        .pipe(z.coerce.number().int().min(0).max(100_000))
+        .default(50),
+    ),
+
     // Explicit release capability, independent of whether credentials happen to exist.
     BILLING_ENABLED: z.preprocess(
       (value) => (value === "true" ? true : value === "false" ? false : value),

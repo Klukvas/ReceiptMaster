@@ -4,7 +4,12 @@ import { ConfigService } from "@nestjs/config";
 type OpsAlert =
   | { category: "public_pdf_failed"; id?: never; plan?: never }
   | {
-      category: "webhook_failed" | "webhook_malformed" | "pdf_failed";
+      // trial_cap: the id is the UTC day the global trial grant cap was reached.
+      category:
+        | "webhook_failed"
+        | "webhook_malformed"
+        | "pdf_failed"
+        | "trial_cap";
       id: string;
       plan?: never;
     }
@@ -20,6 +25,7 @@ const categories = new Set<OpsAlert["category"]>([
   "payment_unapplied",
   "pdf_failed",
   "public_pdf_failed",
+  "trial_cap",
 ]);
 
 const TTL = 5 * 60_000;

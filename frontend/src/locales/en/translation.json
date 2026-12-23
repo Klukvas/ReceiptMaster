@@ -1843,5 +1843,36 @@
     "link": "Share a document link",
     "done": "Completed",
     "pending": "To do"
+  },
+  "trial": {
+    "regionLabel": "{{plan}} trial",
+    "badge": "trial",
+    "active": {
+      "daysLeft_one": "{{plan}} trial: {{count}} day left",
+      "daysLeft_other": "{{plan}} trial: {{count}} days left",
+      "endsToday": "Your {{plan}} trial ends today",
+      "endsOn": "Free until {{date}}. Then the account goes back to Free and your data stays.",
+      "retentionNote": "After the trial, Free keeps the latest {{limit}} documents of each type: each new document can remove the oldest one over that limit, or its file."
+    },
+    "offer": {
+      "title": "Try {{plan}} free for 14 days",
+      "description": "No card needed. All document types, analytics, your logo and more. When it ends you are back on Free and your data stays.",
+      "start": "Start free trial"
+    },
+    "unavailable": "The free {{plan}} trial is not available right now. Your Free plan works as before.",
+    "started": "Your {{plan}} trial has started",
+    "errors": {
+      "unavailable": "The trial is not available right now. Please try again later.",
+      "notEligible": "This account can no longer start a trial.",
+      "generic": "Could not start the trial. Please try again."
+    },
+    "cardNote": "Free trial until {{date}}",
+    "settingsNote": "Free trial until {{date}}. No card on file, nothing will be charged.",
+    "intentCovered": "Your chosen {{plan}} plan is already on: free trial until {{date}}."
+  },
+  "billing": {
+    "buyPlan": "Buy {{plan}}",
+    "promoNotApplied": "Promo code {{code}} was not accepted. The checkout will be at the full price.",
+    "promoPending": "Promo code {{code}} will be applied at checkout."
   }
 }

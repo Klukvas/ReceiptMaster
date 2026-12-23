@@ -57,6 +57,13 @@ export class UserSubscription {
   @Column({ type: "timestamptz", nullable: true })
   current_period_end: Date | null;
 
+  /**
+   * End of the own Start trial; set once and never cleared. A first payment sets it to the
+   * payment time when it is still empty, so an account that ever paid can never start a trial.
+   */
+  @Column({ type: "timestamptz", nullable: true })
+  trial_ends_at: Date | null;
+
   @ManyToOne(() => User)
   @JoinColumn({ name: "user_id" })
   user: User;
