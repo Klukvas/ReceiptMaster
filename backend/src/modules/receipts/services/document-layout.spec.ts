@@ -55,29 +55,29 @@ const XSS = '<script>alert("x")</script>';
 // Digests of the rendered HTML; a change here is a visible change to the document.
 const GOLDEN_SHA256: Record<string, string> = {
   "invoice.standard.uk":
-    "18c300bd7958f266b35766cfb4c7d5a2fd5b609ec1f6bdad48316127037b31be",
+    "f24f4f19f1fa5b4e91084aa86e1d370cb77597071a58b5900490a8090db699a8",
   "invoice.standard.ru":
-    "7561a92bcdb734895e06aa8b59ca01b48d13b7f186d8c42b50208e4eeca95891",
+    "a036faf1303f761cadba40f4a3e0f09eb746769fc57f54a32ad9fd99eefe9192",
   "invoice.standard.en":
-    "c4793d809911e9f21d7d50e178f76756f739c8feb9dbc5922abef5f8dbb5cae1",
+    "a0bb3809664c4bb74dbfe15f266a8acb1c4e9241a0aa053e354522d87b9e1afa",
   "invoice.classic.uk":
-    "006e7a8c17f2c6ff9c89d8b8ea9acad5fc1f933d6671cda0e927d6cb73fda118",
+    "bcee30cd2f921c186b0c827651755824f95354075cac97c032bd63b47aba9a8a",
   "invoice.classic.ru":
-    "45352f887156c7bbb0263cee0e5924db01adc3965b6477df4693e227483b5b24",
+    "adb038a8b538e34cebee5e771a7ac907c1e238a224fd00ec9ae7c283eb2be197",
   "invoice.classic.en":
-    "682aa21f5d40c9b79d215b5f393731976e08cf15a43ab232b077a81a3bd6dc54",
+    "ac0f3c8790b7211cccc4896ebe9c20c368c29e5c30d59394c9abd3ede946665b",
   "invoice.minimal.uk":
-    "c486f61aff8f9aeb461f030376f2cab73b7483457b4a57f8119e086af1627dd0",
+    "050c91deee8eba7e36f066f590f0c47c323fa32fc4f26dd85a91b36a4d6b5eac",
   "invoice.minimal.ru":
-    "1f8664d7120e55d21fe3ea2e5a13a4575c977c68fe009427582e35aa99b151e4",
+    "5d9449d2bffa9edff66b27a8ae41b2cc4942663be77c71d38b36e2681790262a",
   "invoice.minimal.en":
-    "861901af2a01e0e2e9e6704641c470519a93918cc4c204e32ba93f732206022f",
+    "97e133434d7029a43e02774e4c94afba30fe48bc401c3cf2cbbdb6ff891bab99",
   "invoice.corporate.uk":
-    "0a97701d9c4952ef8fbf85b65f3c47205c5e7d1103ee7bea4b79542a8b6c90cf",
+    "80ef610aa849f96cbe3bb8f80c9adfe434afce9ec7d298661d17bae6ed17288e",
   "invoice.corporate.ru":
-    "69f1fcdfeb36d8c0097452eebe05b918ecadf3224a385db54f6eeefde628cd2b",
+    "c0c324e42b464770f2a67212f63c7bb5b2012e78f985e0e01e26e4e32475077c",
   "invoice.corporate.en":
-    "beb798dba4f6365991816ac64421cfbcfa40f1ff8999a0dea90e716a294c1d93",
+    "ee287f97131336c4f86b72d65e2312da05c52e3c5f77708c7ea4a8f03d1d62e8",
   "act.standard.uk":
     "994e26432c3cd5e1eb50cc2318d9aa4b92135654112d02937e4520c0569f62e3",
   "act.standard.ru":
@@ -907,6 +907,20 @@ describe("invoice and act layout", () => {
         }
         const invoice = await render(DocumentType.INVOICE, style, "uk");
         expect(invoice).not.toContain(DOCUMENT_LABELS.uk.positionAndName);
+      },
+    );
+
+    it.each(STYLES)(
+      "%s prints the NBU payment QR on the invoice only",
+      async (style) => {
+        for (const type of ALL_TYPES) {
+          const html = await render(type, style, "uk");
+          const images = html.match(
+            /<img class="doc-qr-image" src="data:image\/svg\+xml;base64,/g,
+          );
+          if (type === DocumentType.INVOICE) expect(images).toHaveLength(1);
+          else expect(html).not.toContain("doc-qr");
+        }
       },
     );
 

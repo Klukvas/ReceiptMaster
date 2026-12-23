@@ -1,3 +1,7 @@
+import { Logger } from "@nestjs/common";
+import * as iconv from "iconv-lite";
+import jsQR from "jsqr";
+import sharp = require("sharp");
 import { UserSettings } from "../../settings/entities/user-settings.entity";
 import { ApiErrorResponse } from "../../../common/errors/ApiError";
 import { amountInWords } from "../../../common/utils/amount-in-words.util";
@@ -8,6 +12,7 @@ import type { DocumentConfig } from "../../settings/document-config";
 import { buildBuyer, buildSeller } from "../document-requisites";
 import { DocumentType } from "../entities/receipt.entity";
 import type { FrozenDocument } from "../frozen-document";
+import { NBU_QR_LINK_PREFIX } from "../payment-qr";
 import {
   buildDocumentRenderData,
   DocumentOrderInput,
@@ -816,6 +821,129 @@ describe("buyer signature", () => {
     ).view.signatures;
     expect(buyer?.name).toBe("ТОВ Покупець");
     expect(buyer?.nameCaption).toBe("посада, ПІБ");
+  });
+});
+
+describe("payment QR", () => {
+  let logged: jest.SpyInstance;
+  beforeEach(() => {
+    logged = jest
+      .spyOn(Logger.prototype, "log")
+      .mockImplementation(() => undefined);
+  });
+  afterEach(() => logged.mockRestore());
+
+  const viewOf = (
+    type: Parameters<typeof frozenFor>[0],
+    overrides: Partial<FrozenDocument> = {},
+    orderInput: DocumentOrderInput = order,
+  ) =>
+    buildDocumentRenderData(
+      frozenFor(type, true, overrides),
+      orderInput,
+      "2026-000007",
+      config,
+    ).view;
+
+  const decodeQr = async (dataUri: string): Promise<string[]> => {
+    const svg = Buffer.from(dataUri.split(",")[1], "base64");
+    const { data, info } = await sharp(svg, { density: 300 })
+      .ensureAlpha()
+      .raw()
+      .toBuffer({ resolveWithObject: true });
+    const link = jsQR(
+      new Uint8ClampedArray(data.buffer, data.byteOffset, data.length),
+      info.width,
+      info.height,
+    )?.data;
+    expect(link?.startsWith(NBU_QR_LINK_PREFIX)).toBe(true);
+    const encoded = (link ?? "").slice(NBU_QR_LINK_PREFIX.length);
+    return iconv
+      .decode(Buffer.from(encoded, "base64url"), "win1251")
+      .split("\n");
+  };
+
+  it("carries exactly the printed invoice fields", async () => {
+    const view = viewOf(DocumentType.INVOICE);
+    expect(view.payment?.qr).toMatch(
+      /^data:image\/svg\+xml;base64,[A-Za-z0-9+/]+=*$/,
+    );
+    const lines = await decodeQr(view.payment?.qr ?? "");
+    expect(lines.slice(0, 5)).toEqual(["BCD", "002", "2", "UCT", ""]);
+    expect(lines[5]).toBe(view.payment?.recipient);
+    expect(lines[5]).toBe("ТОВ Продавець");
+    expect(lines[6]).toBe(view.payment?.iban.replace(/ /g, ""));
+    // 1200.00 UAH grand total, in the shortest form.
+    expect(lines[7]).toBe("UAH1200");
+    expect(lines[8]).toBe(view.seller.code);
+    expect(lines.slice(9, 11)).toEqual(["", ""]);
+    expect(lines[11]).toBe(view.payment?.purpose);
+    expect(view.payment?.purpose).toContain("2026-000007");
+    // The payload ends with the purpose's line end, as NBU example 1's encoded string does.
+    expect(lines.slice(12)).toEqual([""]);
+    expect(logged).not.toHaveBeenCalled();
+  });
+
+  it("writes kopecks as two digits", async () => {
+    const withKopecks: DocumentOrderInput = {
+      ...order,
+      total_cents: 120050,
+      items: [{ qty: 1, line_total_cents: 120050 }],
+    };
+    const view = viewOf(DocumentType.INVOICE, {}, withKopecks);
+    expect((await decodeQr(view.payment?.qr ?? ""))[7]).toBe("UAH1200.50");
+  });
+
+  it.each([
+    DocumentType.ACT,
+    DocumentType.SALES_RECEIPT,
+    DocumentType.PACKING_LIST,
+    DocumentType.QUOTE,
+  ] as const)("gives a %s no QR", (type) => {
+    expect(viewOf(type).payment?.qr).toBeUndefined();
+    expect(logged).not.toHaveBeenCalled();
+  });
+
+  it("leaves a non-hryvnia invoice without a QR and logs only the reason", () => {
+    const view = viewOf(
+      DocumentType.INVOICE,
+      {},
+      { ...order, currency: "USD" },
+    );
+    expect(view.payment).toBeDefined();
+    expect(view.payment?.qr).toBeUndefined();
+    expect(logged.mock.calls).toEqual([["Payment QR omitted: currency"]]);
+  });
+
+  it("leaves the QR out rather than replace a character Windows-1251 lacks", () => {
+    const frozen = frozenFor(DocumentType.INVOICE, true);
+    const view = viewOf(DocumentType.INVOICE, {
+      seller: { ...frozen.seller, name: "Мар\u02BCяна" },
+    });
+    expect(view.payment?.recipient).toBe("ТОВ Мар\u02BCяна");
+    expect(view.payment?.qr).toBeUndefined();
+    expect(logged.mock.calls).toEqual([["Payment QR omitted: charset"]]);
+    expect(JSON.stringify(logged.mock.calls)).not.toContain("яна");
+  });
+
+  it("leaves the QR out when the invoice prints no seller code", () => {
+    const frozen = frozenFor(DocumentType.INVOICE, true);
+    const view = viewOf(DocumentType.INVOICE, {
+      seller: { ...frozen.seller, taxId: "12345", taxIdKind: null },
+    });
+    expect(view.seller.code).toBe("");
+    expect(view.payment?.qr).toBeUndefined();
+    expect(logged.mock.calls).toEqual([["Payment QR omitted: code"]]);
+  });
+
+  it("leaves the QR out for an IBAN that fails its check digits", () => {
+    const frozen = frozenFor(DocumentType.INVOICE, true);
+    const view = viewOf(DocumentType.INVOICE, {
+      seller: { ...frozen.seller, iban: "UA213223130000026007233566002" },
+    });
+    expect(view.payment?.iban).toBe("UA21 3223 1300 0002 6007 2335 6600 2");
+    expect(view.payment?.qr).toBeUndefined();
+    expect(logged.mock.calls).toEqual([["Payment QR omitted: iban"]]);
   });
 });
 

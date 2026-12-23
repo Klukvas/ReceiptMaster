@@ -177,6 +177,50 @@ describe("DocumentRenderService: invoice and act", () => {
     );
   });
 
+  it.each(["standard", "classic", "minimal", "corporate"])(
+    "prints the NBU payment QR on a hryvnia invoice in %s, and on no act",
+    async (style) => {
+      const config = configFor(style);
+      const prepare = (type: DocumentType.INVOICE | DocumentType.ACT) =>
+        renders.prepare(
+          "u1",
+          config,
+          order,
+          "2026-000001",
+          undefined,
+          contextFor(type, config),
+        );
+      const invoice = await prepare(DocumentType.INVOICE);
+      expect(
+        invoice.html.match(
+          /<img class="doc-qr-image" src="data:image\/svg\+xml;base64,/g,
+        ),
+      ).toHaveLength(1);
+      expect(invoice.html).toContain('alt="QR-код для оплати"');
+      expect(invoice.html).toContain(".doc-qr-image {");
+      // The QR lives only in the printed HTML, never in the public JSON.
+      expect(JSON.stringify(invoice.snapshot.publicProjection)).not.toContain(
+        "svg+xml",
+      );
+      const act = await prepare(DocumentType.ACT);
+      expect(act.html).not.toContain("doc-qr");
+    },
+  );
+
+  it("prints no payment QR on a dollar invoice", async () => {
+    const config = configFor("standard");
+    const { html } = await renders.prepare(
+      "u1",
+      config,
+      { ...order, currency: "USD" },
+      "2026-000001",
+      undefined,
+      contextFor(DocumentType.INVOICE, config),
+    );
+    expect(html).toContain("doc-payment");
+    expect(html).not.toContain("doc-qr");
+  });
+
   it("gives a waybill no document key and keeps its custom title", async () => {
     const { html, snapshot } = await renders.prepare(
       "u1",

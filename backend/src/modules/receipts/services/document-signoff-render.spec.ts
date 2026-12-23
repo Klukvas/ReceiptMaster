@@ -419,13 +419,13 @@ const SIGNED_SHA256: Record<string, string> = {
   "act.standard":
     "9f9cd8d4dac8d135485738b99b0833676b87240ae0a666b9c2191ebe7a2ce077",
   "invoice.classic":
-    "442f6ed1736c3f028391bc6a6c2f847a12cc68a92be63dab2ee1dd763e181c80",
+    "73229a7e713c51c19943dd3037b2ec3efa0e876fd073bdb894cc3046e2e8f4e7",
   "invoice.corporate":
-    "91e33efa7dccaa17c62792bdcfcb58128e97fed6bd7bc37fcacfc35992e349ba",
+    "daa6117bdd7ff5a652a423ab029b9c7a55e2cb7663bbc46b9426de367675d705",
   "invoice.minimal":
-    "f8109bffb8884c6a77d4518ec504e0341ec6ff317fcbce40c24f5073af2ee431",
+    "293ecedebf834c69f55069194f00858f237460a0f0ef279ec9fcb262a458f613",
   "invoice.standard":
-    "2796f233d5e5a011fd96f8e594f9bfdc957890e56a0b59fef54579f6190fbbfc",
+    "cce052565b20b5515a626bee79a37e0b5d48d60426f3735f33623cb444922bc1",
   "quote.classic":
     "d008d25ac5016e6f12c986c1b2f93d405b7ad2dfcd79b63b997ac1c77f6dea11",
   "quote.corporate":

@@ -18,6 +18,9 @@ export type DocumentLabels = {
   bank: string;
   iban: string;
   purpose: string;
+  /** Caption under the NBU payment QR and its image alt text. */
+  paymentQrCaption: string;
+  paymentQrAlt: string;
   /** Pieces of the payment purpose: "<prefix> <number> <from> <date>". */
   purposePrefix: string;
   purposeFrom: string;
@@ -101,6 +104,8 @@ export const DOCUMENT_LABELS = {
     bank: "Банк",
     iban: "IBAN",
     purpose: "Призначення платежу",
+    paymentQrCaption: "Скануйте для оплати",
+    paymentQrAlt: "QR-код для оплати",
     purposePrefix: "Оплата згідно з рахунком №",
     purposeFrom: "від",
     purposeVat: "у т.ч. ПДВ",
@@ -174,6 +179,8 @@ export const DOCUMENT_LABELS = {
     bank: "Банк",
     iban: "IBAN",
     purpose: "Назначение платежа",
+    paymentQrCaption: "Отсканируйте для оплаты",
+    paymentQrAlt: "QR-код для оплаты",
     purposePrefix: "Оплата по счёту №",
     purposeFrom: "от",
     purposeVat: "в т.ч. НДС",
@@ -247,6 +254,8 @@ export const DOCUMENT_LABELS = {
     bank: "Bank",
     iban: "IBAN",
     purpose: "Payment reference",
+    paymentQrCaption: "Scan to pay",
+    paymentQrAlt: "Payment QR code",
     purposePrefix: "Payment for invoice No.",
     purposeFrom: "dated",
     purposeVat: "incl. VAT",
