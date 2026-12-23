@@ -618,4 +618,159 @@ describe("UsersService", () => {
       ).rejects.toThrow(ApiErrorResponse);
     });
   });
+
+  describe("accounts without a password of their own (created through Google)", () => {
+    const googleOnly = { ...mockUser, password_set: false };
+
+    it("answers PASSWORD_NOT_SET to a password change, before comparing anything", async () => {
+      userRepo.findOne.mockResolvedValue(googleOnly);
+      (bcrypt.compare as jest.Mock).mockClear();
+
+      await expect(
+        service.changePassword("user-1", {
+          currentPassword: "anything",
+          newPassword: "new-password-1",
+          confirmPassword: "new-password-1",
+        }),
+      ).rejects.toMatchObject({
+        statusCode: 400,
+        errorCode: "PASSWORD_NOT_SET",
+      });
+
+      expect(bcrypt.compare).not.toHaveBeenCalled();
+      expect(userRepo.manager.transaction).not.toHaveBeenCalled();
+      // password_set is not selected by default; the check must ask for it.
+      expect(userRepo.findOne).toHaveBeenCalledWith(
+        expect.objectContaining({
+          select: expect.objectContaining({
+            password_set: true,
+            password: true,
+          }),
+        }),
+      );
+    });
+
+    it("answers PASSWORD_NOT_SET to an email change, with or without a password", async () => {
+      for (const currentPassword of [undefined, "anything"]) {
+        userRepo.findOne.mockResolvedValueOnce(googleOnly);
+
+        await expect(
+          service.updateProfile("user-1", {
+            email: "new@test.com",
+            currentPassword,
+          }),
+        ).rejects.toMatchObject({ errorCode: "PASSWORD_NOT_SET" });
+      }
+      expect(userRepo.update).not.toHaveBeenCalled();
+    });
+
+    it("still lets the profile be saved with the same email", async () => {
+      userRepo.findOne
+        .mockResolvedValueOnce(googleOnly)
+        .mockResolvedValueOnce({ ...mockUser })
+        .mockResolvedValueOnce({ ...mockUser });
+
+      await expect(
+        service.updateProfile("user-1", { email: "test@test.com" }),
+      ).resolves.toBeDefined();
+    });
+
+    it("refuses a password sign-in: the random hash never matches", async () => {
+      userRepo.findOne.mockResolvedValue({ ...googleOnly, token_version: 0 });
+      (bcrypt.compare as jest.Mock).mockResolvedValue(false);
+
+      await expect(
+        service.login({ email: "test@test.com", password: "guess" }),
+      ).rejects.toMatchObject({ errorCode: "INVALID_CREDENTIALS" });
+    });
+  });
+
+  describe("verifyCurrentPassword (connecting Google)", () => {
+    it("passes with the right password", async () => {
+      userRepo.findOne.mockResolvedValue(mockUser);
+      (bcrypt.compare as jest.Mock).mockResolvedValueOnce(true);
+
+      await expect(
+        service.verifyCurrentPassword("user-1", "right-pw"),
+      ).resolves.toBeUndefined();
+      expect(bcrypt.compare).toHaveBeenCalledWith(
+        "right-pw",
+        "hashed-password",
+      );
+    });
+
+    it("refuses a wrong password with the change-password error", async () => {
+      userRepo.findOne.mockResolvedValue(mockUser);
+      (bcrypt.compare as jest.Mock).mockResolvedValueOnce(false);
+
+      await expect(
+        service.verifyCurrentPassword("user-1", "wrong"),
+      ).rejects.toMatchObject({
+        errorCode: "VALIDATION_ERROR",
+        error:
+          "Validation error for currentPassword: Current password is incorrect",
+      });
+    });
+
+    it("answers PASSWORD_NOT_SET and USER_NOT_FOUND", async () => {
+      userRepo.findOne.mockResolvedValueOnce({
+        ...mockUser,
+        password_set: false,
+      });
+      await expect(
+        service.verifyCurrentPassword("user-1", "x"),
+      ).rejects.toMatchObject({ errorCode: "PASSWORD_NOT_SET" });
+
+      userRepo.findOne.mockResolvedValueOnce(null);
+      await expect(
+        service.verifyCurrentPassword("user-1", "x"),
+      ).rejects.toMatchObject({ errorCode: "USER_NOT_FOUND" });
+    });
+  });
+
+  describe("signInMethodsOf", () => {
+    it.each([
+      [
+        { google_sub: "sub-1", password_set: false },
+        { googleLinked: true, hasPassword: false },
+      ],
+      [
+        { google_sub: null, password_set: true },
+        { googleLinked: false, hasPassword: true },
+      ],
+      [null, { googleLinked: false, hasPassword: true }],
+    ])("reads %p as %p", async (row, expected) => {
+      userRepo.findOne.mockResolvedValue(row && { id: "user-1", ...row });
+
+      await expect(service.signInMethodsOf("user-1")).resolves.toEqual(
+        expected,
+      );
+      expect(userRepo.findOne).toHaveBeenCalledWith({
+        where: { id: "user-1" },
+        select: { id: true, google_sub: true, password_set: true },
+      });
+    });
+  });
+
+  describe("issueSession", () => {
+    it("signs with the given version and stores a refresh token in a new family", async () => {
+      const result = await service.issueSession(
+        { id: "user-1", email: "test@test.com" },
+        5,
+      );
+
+      expect(jwtService.sign).toHaveBeenCalledWith({
+        sub: "user-1",
+        email: "test@test.com",
+        tv: 5,
+      });
+      expect(result.user).toEqual({ id: "user-1", email: "test@test.com" });
+      expect(tokenStore.insert).toHaveBeenCalledWith(
+        expect.objectContaining({
+          user_id: "user-1",
+          family_id: expect.any(String),
+        }),
+      );
+    });
+  });
 });

@@ -45,6 +45,20 @@ type RefreshOutcome =
 
 const REJECTED: RefreshOutcome = { kind: "rejected" };
 
+/** What a password or email change reads of the account. */
+const PASSWORD_CHECK_COLUMNS = {
+  id: true,
+  email: true,
+  password: true,
+  password_set: true,
+} as const;
+
+/** How the account can sign in, as the profile shows it; never the Google subject itself. */
+export interface SignInMethods {
+  readonly googleLinked: boolean;
+  readonly hasPassword: boolean;
+}
+
 @Injectable()
 export class UsersService {
   private readonly logger = new Logger(UsersService.name);
@@ -81,22 +95,8 @@ export class UsersService {
       password: _hashedPassword,
       // The sign-up language (validated by RegisterDto); later lifecycle emails are written in it.
       email_locale: registerDto.locale ?? null,
+      ...this.signupAttributionColumns(registerDto.attribution),
     });
-
-    const attribution = sanitizeAttribution(registerDto.attribution);
-    if (attribution) {
-      const enabled = this.configService.get<unknown>("ATTRIBUTION_ENABLED");
-      if (enabled === true || enabled === "true") {
-        user.signup_utm_source = attribution.utmSource;
-        user.signup_utm_medium = attribution.utmMedium;
-        user.signup_utm_campaign = attribution.utmCampaign;
-        user.signup_utm_content = attribution.utmContent;
-        user.signup_utm_term = attribution.utmTerm;
-        user.signup_ref = attribution.ref;
-        user.signup_referrer_origin = attribution.referrerOrigin;
-        user.signup_landing_path = attribution.landingPath;
-      }
-    }
 
     let savedUser: User;
     try {
@@ -111,15 +111,41 @@ export class UsersService {
     }
 
     // A new row starts at the column default.
-    const access_token = this.signAccessToken(savedUser, INITIAL_TOKEN_VERSION);
-    const refresh_token = await this.createRefreshToken(savedUser.id);
+    return this.issueSession(savedUser, INITIAL_TOKEN_VERSION);
+  }
 
+  /**
+   * The sign-up attribution columns of a new account (empty when attribution is off or the
+   * input holds nothing valid). Applied only when an account is created, never on sign-in.
+   */
+  signupAttributionColumns(raw: unknown): Partial<User> {
+    const attribution = sanitizeAttribution(raw);
+    if (!attribution) return {};
+    const enabled = this.configService.get<unknown>("ATTRIBUTION_ENABLED");
+    if (enabled !== true && enabled !== "true") return {};
     return {
-      access_token,
-      refresh_token,
+      signup_utm_source: attribution.utmSource,
+      signup_utm_medium: attribution.utmMedium,
+      signup_utm_campaign: attribution.utmCampaign,
+      signup_utm_content: attribution.utmContent,
+      signup_utm_term: attribution.utmTerm,
+      signup_ref: attribution.ref,
+      signup_referrer_origin: attribution.referrerOrigin,
+      signup_landing_path: attribution.landingPath,
+    };
+  }
+
+  /** A new session in a new rotation family, as a login issues it. */
+  async issueSession(
+    user: Pick<User, "id" | "email">,
+    tokenVersion: number,
+  ): Promise<AuthResponseDto> {
+    return {
+      access_token: this.signAccessToken(user, tokenVersion),
+      refresh_token: await this.createRefreshToken(user.id),
       user: {
-        id: savedUser.id,
-        email: savedUser.email,
+        id: user.id,
+        email: user.email,
       },
     };
   }
@@ -142,22 +168,13 @@ export class UsersService {
       throw ApiErrors.INVALID_CREDENTIALS();
     }
 
+    // A Google-only account stores a hash of random bytes nobody knows: it never matches.
     const isPasswordValid = await bcrypt.compare(password, user.password);
     if (!isPasswordValid) {
       throw ApiErrors.INVALID_CREDENTIALS();
     }
 
-    const access_token = this.signAccessToken(user, user.token_version);
-    const refresh_token = await this.createRefreshToken(user.id);
-
-    return {
-      access_token,
-      refresh_token,
-      user: {
-        id: user.id,
-        email: user.email,
-      },
-    };
+    return this.issueSession(user, user.token_version);
   }
 
   /**
@@ -293,13 +310,46 @@ export class UsersService {
     });
   }
 
+  /** Read for the profile; `google_sub` and `password_set` are not selected by default. */
+  async signInMethodsOf(userId: string): Promise<SignInMethods> {
+    const account = await this.userRepository.findOne({
+      where: { id: userId },
+      select: { id: true, google_sub: true, password_set: true },
+    });
+    return {
+      googleLinked: Boolean(account?.google_sub),
+      hasPassword: account?.password_set !== false,
+    };
+  }
+
+  /**
+   * Re-checks the signed-in user's password before a sensitive change that is not itself a
+   * password or email change (connecting Google): a stolen access token alone is not enough.
+   */
+  async verifyCurrentPassword(
+    userId: string,
+    candidate: string,
+  ): Promise<void> {
+    const user = await this.userRepository.findOne({
+      where: { id: userId },
+      select: PASSWORD_CHECK_COLUMNS,
+    });
+    if (!user) {
+      throw ApiErrors.USER_NOT_FOUND(userId);
+    }
+    await this.assertCurrentPassword(candidate, user);
+  }
+
   async updateProfile(
     userId: string,
     updateProfileDto: UpdateProfileDto,
   ): Promise<Omit<User, "password">> {
     const { email, currentPassword } = updateProfileDto;
 
-    const user = await this.userRepository.findOne({ where: { id: userId } });
+    const user = await this.userRepository.findOne({
+      where: { id: userId },
+      select: PASSWORD_CHECK_COLUMNS,
+    });
     if (!user) {
       throw ApiErrors.USER_NOT_FOUND(userId);
     }
@@ -308,13 +358,16 @@ export class UsersService {
     // password reset would make the takeover permanent. Checked before the duplicate check
     // so that check cannot be used to probe addresses without the password.
     if (!isSameEmail(user.email, email)) {
+      if (user.password_set === false) {
+        throw ApiErrors.PASSWORD_NOT_SET();
+      }
       if (!currentPassword) {
         throw ApiErrors.VALIDATION_ERROR(
           "currentPassword",
           "Current password is required to change the email",
         );
       }
-      await this.assertCurrentPassword(currentPassword, user.password);
+      await this.assertCurrentPassword(currentPassword, user);
     }
 
     const existingUser = await this.userRepository.findOne({
@@ -359,13 +412,14 @@ export class UsersService {
 
     const user = await this.userRepository.findOne({
       where: { id: userId },
+      select: PASSWORD_CHECK_COLUMNS,
     });
 
     if (!user) {
       throw ApiErrors.USER_NOT_FOUND(userId);
     }
 
-    await this.assertCurrentPassword(currentPassword, user.password);
+    await this.assertCurrentPassword(currentPassword, user);
 
     const isSamePassword = await bcrypt.compare(newPassword, user.password);
     if (isSamePassword) {
@@ -396,12 +450,19 @@ export class UsersService {
     });
   }
 
-  /** The frontend maps this exact text for both a password change and an email change. */
+  /**
+   * The frontend maps this exact text for both a password change and an email change. An
+   * account without a password of its own (created through Google) gets PASSWORD_NOT_SET:
+   * its stored hash is of random bytes, so no answer could ever be right.
+   */
   private async assertCurrentPassword(
     candidate: string,
-    passwordHash: string,
+    account: Pick<User, "password" | "password_set">,
   ): Promise<void> {
-    if (!(await bcrypt.compare(candidate, passwordHash))) {
+    if (account.password_set === false) {
+      throw ApiErrors.PASSWORD_NOT_SET();
+    }
+    if (!(await bcrypt.compare(candidate, account.password))) {
       throw ApiErrors.VALIDATION_ERROR(
         "currentPassword",
         "Current password is incorrect",

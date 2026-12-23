@@ -58,6 +58,11 @@ const ResetPasswordPage = React.lazy(() =>
     default: m.ResetPasswordPage,
   })),
 );
+const GoogleAuthDonePage = React.lazy(() =>
+  import("./pages/GoogleAuthDonePage").then((m) => ({
+    default: m.GoogleAuthDonePage,
+  })),
+);
 const UnsubscribePage = React.lazy(() =>
   import("./pages/UnsubscribePage").then((m) => ({
     default: m.UnsubscribePage,
@@ -187,6 +192,7 @@ const AppRoutes: React.FC = () => {
         <Route path="/forgot-password" element={<ForgotPasswordPage />} />
         <Route path="/reset-password" element={<ResetPasswordPage />} />
         <Route path="/unsubscribe" element={<UnsubscribePage />} />
+        <Route path="/auth/google/done" element={<GoogleAuthDonePage />} />
         {prerenderedRouteElements}
         <Route path="*" element={<NotFoundRoute />} />
       </Routes>

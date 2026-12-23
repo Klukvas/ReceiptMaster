@@ -220,6 +220,7 @@ api.interceptors.response.use(
       url.includes("/auth/login") ||
       url.includes("/auth/register") ||
       url.includes("/auth/password-reset/") ||
+      url.includes("/auth/google/exchange") ||
       url.includes("/auth/refresh");
 
     if (
@@ -297,7 +298,33 @@ export const authApi = {
 
   changePassword: (data: ChangePasswordRequest) =>
     api.post<ChangePasswordResponse>("/auth/change-password", data),
+
+  // Both read or set the HttpOnly binding cookie, so they must carry cookies even when the
+  // API runs on another origin (the dev server); in production it is same-origin anyway.
+  googleExchange: (data: GoogleExchangeRequest) =>
+    api.post<AuthResponse>("/auth/google/exchange", data, {
+      withCredentials: true,
+    }),
+
+  googleLink: (data: { currentPassword: string }) =>
+    api.post<{ url: string }>("/auth/google/link", data, {
+      withCredentials: true,
+    }),
 };
+
+/** Body of `POST /auth/google/exchange`; attribution as registration sends it. */
+export interface GoogleExchangeRequest {
+  code: string;
+  locale?: RegisterRequest["locale"];
+  attribution?: RegisterRequest["attribution"];
+}
+
+/**
+ * Where "Continue with Google" sends the browser. A full-page navigation, never a fetch: the
+ * API answers with a 302 to Google and sets the binding cookie on the way.
+ */
+export const googleSignInStartUrl = (locale: string): string =>
+  `${API_BASE_URL.replace(/\/$/, "")}/auth/google/start?locale=${encodeURIComponent(locale)}`;
 
 export const productsApi = {
   getAll: (params?: PaginationParams) =>

@@ -356,8 +356,10 @@ describe("PasswordResetService", () => {
           lock: { mode: "for_no_key_update" },
         }),
       );
+      // A Google-only account gets a password of its own here: password_set flips to true.
       expect(txManager.update).toHaveBeenCalledWith(User, RESET_USER_ID, {
         password: NEW_HASH,
+        password_set: true,
       });
       expect(txManager.createQueryBuilder).toHaveBeenCalledTimes(1);
       expect(usersService.revokeAllUserTokens).toHaveBeenCalledWith(
