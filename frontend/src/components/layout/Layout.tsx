@@ -10,6 +10,7 @@ import { SUPPORT_EMAIL } from "../../lib/support";
 import { OfflineBanner } from "./OfflineBanner";
 import { usePlanIntentOffer } from "../../hooks/usePlanIntentOffer";
 import { ReceiptProgressPanel } from "../receipts/ReceiptProgressPanel";
+import { TrialBanner } from "../subscription/TrialBanner";
 
 // 16 px of text wraps to two rows on a phone; 44 px rows keep the links apart for a thumb.
 const FOOTER_LINK_CLASS =
@@ -20,6 +21,15 @@ interface LayoutProps {
 }
 
 const MAIN_CONTENT_ID = "main-content";
+
+// The trial start offer and its "unavailable" note stay on the two pages where a plan is
+// chosen; a running trial's days left are shown everywhere.
+const TRIAL_OFFER_PATHS: readonly string[] = ["/dashboard", "/settings"];
+
+/** The subscription tab's plan cards already sell Start during a trial; one button is enough. */
+const showsPlanCards = (pathname: string, search: string): boolean =>
+  pathname === "/settings" &&
+  new URLSearchParams(search).get("tab") === "subscription";
 
 /**
  * Module-level, not a ref: most routes share one Layout, but some (e.g. /documents) mount
@@ -61,7 +71,7 @@ export const Layout = ({ children }: LayoutProps) => {
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const mainRef = useRef<HTMLElement>(null);
-  const { pathname } = useLocation();
+  const { pathname, search } = useLocation();
   useSubscriptionRefreshOnReturn();
   const planOffer = usePlanIntentOffer();
 
@@ -143,6 +153,10 @@ export const Layout = ({ children }: LayoutProps) => {
         >
           <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
             <OfflineBanner />
+            <TrialBanner
+              showOffer={TRIAL_OFFER_PATHS.includes(pathname)}
+              showPurchase={!showsPlanCards(pathname, search)}
+            />
             {pathname === "/dashboard" && planOffer.banner}
             {children}
           </div>

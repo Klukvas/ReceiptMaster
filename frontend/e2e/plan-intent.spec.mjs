@@ -116,6 +116,97 @@ const checkUkOfferHasNoUah = (results) =>
     );
   });
 
+const PROMO_KEY = "rm.promoCode";
+const readPromo = (page) => page.evaluate((key) => localStorage.getItem(key), PROMO_KEY);
+const DAY_MS = 24 * 60 * 60 * 1000;
+const trialStatus = (daysLeft) => ({
+  ...subscriptionStatusFor("pro"),
+  paidPlan: "free",
+  trial: { status: "active", endsAt: new Date(Date.now() + daysLeft * DAY_MS).toISOString() },
+});
+
+/** Answers checkouts with `discountApplied` and records their bodies. */
+const recordCheckouts = async (page, discountApplied) => {
+  const bodies = [];
+  await page.route("**/api/v1/subscription/checkout", async (route) => {
+    bodies.push(JSON.parse(route.request().postData() ?? "{}"));
+    await route.fulfill({
+      contentType: "application/json",
+      body: JSON.stringify({ checkoutUrl: BASE_URL + "/checkout-fixture", discountApplied }),
+    });
+  });
+  await page.route("**/checkout-fixture", (route) =>
+    route.fulfill({ contentType: "text/plain", body: "Checkout" }),
+  );
+  return bodies;
+};
+
+// ?promo=CODE on a public URL is kept for 7 days and sent with the checkout; a code Creem
+// refuses is said on screen before the checkout replaces the page, and then forgotten.
+const checkPromoRefusedIsSaid = (results) =>
+  withAccount(subscriptionStatusFor("free"), {}, async (page) => {
+    await page.goto(BASE_URL + "/blog?promo=SPRING-25");
+    const stored = await settle(async () => JSON.parse((await readPromo(page)) ?? "{}").code === "SPRING-25");
+    results.check("a ?promo= code on a public page is stored", stored, String(await readPromo(page)));
+    const bodies = await recordCheckouts(page, false);
+    await page.goto(BASE_URL + "/settings?tab=subscription");
+    await page.getByText("Promo code SPRING-25 will be applied at checkout.").waitFor();
+    await page.getByRole("button", { name: "Switch to Start", exact: true }).click();
+    const notice = page.getByText("Promo code SPRING-25 was not accepted. The checkout will be at the full price.");
+    await notice.waitFor();
+    results.check(
+      "a refused promo code is shown before the redirect, and the checkout carried it",
+      !page.url().includes("checkout-fixture") &&
+        bodies.length === 1 &&
+        bodies[0].plan === "pro" &&
+        bodies[0].discountCode === "SPRING-25",
+      JSON.stringify(bodies),
+    );
+    await page.waitForURL("**/checkout-fixture", { timeout: 10000 });
+    results.check("the refused code is forgotten after the redirect", (await readPromo(page)) === null);
+  });
+
+const checkPromoValidation = async (results) => {
+  await withAccount(subscriptionStatusFor("free"), {}, async (page) => {
+    await page.goto(BASE_URL + "/blog?promo=" + encodeURIComponent("bad code!"));
+    await page.waitForLoadState("networkidle");
+    results.check("a malformed promo code is not stored", (await readPromo(page)) === null);
+  });
+  await withAccount(subscriptionStatusFor("free"), {}, async (page) => {
+    await page.addInitScript((key) => {
+      localStorage.setItem(key, JSON.stringify({ code: "OLD", at: Date.now() - 8 * 24 * 60 * 60 * 1000 }));
+    }, PROMO_KEY);
+    const bodies = await recordCheckouts(page, false);
+    await page.goto(BASE_URL + "/settings?tab=subscription");
+    await page.getByRole("button", { name: "Switch to Start", exact: true }).click();
+    await page.waitForURL("**/checkout-fixture");
+    results.check(
+      "a promo code older than 7 days is not sent",
+      bodies.length === 1 && !("discountCode" in bodies[0]),
+      JSON.stringify(bodies),
+    );
+  });
+};
+
+// The trial already gives Start: a stored Start intent says so instead of selling it, and the
+// intent survives for when the trial ends.
+const checkTrialCoversStartIntent = (results) =>
+  withAccount(trialStatus(10), { seed: true }, async (page, socket) => {
+    await page.goto(BASE_URL + "/dashboard");
+    await socket.waitForClient();
+    const note = page.getByTestId("plan-intent-trial");
+    await note.waitFor();
+    completeReceipt(socket);
+    const offered = await settle(async () => (await page.getByRole("dialog").count()) > 0, { timeoutMs: 1500 });
+    results.check(
+      "trial: a Start intent shows the trial is on, offers no checkout and is kept",
+      /Your chosen Start plan is already on: free trial until/.test(await note.innerText()) &&
+        !offered &&
+        (await page.getByRole("button", { name: /chosen/i }).count()) === 0 &&
+        (await readIntent(page)) !== null,
+    );
+  });
+
 export async function run() {
   const results = new Results("plan intent");
   for (const plan of ["free", "business"]) {
@@ -196,5 +287,8 @@ export async function run() {
   await checkLiveAccountsDropIntent(results);
   await checkReloadDoesNotReoffer(results);
   await checkUkOfferHasNoUah(results);
+  await checkPromoRefusedIsSaid(results);
+  await checkPromoValidation(results);
+  await checkTrialCoversStartIntent(results);
   return results;
 }

@@ -13,10 +13,12 @@ import {
   canCancelSubscription,
   canChangePlan,
   hasLiveSubscription,
+  isTrialActive,
   type PlanName,
   type SubscriptionStatus,
 } from "../../lib/subscriptionApi";
 import { PLAN_COLORS } from "./plan-colors";
+import { formatDateOnly } from "../../lib/api";
 
 interface PlanCardsProps {
   status: SubscriptionStatus | undefined;
@@ -33,6 +35,8 @@ interface PlanCardsProps {
 interface CardAction {
   run: () => void;
   isRaise: boolean;
+  /** Bought on the checkout page during the trial: the button says "Buy", not "Switch". */
+  isPurchase?: boolean;
 }
 
 const CROWN_COLORS: Record<PlanName, string> = {
@@ -57,11 +61,18 @@ export const PlanCards = ({
   onCancel,
 }: PlanCardsProps) => {
   const { t } = useTranslation();
-  const currentPlan = status?.plan ?? "free";
+  // The own trial pays for nothing: no card is "current", and every paid plan is bought on
+  // the checkout page (never a plan change, which needs a live subscription).
+  const isTrial = isTrialActive(status) && !hasLiveSubscription(status);
+  const currentPlan = isTrial ? null : (status?.plan ?? "free");
 
   /** What a click on the card's button does, or null when the card offers nothing. */
   const actionFor = (plan: PlanName): CardAction | null => {
-    if (plan === currentPlan) return null;
+    if (isTrial)
+      return plan === "free"
+        ? null
+        : { run: () => onCheckout(plan), isRaise: true, isPurchase: true };
+    if (currentPlan === null || plan === currentPlan) return null;
     const isRaise = isHigherPlan(plan, currentPlan);
     if (plan === "free") {
       return canCancelSubscription(status)
@@ -75,7 +86,7 @@ export const PlanCards = ({
   };
 
   return (
-    <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+    <div data-testid="plan-cards" className="grid grid-cols-1 md:grid-cols-3 gap-4">
       {PLAN_ORDER.map((plan) => {
         const isCurrent = currentPlan === plan;
         const colors = PLAN_COLORS[plan];
@@ -105,6 +116,11 @@ export const PlanCards = ({
               </span>
             </div>
 
+            {isTrial && plan === "pro" && status?.trial?.status === "active" && (
+              <p className="mb-2 text-xs font-medium text-accent-base">
+                {t("trial.cardNote", { date: formatDateOnly(status.trial.endsAt) })}
+              </p>
+            )}
             {plan !== "free" && <UahPrice plan={plan} />}
             <ul className="space-y-2 mb-4">
               {planFeatureLines(t, plan).map((feature) => (
@@ -134,7 +150,7 @@ export const PlanCards = ({
                 ) : (
                   action.isRaise && <CreditCard className="h-4 w-4" />
                 )}
-                {t("subscription.switchTo", {
+                {t(action.isPurchase ? "billing.buyPlan" : "subscription.switchTo", {
                   plan: planDisplayName(t, plan),
                 })}
               </button>

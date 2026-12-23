@@ -231,3 +231,66 @@ describe("runtime integrations", () => {
     ).toBe(false);
   });
 });
+
+describe("own Start trial settings", () => {
+  const production = { ...base, ...publicOrigin, NODE_ENV: "production" };
+
+  it("defaults to enabled with a daily cap of 50, also for empty values", () => {
+    for (const input of [
+      production,
+      { ...production, TRIAL_ENABLED: "", TRIAL_DAILY_CAP: "" },
+    ]) {
+      expect(envSchema.parse(input)).toMatchObject({
+        TRIAL_ENABLED: true,
+        TRIAL_DAILY_CAP: 50,
+      });
+    }
+  });
+
+  it.each([
+    ["false", "0", false, 0],
+    ["true", "200", true, 200],
+  ] as const)(
+    "parses TRIAL_ENABLED=%p and TRIAL_DAILY_CAP=%p",
+    (flag, cap, enabled, dailyCap) => {
+      expect(
+        envSchema.parse({
+          ...production,
+          TRIAL_ENABLED: flag,
+          TRIAL_DAILY_CAP: cap,
+        }),
+      ).toMatchObject({ TRIAL_ENABLED: enabled, TRIAL_DAILY_CAP: dailyCap });
+    },
+  );
+
+  it.each([
+    ["TRUE", true],
+    [" False ", false],
+    ["1", true],
+    ["0", false],
+    ["\tfalse\n", false],
+    ["   ", true],
+  ] as const)("reads TRIAL_ENABLED %p as %p", (flag, enabled) => {
+    expect(
+      envSchema.parse({ ...production, TRIAL_ENABLED: flag }),
+    ).toMatchObject({ TRIAL_ENABLED: enabled });
+  });
+
+  it.each(["yes", "off", "2", "fals e", 1])(
+    "rejects TRIAL_ENABLED %p",
+    (value) => {
+      expect(
+        envSchema.safeParse({ ...base, TRIAL_ENABLED: value }).success,
+      ).toBe(false);
+    },
+  );
+
+  it.each(["-1", "1.5", "abc", "1e3", " 5", "1000001", "100001"])(
+    "rejects TRIAL_DAILY_CAP %p",
+    (value) => {
+      expect(
+        envSchema.safeParse({ ...base, TRIAL_DAILY_CAP: value }).success,
+      ).toBe(false);
+    },
+  );
+});

@@ -629,6 +629,7 @@ const { theme, toggleTheme, setTheme } = useTheme()
 - Prerender and first client render use the build flag for pricing, paid FAQ and monthly offers. The capability response corrects the client value.
 - No provider key or environment is built into the frontend
 - Exported `useBilling()` hook provides `{ billingEnabled, isLoading }`
+- It also runs `usePromoCapture()` (`providers/promo-capture.ts`): a `?promo=CODE` on any page except `/r/` is stored for the checkout (see "Start trial and promo codes")
 - See `useCheckout` hook for usage
 
 ## Cross-Cutting Concerns
@@ -651,7 +652,7 @@ const { t, changeLanguage, currentLanguage, isReady } = useTranslation()
 
 **Convention:** Organize translation keys hierarchically (orders.recipient, settings.receiptTitle, etc.). Check JSON files for the full key structure.
 
-**Landing copy:** every claim on the landing page must be backed by code. The template count (`landing.stats.templatesValue`, `landing.grid.receipts.*`, `landing.templates.title`, the plan cards) must equal `TEMPLATE_METADATA` in `backend/src/modules/receipts/templates/metadata.ts`, and `e2e/locale-parity.spec.mjs` fails when any of them drifts. Plan limits (`landing.pricing.*`) mirror `PLAN_LIMITS` in `backend/src/modules/subscription/config/plans.config.ts`; the prerender spec checks displayed prices against the offer amounts derived from the plan catalog. There are no usage statistics, SLA, trial, priority support or webhooks on the page because the product has none. The hero's secondary button only scrolls to `#features`, so it says "See features". Keep copy plain: no internal tech names (Redis, S3, BullMQ) in user-facing text.
+**Landing copy:** every claim on the landing page must be backed by code. The template count (`landing.stats.templatesValue`, `landing.grid.receipts.*`, `landing.templates.title`, the plan cards) must equal `TEMPLATE_METADATA` in `backend/src/modules/receipts/templates/metadata.ts`, and `e2e/locale-parity.spec.mjs` fails when any of them drifts. Plan limits (`landing.pricing.*`) mirror `PLAN_LIMITS` in `backend/src/modules/subscription/config/plans.config.ts`; the prerender spec checks displayed prices against the offer amounts derived from the plan catalog. There are no usage statistics, SLA, priority support or webhooks on the page because the product has none. The product now has a 14-day Start trial (see "Start trial and promo codes"), but the landing copy does not advertise it yet: adding it is a separate copy change. The hero's secondary button only scrolls to `#features`, so it says "See features". Keep copy plain: no internal tech names (Redis, S3, BullMQ) in user-facing text.
 
 **Wording:** user-facing strings outside the landing say "document" (or "waybill" where the waybill is meant) instead of receipt/квитанція/чек; type names are `documentTypes.{waybill,quote,invoice,act,sales_receipt,packing_list,return_note}` (the sales receipt is "Товарний чек" / "Sales receipt"; never name a document "cash/касовий"), requisite labels `documentFields.{seller,buyer,details}.*`, document UI `documents.*`. Code identifiers keep the `receipt*` names. `avgOrderValue` ("Середній чек") is a retail term and stays.
 
@@ -769,8 +770,8 @@ const { loading, handleUpgrade, handleManage } = useCheckout()
 ```
 
 **Flow:**
-1. Call `subscriptionApi.checkout(plan)` → backend creates a Creem checkout
-2. Backend returns `checkoutUrl`
+1. Call `subscriptionApi.checkout(plan, discountCode?)` → backend creates a Creem checkout; a stored promo code (`readPromoCode()`) goes along as `discountCode`
+2. Backend returns `{ checkoutUrl, discountApplied }`. With a code sent and `discountApplied: false`, the stored code is forgotten and an error toast (`billing.promoNotApplied`, role `alert`) stays for 5 s before the redirect, so nobody reaches the payment page expecting a discount
 3. `window.location.assign(checkoutUrl)` — the checkout replaces the tab (a popup after an await would be blocked); the button stays busy until the tab unloads
 4. User pays on Creem's page; Creem returns them to `/settings?tab=subscription`
 5. The plan changes when the backend receives the webhook, not on return
@@ -785,6 +786,7 @@ answers with the status after the change, which replaces the `["subscription","s
 data, so every plan lock follows at once. `components/subscription/PlanCards.tsx` decides the
 button of each plan card ("Switch to <plan>"):
 
+- the own trial (`isTrialActive`, no live subscription): no card is "current", both paid cards read "Buy <plan>" (`billing.buyPlan`) and open the checkout, the Free card offers nothing, and the Start card notes the trial end (`trial.cardNote`). Never `changePlan`: the stored plan is still Free;
 - no live subscription: a higher paid plan opens the checkout (`handleUpgrade`);
 - `active` / `trialing` (`canChangePlan`): every other paid plan switches the subscription, and
   the Free card cancels it;
@@ -831,6 +833,30 @@ Forms never open the upgrade dialog themselves: their focus trap cannot hold a s
 The template carousel owns its upgrade dialog and stops its key listener while it is open.
 The hint on a locked template names the plan that really includes it (`templateIds` per plan in the
 catalog, compared with the backend by `locale-parity`).
+
+### Start trial and promo codes
+
+`GET /subscription/status` sends the **effective** `plan` ("pro" = Start while the own 14-day
+trial runs), so every lock and limit above follows the trial without change. `paidPlan` (the
+stored plan) and `trial` (`{status:"active", endsAt}` / `{status:"available"}` /
+`{status:"unavailable"}` / null) are parsed by `parseSubscriptionStatus`; an API that predates
+them gives `paidPlan = plan` and `trial = null`, and an unknown trial state reads as null (nothing
+is promised on a guess). Selling reads the stored plan: `canSellPlan` checks `paidPlan === "free"`,
+so a trial account still buys through the checkout (`?checkout=` prompt, refusal "pay" link,
+upgrade dialog, plan cards).
+
+| Piece | Role |
+|---|---|
+| `components/subscription/TrialBanner.tsx` | Mounted in `Layout` under the offline banner. Active trial (every page): days left (plural keys `trial.active.daysLeft_*`, warning style from 3 days), the end date, the Free retention note (`trial.active.retentionNote`: after the trial each new document can remove the oldest one over the Free per-type limit, or its file) and "Buy Start" when billing is on. `available` (dashboard and settings only): "Try Start free for 14 days", no card, and a start button. `unavailable` (same pages): a plain note, no buttons. Nothing for null or an unknown status |
+| `components/subscription/trial.ts` | `useStartTrial()` posts `POST /subscription/trial` and puts the answered status into `["subscription","status"]`; 409 `TRIAL_UNAVAILABLE` / `TRIAL_NOT_ELIGIBLE` toast `trial.errors.*` and reload the status, 429 shows the server's wait. `trialDaysLeft(endsAt)` counts a started day as one |
+| `hooks/usePlanIntentOffer.tsx` | A stored Start intent during the trial shows `trial.intentCovered` (data-testid `plan-intent-trial`) on the dashboard instead of the offer, opens no checkout dialog and keeps the intent for after the trial. A Pro intent is still offered. A paid stored plan or a live subscription clears both the intent and the promo code |
+| `components/layout/SidebarUser.tsx`, Settings → Subscription | The badge reads "Start · trial"; the current-plan card adds `trial.settingsNote` (no card, nothing charged) |
+| `lib/plan-intent.ts` | Promo code: `savePromoCodeFromSearch` / `readPromoCode` / `clearPromoCode`, key `rm.promoCode`, 7 days, only codes matching `^[A-Za-z0-9_.-]{1,64}$` (the backend's `discountCode` rule); a malformed `?promo=` leaves the stored code alone. Logging out does not clear it |
+
+While a code is stored, Settings → Subscription says it will be applied at checkout
+(`billing.promoPending`). Copy lives in the top-level `trial` and `billing` locale namespaces.
+Tests: `e2e/trial-banner.spec.mjs` (not registered in `e2e/run.mjs` yet; run it on its own),
+the trial and promo cases in `e2e/plan-intent.spec.mjs` and `checkTrial` in `e2e/plan-gating.spec.mjs`.
 
 **useSubscription hook** (`hooks/useSubscription.ts`):
 - Fetches current plan + usage (e.g., orders count)

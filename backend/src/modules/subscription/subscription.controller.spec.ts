@@ -6,8 +6,9 @@ describe("SubscriptionController", () => {
   let controller: SubscriptionController;
   let subscriptionService: any;
   let creemService: any;
+  let trials: { grant: jest.Mock };
   const mockUser = { id: "user-1", email: "test@example.com" } as User;
-  const mockReq = { user: mockUser };
+  const mockReq = { user: mockUser, ip: "203.0.113.7" };
 
   beforeEach(() => {
     subscriptionService = {
@@ -33,14 +34,27 @@ describe("SubscriptionController", () => {
       resumeSubscription: jest.fn().mockResolvedValue(undefined),
     };
 
-    controller = new SubscriptionController(subscriptionService, creemService);
+    trials = {
+      grant: jest
+        .fn()
+        .mockResolvedValue({ outcome: "granted", endsAt: new Date() }),
+    };
+
+    controller = new SubscriptionController(
+      subscriptionService,
+      creemService,
+      trials as never,
+    );
   });
 
   describe("getStatus", () => {
     it("should return subscription status for user", async () => {
       const result = await controller.getStatus(mockReq);
 
-      expect(subscriptionService.getStatus).toHaveBeenCalledWith("user-1");
+      expect(subscriptionService.getStatus).toHaveBeenCalledWith(
+        "user-1",
+        "203.0.113.7",
+      );
       expect(result).toEqual({
         plan: "free",
         usage: { productsCount: 3, ordersThisMonth: 5 },
@@ -60,6 +74,7 @@ describe("SubscriptionController", () => {
         "user-1",
         "test@example.com",
         "pro",
+        undefined,
       );
       expect(result).toEqual({
         checkoutUrl: "https://checkout.creem.io/ch_123",
@@ -73,7 +88,50 @@ describe("SubscriptionController", () => {
         "user-1",
         "test@example.com",
         "business",
+        undefined,
       );
+    });
+
+    it("passes a promo code to the checkout", async () => {
+      await controller.checkout(mockReq, {
+        plan: "pro",
+        discountCode: "LAUNCH-50",
+      });
+
+      expect(creemService.createCheckout).toHaveBeenCalledWith(
+        "user-1",
+        "test@example.com",
+        "pro",
+        "LAUNCH-50",
+      );
+    });
+  });
+
+  describe("startTrial", () => {
+    it("grants the trial for the caller's address and answers with the new status", async () => {
+      const result = await controller.startTrial(mockReq);
+
+      expect(trials.grant).toHaveBeenCalledWith("user-1", "203.0.113.7");
+      expect(subscriptionService.getStatus).toHaveBeenCalledWith(
+        "user-1",
+        "203.0.113.7",
+      );
+      expect(result).toMatchObject({ plan: "free" });
+    });
+
+    it.each([
+      [{ outcome: "ineligible" }, "TRIAL_NOT_ELIGIBLE"],
+      [{ outcome: "refused", reason: "disabled" }, "TRIAL_UNAVAILABLE"],
+      [{ outcome: "refused", reason: "daily_cap" }, "TRIAL_UNAVAILABLE"],
+      [{ outcome: "refused", reason: "ip_cap" }, "TRIAL_UNAVAILABLE"],
+    ])("answers 409 for %o", async (result, errorCode) => {
+      trials.grant.mockResolvedValue(result);
+
+      await expect(controller.startTrial(mockReq)).rejects.toMatchObject({
+        statusCode: 409,
+        errorCode,
+      });
+      expect(subscriptionService.getStatus).not.toHaveBeenCalled();
     });
   });
 
@@ -96,7 +154,10 @@ describe("SubscriptionController", () => {
         "user-1",
         "business",
       );
-      expect(subscriptionService.getStatus).toHaveBeenCalledWith("user-1");
+      expect(subscriptionService.getStatus).toHaveBeenCalledWith(
+        "user-1",
+        "203.0.113.7",
+      );
       expect(result).toMatchObject({ plan: "free" });
     });
 

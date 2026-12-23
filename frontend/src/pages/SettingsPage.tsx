@@ -29,7 +29,9 @@ import {
   canCancelSubscription,
   canResumeSubscription,
   canSellPlan,
+  isTrialActive,
 } from "../lib/subscriptionApi";
+import { readPromoCode } from "../lib/plan-intent";
 import { ConfirmModal } from "../components/ui/ConfirmModal";
 import { isHigherPlan, isPaidPlan, planDisplayName, planMonthlyPrice, type PaidPlan } from "../lib/plan-catalog";
 import { useSubscriptionActions } from "../hooks/useSubscriptionActions";
@@ -94,6 +96,8 @@ const SubscriptionTab = ({ isLandingTab }: { isLandingTab: boolean }) => {
   const actions = useSubscriptionActions();
   const [intent, setIntent] = useState<SubscriptionIntent | null>(null);
   const busy = upgrading ?? actions.pending;
+  // Read once per visit: a code from a ?promo= link goes along with the next checkout.
+  const [promoCode] = useState(() => readPromoCode());
 
   const confirmIntent = async () => {
     if (!intent) return;
@@ -217,6 +221,13 @@ const SubscriptionTab = ({ isLandingTab }: { isLandingTab: boolean }) => {
             >
               {planDisplayName(t, currentPlan)}
             </span>
+            {isTrialActive(status) && (
+              <p className="mt-1 text-xs text-content-secondary">
+                {t("trial.settingsNote", {
+                  date: formatDateOnly(status.trial.endsAt),
+                })}
+              </p>
+            )}
           </div>
           {billingEnabled && canCancelSubscription(status) && (
             <Button
@@ -265,6 +276,11 @@ const SubscriptionTab = ({ isLandingTab }: { isLandingTab: boolean }) => {
       </div>
 
       {/* Plan comparison */}
+      {billingEnabled && promoCode && canSellPlan(status, true) && (
+        <p className="text-sm text-content-secondary">
+          {t("billing.promoPending", { code: promoCode })}
+        </p>
+      )}
       {billingEnabled && (
         <PlanCards
           status={status}

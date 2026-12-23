@@ -1,6 +1,6 @@
 # Backend Patterns & Architecture
 
-**Last Updated:** 2026-12-22
+**Last Updated:** 2026-12-23
 
 This document describes how the ReceiptMaster backend is structured, the patterns used, and how to build new features.
 
@@ -1076,6 +1076,10 @@ export const envSchema = z.object({
   EMAIL_PRIMARY_PROVIDER: optionalSetting, // "resend" (default) or "brevo"
   EMAIL_RESEND_DAILY_CAP: optionalSetting, // whole number, default 100
   EMAIL_BREVO_DAILY_CAP: optionalSetting, // whole number, default 300
+
+  // Own Start trial; blank reads as the default, any other malformed value fails startup
+  TRIAL_ENABLED: /* trimmed, any case: "true" | "false" | "1" | "0" */ z.boolean().default(true),
+  TRIAL_DAILY_CAP: /* digits only */ z.number().int().min(0).max(100_000).default(50),
 });
 
 export type EnvConfig = z.infer<typeof envSchema>;
@@ -1360,7 +1364,7 @@ public values through the endpoint above, without frontend build arguments.
 | `OPS_TELEGRAM_CHAT_ID` | Private | Operator alert destination |
 
 **Deployment.** Under the deploy lock, `scripts/deploy-production.sh` probes six server settings
-in the same private Compose render as email. Only presence flags leave the probe. Each
+(plus the two trial settings, see *Own Start trial settings*) in the same private Compose render as email. Only presence flags leave the probe. Each
 `release.override.json` stores a placeholder such as `${SENTRY_DSN:-}` for a nonblank value
 and a literal `""` otherwise, masking older mappings. The script writes `SENTRY_RELEASE` directly
 from the validated 40-character lowercase hexadecimal release SHA. Server env files cannot
@@ -1385,6 +1389,41 @@ Package D implements `OpsAlertsService` in `backend/src/common/ops-alerts/`. It 
 `OPS_TELEGRAM_BOT_TOKEN` and `OPS_TELEGRAM_CHAT_ID` through `ConfigService`. Alerts stay
 disabled unless both are set. Keep operator credentials separate from customer Telegram
 settings. Alert payloads contain only the category, internal identifier and plan.
+`trial_cap` (identifier: the UTC day) fires once, from the grant that fills `TRIAL_DAILY_CAP`.
+
+## Own Start trial settings
+
+`TRIAL_ENABLED` (default true) and `TRIAL_DAILY_CAP` (default 50) are optional server settings.
+They ride the same delivery as the integration settings above: `scripts/deploy-production.sh`
+lists them in `TRIAL_KEYS`, part of `PROBE_KEYS`, so the locked probe maps a nonblank value as
+`${TRIAL_ENABLED:-}` and pins an absent or blank one to `""`, which the backend reads as the
+default. `TRIAL_ENABLED` accepts `true`/`false`/`1`/`0` in any case with surrounding spaces;
+anything else stops the backend at boot. Set `TRIAL_ENABLED=false` in the server env file and run
+a normal release to stop new trials (running ones continue); rotation and removal follow the
+integration rules above. The per-IP counter has no setting: its HMAC key is derived from
+`JWT_SECRET` (context `start-trial-ip:v1`), so rotating `JWT_SECRET` only restarts the 24-hour IP
+windows (the promo-code log HMAC, context `promo-log:v1`, is derived the same way). The trial
+uses its own fail-fast Redis client (`subscription/trial/trial-redis.ts`), like password reset.
+**Redis down:** `POST /subscription/trial` is refused (`TRIAL_UNAVAILABLE`, logged
+`trial.ip_check_failed on_failure=refuse`) and the status reports `unavailable`; the
+registration grant skips the IP cap (logged `on_failure=grant`), so only `TRIAL_DAILY_CAP` bounds
+sign-up trials until Redis is back. The grant transaction sets `lock_timeout = '2s'`; a timeout
+is logged `trial.grant_lock_timeout` and the account stays Free.
+
+**Runbook, trial-cap abuse.** The `trial_cap` alert fires once per UTC day, on the grant that fills
+the cap. When it repeats on consecutive days without matching sign-up growth, lower
+`TRIAL_DAILY_CAP` (`0` grants none) or set `TRIAL_ENABLED=false`, then run a normal release. The
+kill switch stops only new trials: accounts already inside a trial keep Start until their
+`trial_ends_at`. Never end running trials by a manual database write; that is a production data
+change for the owner.
+
+**Migration and rollback.** `AddStartTrial1794400000000` adds `user_subscriptions.trial_ends_at`
+and `IDX_user_subscriptions_trial_ends_at` (partial, `WHERE trial_ends_at IS NOT NULL`); it is in
+both `EXPECTED_MIGRATIONS` and `KNOWN_MIGRATIONS`. It is additive, so the deploy keeps it on an
+image rollback, and the previous image ignores the column: **on an image rollback every account
+inside its trial drops to Free** until the new image is back (nothing is lost; the trial resumes
+with its original end). `down()` drops the index and the column, losing every trial and the
+"trial used" marks, so it is not for production.
 
 ---
 
@@ -1512,7 +1551,9 @@ settings. Alert payloads contain only the category, internal identifier and plan
 
 **Plan checks.** Read the plan through `subscription/plan-access.ts` (`readPlanLimits`,
 `assertPlanFeature`, `isTemplateAllowed`, `isDocumentTypeAllowed`) with the `EntityManager` the code
-already holds, or through `SubscriptionService` where it is injected. Never compare plan names:
+already holds, or through `SubscriptionService` where it is injected. They enforce the effective
+plan (`effectivePlanOf`: a running own trial reads as `pro`); only billing code reads the stored
+`plan` (`paidPlanOf`). Never read `UserSubscription.plan` directly for a gate. Never compare plan names:
 add a limit or a feature flag to `PLAN_LIMITS` and test that. A count limit is checked inside the
 creating transaction under a per-user advisory lock (`assertCanCreate*InTx`). Unit specs with a
 mocked manager either return a `UserSubscription` row from `findOne` or mock `readPlanLimits`;

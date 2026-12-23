@@ -4,7 +4,7 @@ import { Crown } from"lucide-react";
 import { useSubscription } from"../../hooks/useSubscription";
 import { useTranslation } from "../../hooks/useTranslation";
 import { planDisplayName } from "../../lib/plan-catalog";
-import type { PlanName } from "../../lib/subscriptionApi";
+import { isTrialActive, type PlanName } from "../../lib/subscriptionApi";
 
 const PLAN_STYLES: Record<PlanName, { className: string }> = {
  free: {
@@ -73,6 +73,7 @@ export const SidebarUser = ({
   )}
   >
   {plan && planDisplayName(t, plan)}
+  {isTrialActive(status) && ` · ${t("trial.badge")}`}
   </span>
  )}
  </div>
