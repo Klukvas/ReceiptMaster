@@ -10,6 +10,7 @@ import {
  CheckCircle,
  FileText,
  XCircle,
+ Repeat,
 } from"lucide-react";
 import { formatCurrency, formatDate, type Order } from"../../lib/api";
 import { Button } from"../ui/Button";
@@ -19,6 +20,7 @@ import { useTranslation } from"../../hooks/useTranslation";
 import { formatOrderNumber } from"../../lib/order-number";
 import { canCreate } from"../../lib/document-types";
 import { OrderDocuments } from"./OrderDocuments";
+import { RepeatOrderDialog } from"./RepeatOrderDialog";
 
 interface OrderDetailsProps {
  highlightNext?: boolean;
@@ -55,6 +57,7 @@ export const OrderDetails = ({
 }: OrderDetailsProps) => {
  const { t } = useTranslation();
  const [idCopied, setIdCopied] = useState(false);
+ const [isRepeating, setIsRepeating] = useState(false);
 
  const copyOrderId = async () => {
  await navigator.clipboard.writeText(order.id);
@@ -338,12 +341,21 @@ export const OrderDetails = ({
  </Button>
  )}
 
+ {/* Any order can be copied for this month */}
+ <Button size="sm" variant="outline" onClick={() => setIsRepeating(true)}>
+ <Repeat className="w-3.5 h-3.5 mr-1.5" />
+ {t("repeatOrder.menuItem")}
+ </Button>
+
  {/* Always show close */}
  <Button size="sm" variant="secondary" onClick={onClose}>
  {t("common.close")}
  </Button>
  </div>
  </div>
+ {isRepeating && (
+ <RepeatOrderDialog order={order} isOpen onClose={() => setIsRepeating(false)} />
+ )}
  </Modal>
  );
 };

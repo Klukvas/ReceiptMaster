@@ -1890,5 +1890,31 @@
     "unsubscribeDoneHelp": "Emails about payments and account security still arrive. You can turn reminders back on in your profile.",
     "unsubscribeError": "We could not save this right now. Check your connection and try again.",
     "openProfile": "Open your profile"
+  },
+  "repeatOrder": {
+    "menuItem": "Repeat",
+    "lastMonthButton": "Repeat last month",
+    "title": "Repeat order {{number}}",
+    "intro": "A new order for {{recipient}} with the same products, quantities and prices. It gets its own number and today's date and is confirmed right away.",
+    "linesTitle": "What will be copied",
+    "total": "Total",
+    "inStock_one": "{{count}} in stock",
+    "inStock_other": "{{count}} in stock",
+    "notEnough": "Only {{available}} in stock, {{needed}} needed",
+    "productDeleted": "This product was deleted, so the order cannot be repeated",
+    "topUpOne": "{{available}} of {{name}} in stock — add {{missing}} and repeat",
+    "topUpMany_one": "Add the missing units of {{count}} product to stock and repeat",
+    "topUpMany_other": "Add the missing units of {{count}} products to stock and repeat",
+    "shortfallBlocked": "Without adding stock there is not enough to repeat this order.",
+    "documentsTitle": "Documents",
+    "invoiceRow": "Invoice: issued with a new number",
+    "actRow": "Act of completed work: issued with a new number for this period",
+    "documentLocked": "{{type}} is not in your plan",
+    "startTrial": "Start a free trial",
+    "retentionReplaces": "Your plan keeps {{limit}} documents of this type: the new {{type}} replaces the oldest one, {{number}}.",
+    "retentionUnknown": "Your plan may remove the oldest {{type}} to make room for the new one.",
+    "submit": "Repeat",
+    "done": "Order {{number}} created with its documents",
+    "documentFailed": "The order was created, but the {{type}} was not issued: {{reason}}. To retry, press “Create: {{type}}” on the order."
   }
 }

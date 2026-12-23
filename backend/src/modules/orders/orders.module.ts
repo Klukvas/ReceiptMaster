@@ -4,6 +4,7 @@ import { OrdersService } from "./orders.service";
 import { OrdersDashboardService } from "./orders-dashboard.service";
 import { OrdersController } from "./orders.controller";
 import { IdempotencyCleanupService } from "./idempotency-cleanup.service";
+import { OrderRepeatService } from "./order-repeat.service";
 import { Order } from "./entities/order.entity";
 import { OrderItem } from "./entities/order-item.entity";
 import { IdempotencyKey } from "./entities/idempotency-key.entity";
@@ -27,7 +28,12 @@ import { SettingsModule } from "../settings/settings.module";
     SettingsModule,
   ],
   controllers: [OrdersController],
-  providers: [OrdersService, OrdersDashboardService, IdempotencyCleanupService],
+  providers: [
+    OrdersService,
+    OrdersDashboardService,
+    IdempotencyCleanupService,
+    OrderRepeatService,
+  ],
   exports: [OrdersService],
 })
 export class OrdersModule {}
