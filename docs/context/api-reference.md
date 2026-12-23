@@ -1,8 +1,8 @@
 # API Reference
 
-**Last Updated:** 2026-12-22
+**Last Updated:** 2026-12-23
 
-**Total Endpoints:** 115 HTTP operations across 19 controllers; 114 operations on 86 paths are in the OpenAPI contract (the signed Creem webhook is excluded from Swagger). This reference covers all controllers exhaustively.
+**Total Endpoints:** 118 HTTP operations across 20 controllers; 117 operations on 88 paths are in the OpenAPI contract (the signed Creem webhook is excluded from Swagger). This reference covers all controllers exhaustively.
 
 ReceiptMaster API follows REST conventions. All endpoints require JWT authentication (Bearer token) unless noted otherwise. The document generator at `POST /public/tools/documents` accepts anonymous requests.
 
@@ -302,6 +302,49 @@ Throttled to 10 attempts per 60 s per client IP.
 - 503 `PASSWORD_RESET_UNAVAILABLE` — "Password reset is temporarily unavailable. Try again in a few minutes." The link store (Redis) is unreachable; nothing was changed and the link was not consumed
 
 Both reset routes answer 400 and not 401 for a bad link on purpose: the client's refresh interceptor must not run.
+
+---
+
+## Email preferences
+
+Controller: `email/lifecycle/email-preferences.controller.ts` (`LifecycleEmailModule`). Covers the trial-ending reminder only; the failed-payment email and account-security emails cannot be switched off.
+
+### Get Email Preferences
+
+**GET** `/email/preferences` (JWT required)
+
+**Response** (200): `{ lifecycleOptOut: boolean }` — `true` when trial reminders are off (`users.lifecycle_email_opt_out_at` is set).
+
+### Update Email Preferences
+
+**PATCH** `/email/preferences` (JWT required)
+
+| Field           | Type    | Required | Notes                                                 |
+| --------------- | ------- | -------- | ----------------------------------------------------- |
+| lifecycleOptOut | boolean | yes      | `true` switches trial reminders off, `false` back on |
+
+Switching off keeps the first opt-out time; switching on clears it. **Response** (200): `{ lifecycleOptOut: boolean }` as stored. **Errors:** 400 for a missing or non-boolean field, 401 without a valid token.
+
+### Unsubscribe From Trial Reminders
+
+**POST** `/email/unsubscribe` (no auth required)
+
+Target of the trial-ending email's unsubscribe link and of its RFC 8058 `List-Unsubscribe` header. Takes the token from either place:
+
+- `application/json` `{ token }` — posted by the frontend `/unsubscribe` page, which reads the token from the `#t=` fragment of the link;
+- `application/x-www-form-urlencoded` `List-Unsubscribe=One-Click` with the token in the `?t=` query parameter — posted by a mail client's one-click button to the URL in the header (`{FRONTEND_URL}/{API_PREFIX}/email/unsubscribe?t=<token>`).
+
+A token is `1.<user uuid>.<base64url HMAC-SHA256>` (see `backend-patterns.md`, Transactional email). A genuine one sets `users.lifecycle_email_opt_out_at = now()` if it is not set yet; it can only switch reminders off and returns no account data.
+
+**Response** (202), the same for a valid, invalid, repeated, malformed or missing token:
+
+```typescript
+{
+  message: "If the link was valid, reminders about the trial are now switched off.";
+}
+```
+
+Throttled to 10 requests per 60 s per client IP (`ThrottlerGuard`); over it 429 `RATE_LIMITED` with `retryAfterSeconds`. A body that fails the global unsafe-input check (NUL characters, excessive nesting) is a 400.
 
 ---
 

@@ -58,6 +58,11 @@ const ResetPasswordPage = React.lazy(() =>
     default: m.ResetPasswordPage,
   })),
 );
+const UnsubscribePage = React.lazy(() =>
+  import("./pages/UnsubscribePage").then((m) => ({
+    default: m.UnsubscribePage,
+  })),
+);
 const NotFoundPage = React.lazy(() =>
   import("./pages/NotFoundPage").then((m) => ({ default: m.NotFoundPage })),
 );
@@ -181,6 +186,7 @@ const AppRoutes: React.FC = () => {
         <Route path="/r/:token" element={<PublicReceiptPage />} />
         <Route path="/forgot-password" element={<ForgotPasswordPage />} />
         <Route path="/reset-password" element={<ResetPasswordPage />} />
+        <Route path="/unsubscribe" element={<UnsubscribePage />} />
         {prerenderedRouteElements}
         <Route path="*" element={<NotFoundRoute />} />
       </Routes>

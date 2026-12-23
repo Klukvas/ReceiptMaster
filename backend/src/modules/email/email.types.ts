@@ -4,8 +4,20 @@ export type EmailLocale = (typeof EMAIL_LOCALES)[number];
 export const EMAIL_PROVIDERS = ["resend", "brevo"] as const;
 export type EmailProviderName = (typeof EMAIL_PROVIDERS)[number];
 
-export const EMAIL_KINDS = ["password_reset", "welcome"] as const;
+export const EMAIL_KINDS = [
+  "password_reset",
+  "welcome",
+  "trial_ending",
+  "payment_failed",
+] as const;
 export type EmailKind = (typeof EMAIL_KINDS)[number];
+
+/** Service emails the hourly lifecycle scan sends; each is sent at most once per period. */
+export const LIFECYCLE_EMAIL_KINDS = [
+  "trial_ending",
+  "payment_failed",
+] as const;
+export type LifecycleEmailKind = (typeof LIFECYCLE_EMAIL_KINDS)[number];
 
 export interface EmailRecipient {
   /** Exactly one address. Never logged: logs carry the domain only. */
@@ -25,6 +37,11 @@ export interface EmailMessage {
    * Sent to Resend as Idempotency-Key, so a repeat inside 24 h is not delivered twice.
    */
   readonly idempotencyKey: string;
+  /**
+   * Absolute http(s) URL that switches this kind of email off with one POST (RFC 8058). When set,
+   * providers send `List-Unsubscribe: <url>` and `List-Unsubscribe-Post: List-Unsubscribe=One-Click`.
+   */
+  readonly listUnsubscribeUrl?: string;
 }
 
 export type EmailAttemptOutcome =

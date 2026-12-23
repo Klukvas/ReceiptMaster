@@ -79,6 +79,8 @@ export class UsersService {
     const user = this.userRepository.create({
       email,
       password: _hashedPassword,
+      // The sign-up language (validated by RegisterDto); later lifecycle emails are written in it.
+      email_locale: registerDto.locale ?? null,
     });
 
     const attribution = sanitizeAttribution(registerDto.attribution);

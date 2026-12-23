@@ -1,9 +1,10 @@
 import { z } from "zod";
 import { formatSenderIdentity } from "../email.config";
-import type {
-  EmailProvider,
-  ProviderOutcome,
-  ProviderSendRequest,
+import {
+  type EmailProvider,
+  type ProviderOutcome,
+  type ProviderSendRequest,
+  listUnsubscribeHeaders,
 } from "./email-provider";
 import {
   SENDER_SIDE_REJECTION,
@@ -96,6 +97,7 @@ export class ResendProvider implements EmailProvider {
     from,
     replyTo,
   }: ProviderSendRequest): Promise<ProviderOutcome> {
+    const headers = listUnsubscribeHeaders(message);
     const exchange = await postJson(
       RESEND_SEND_URL,
       {
@@ -109,6 +111,7 @@ export class ResendProvider implements EmailProvider {
         html: message.html,
         text: message.text,
         ...(replyTo ? { reply_to: replyTo } : {}),
+        ...(headers ? { headers } : {}),
       },
     );
     return exchange.kind === "response"

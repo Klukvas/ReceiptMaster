@@ -16,6 +16,12 @@ export interface EmailBody {
   readonly outro: readonly string[];
   readonly linkHint: string;
   readonly footer: string;
+  /** A sentence and a link that switch this kind of email off; only on emails that may be refused. */
+  readonly unsubscribe?: {
+    readonly text: string;
+    readonly label: string;
+    readonly url: string;
+  };
 }
 
 const HTML_ESCAPES: Readonly<Record<string, string>> = {
@@ -43,10 +49,20 @@ const FONT =
   "-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Arial,sans-serif";
 const TEXT_STYLE = `margin:0 0 16px;font-family:${FONT};font-size:16px;line-height:24px;color:#1f2937`;
 const SMALL_STYLE = `margin:0 0 8px;font-family:${FONT};font-size:13px;line-height:20px;color:#6b7280`;
+// Small text outside the white card sits on #f3f4f6; #6b7280 there falls below WCAG AA 4.5:1.
+const OUTER_SMALL_STYLE = SMALL_STYLE.replace("color:#6b7280", "color:#4b5563");
 const BUTTON_STYLE = `display:inline-block;padding:12px 24px;border-radius:8px;background:#111827;color:#ffffff;font-family:${FONT};font-size:16px;font-weight:600;text-decoration:none`;
 
 const paragraph = (text: string, style = TEXT_STYLE): string =>
   `<p style="${style}">${escapeHtml(text)}</p>`;
+
+function unsubscribeHtml({ unsubscribe }: EmailBody): string[] {
+  if (!unsubscribe) return [];
+  const href = escapeHtml(unsubscribe.url);
+  return [
+    `<p style="${OUTER_SMALL_STYLE};margin-top:16px">${escapeHtml(unsubscribe.text)} <a href="${href}" style="color:#2563eb">${escapeHtml(unsubscribe.label)}</a></p>`,
+  ];
+}
 
 export function renderHtml(body: EmailBody): string {
   const href = escapeHtml(body.action.url);
@@ -65,7 +81,8 @@ export function renderHtml(body: EmailBody): string {
     paragraph(body.linkHint, SMALL_STYLE),
     `<p style="${SMALL_STYLE};word-break:break-all"><a href="${href}" style="color:#2563eb">${href}</a></p>`,
     "</td></tr></table>",
-    paragraph(body.footer, `${SMALL_STYLE};margin-top:16px`),
+    ...unsubscribeHtml(body),
+    paragraph(body.footer, `${OUTER_SMALL_STYLE};margin-top:16px`),
     "</td></tr></table>",
     "</body></html>",
   ].join("\n");
@@ -78,6 +95,11 @@ export function renderText(body: EmailBody): string {
     `${body.action.label}: ${body.action.url}`,
     ...body.outro,
     "--",
+    ...(body.unsubscribe
+      ? [
+          `${body.unsubscribe.text} ${body.unsubscribe.label}: ${body.unsubscribe.url}`,
+        ]
+      : []),
     body.footer,
   ].join("\n\n");
 }

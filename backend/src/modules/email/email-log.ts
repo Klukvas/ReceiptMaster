@@ -13,7 +13,12 @@ export type EmailLogEvent =
   | "email.circuit.all_open"
   | "email.provider.misconfigured"
   | "email.provider.quota"
-  | "email.config.invalid";
+  | "email.config.invalid"
+  | "email.lifecycle.scan"
+  | "email.lifecycle.locked"
+  | "email.lifecycle.claim_kept"
+  | "email.lifecycle.failed"
+  | "email.unsubscribe";
 
 export type EmailLogLevel = "log" | "warn" | "error";
 

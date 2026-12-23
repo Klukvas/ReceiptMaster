@@ -1,6 +1,6 @@
 # Business Logic & Domain Model
 
-**Last Updated:** 2026-12-22
+**Last Updated:** 2026-12-23
 
 This document describes the core business flows, entities, and rules that govern ReceiptMaster.
 
@@ -548,6 +548,17 @@ See [monitoring setup](../../ops/monitoring.md).
 - Related: Products, Recipients, Orders, Receipts
 
 **Welcome email.** After `POST /auth/register` commits the account, `WelcomeEmailService.sendDetached` sends one welcome email in the `locale` of the request (`uk`, `ru`, `en`; English when absent). It is not awaited and a failure is logged only (user id and error name): registration never waits for it or fails with it. Idempotency key `welcome:<userId>`. It uses at most half of a provider's daily cap (a slot is reserved before each attempt, so a burst of registrations cannot overshoot), so it cannot starve password resets. While email is dormant nothing is sent.
+
+**Email language.** Registration stores the request `locale` in `users.email_locale` (`uk`, `ru`, `en`, or NULL when absent). Lifecycle emails use it; NULL falls back to English.
+
+**Lifecycle emails (service emails, shipped dormant).** An hourly scan (`email/lifecycle/lifecycle-email.service.ts`, at minute 30) sends two factual emails and nothing else; there is no marketing email and no consent flag (moved to a later block, decision B1-D6):
+
+- **Trial ending:** to an active account whose `user_subscriptions.trial_ends_at` (from the trial migration `AddStartTrial1794400000000`) is 2 to 3 days away, that is still on the stored plan `free` with no Creem subscription, and that has not switched reminders off (`users.lifecycle_email_opt_out_at IS NULL`). It states the end date, that the account then returns to the Free limits with no automatic charge, and that orders, clients and documents stay (with the Free retention rule). It carries a body link to `/unsubscribe#t=<token>` and the `List-Unsubscribe` / `List-Unsubscribe-Post: List-Unsubscribe=One-Click` headers.
+- **Payment failed:** to an active account whose `creem_status` is `past_due` and whose `current_period_end` is between 3 days ago and 31 days from now. It says the payment did not go through, to update the payment method on the billing page from the profile, and that past the period end the account returns to Free. It is sent whatever the opt-out says and has no unsubscribe link.
+
+Each email is sent at most once per period: the scan inserts a claim `(user_id, kind, dedupe_key)` into `email_deliveries` (`dedupe_key` = the UTC date of the trial end or the period end) with `ON CONFLICT DO NOTHING` before it sends. A transient failure, a spent budget or email going dormant mid-run gives the claim back (the next hourly run retries; a budget or dormant stop ends that kind for the run); a provider rejection or an unmailable address keeps it, so it is never retried. Both kinds together use at most 30% of a provider's daily cap. Templates are tested to contain no sales wording, prices or amounts, and carry no client names or document links. While email is dormant the scan returns before reading the database.
+
+**Switching trial reminders off.** Either the Profile switch (`GET/PATCH /email/preferences`) or the email's unsubscribe link (`POST /email/unsubscribe`, same answer for any token) sets `lifecycle_email_opt_out_at`; the Profile switch can turn them back on. Deleting an account deletes its `email_deliveries` rows.
 
 **Email change needs the current password.** `PATCH /auth/profile` with an email that is another mailbox than the current one (case-insensitive compare) requires `currentPassword`; a missing one is `VALIDATION_ERROR` "Current password is required to change the email", a wrong one "Current password is incorrect". The check runs before the duplicate-email check. Reason: a stolen access token alone must not move the account to a mailbox where a password reset would make the takeover permanent. Keeping the same address does not need the password.
 
