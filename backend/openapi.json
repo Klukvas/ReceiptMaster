@@ -29,7 +29,12 @@
                     "sentryDsn",
                     "cfBeaconToken",
                     "release",
-                    "attributionEnabled"
+                    "attributionEnabled",
+                    "googleSignIn",
+                    "emailLive",
+                    "metaPixelId",
+                    "googleTagId",
+                    "googleAdsSignupLabel"
                   ],
                   "properties": {
                     "sentryDsn": {
@@ -46,6 +51,26 @@
                     },
                     "attributionEnabled": {
                       "type": "boolean"
+                    },
+                    "googleSignIn": {
+                      "type": "boolean",
+                      "description": "Both Google OAuth keys are set; otherwise its routes 404"
+                    },
+                    "emailLive": {
+                      "type": "boolean",
+                      "description": "Transactional email is configured, so a password-reset link can arrive"
+                    },
+                    "metaPixelId": {
+                      "type": "string",
+                      "nullable": true
+                    },
+                    "googleTagId": {
+                      "type": "string",
+                      "nullable": true
+                    },
+                    "googleAdsSignupLabel": {
+                      "type": "string",
+                      "nullable": true
                     }
                   }
                 }
@@ -5235,7 +5260,7 @@
         "parameters": [],
         "responses": {
           "200": {
-            "description": "User profile",
+            "description": "User profile, with `googleLinked` (a Google account is connected) and `hasPassword` (false for an account created through Google until a password reset sets one)",
             "content": {
               "application/json": {
                 "schema": {
@@ -5489,6 +5514,243 @@
           },
           "503": {
             "description": "The link store is unreachable (PASSWORD_RESET_UNAVAILABLE); nothing was changed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "auth"
+        ]
+      }
+    },
+    "/auth/google/start": {
+      "get": {
+        "operationId": "GoogleAuthController_start",
+        "summary": "Start signing in with Google",
+        "description": "Sets the HttpOnly binding cookie and redirects (302) to Google's consent screen. If the sign-in store is down, redirects to /auth/google/done#error=google_failed instead. 404 while Google sign-in is not configured.",
+        "parameters": [],
+        "responses": {
+          "404": {
+            "description": "Google sign-in is not configured (the same answer as an unknown route)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "More than 20 starts a minute from this client IP (RATE_LIMITED, with retryAfterSeconds)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "auth"
+        ]
+      }
+    },
+    "/auth/google/link": {
+      "post": {
+        "operationId": "GoogleAuthController_link",
+        "summary": "Start connecting Google to the signed-in account",
+        "description": "Checks the current password, sets the HttpOnly binding cookie and returns the Google consent URL to navigate to. The Google account's verified email must equal the account's email.",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GoogleLinkDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "400": {
+            "description": "VALIDATION_ERROR \"Current password is incorrect\", or PASSWORD_NOT_SET for an account without a password",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Google sign-in is not configured (the same answer as an unknown route)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "Content-Type is not application/json (UNSUPPORTED_MEDIA_TYPE)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "More than 5 attempts a minute from this client IP (RATE_LIMITED, with retryAfterSeconds)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The sign-in store is unreachable (GOOGLE_SIGN_IN_UNAVAILABLE)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "auth"
+        ],
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/auth/google/callback": {
+      "get": {
+        "operationId": "GoogleAuthController_callback",
+        "summary": "Google's redirect back",
+        "description": "Requires the binding cookie of the browser that started the flow. Redirects (302) to /auth/google/done#code=<one-time code> or #error=access_denied|invalid_state|google_failed.",
+        "parameters": [],
+        "responses": {
+          "404": {
+            "description": "Google sign-in is not configured (the same answer as an unknown route)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "More than 20 callbacks a minute from this client IP (RATE_LIMITED, with retryAfterSeconds)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "auth"
+        ]
+      }
+    },
+    "/auth/google/exchange": {
+      "post": {
+        "operationId": "GoogleAuthController_exchange",
+        "summary": "Redeem the one-time code for a session",
+        "description": "Requires the binding cookie set by the callback; the code works once, for 60 seconds, and is spent by any attempt. Signs in the account linked to the Google account, or creates one (a new account gets the welcome email and the trial, like a sign-up), or finishes connecting Google from Profile.",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GoogleExchangeDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "400": {
+            "description": "GOOGLE_SIGN_IN_FAILED (unknown, used, expired or foreign code, inactive account), GOOGLE_EMAIL_UNVERIFIED, GOOGLE_EMAIL_MISMATCH, or a malformed body",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Google sign-in is not configured (the same answer as an unknown route)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "GOOGLE_ACCOUNT_EXISTS: an account with this email exists and is not linked (sign in with the password, then connect Google in Profile); the body carries `email`, the verified Google address. GOOGLE_LINK_CONFLICT",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "Content-Type is not application/json (UNSUPPORTED_MEDIA_TYPE)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "More than 10 attempts a minute from this client IP (RATE_LIMITED, with retryAfterSeconds)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The sign-in store is unreachable (GOOGLE_SIGN_IN_UNAVAILABLE)",
             "content": {
               "application/json": {
                 "schema": {
@@ -7397,6 +7659,36 @@
         "required": [
           "token",
           "password"
+        ]
+      },
+      "GoogleLinkDto": {
+        "type": "object",
+        "properties": {
+          "currentPassword": {
+            "type": "string",
+            "description": "The account's current password"
+          }
+        },
+        "required": [
+          "currentPassword"
+        ]
+      },
+      "GoogleExchangeDto": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "string",
+            "description": "The one-time code from the `/auth/google/done#code=` fragment; valid for 60 seconds, once",
+            "maxLength": 128
+          },
+          "locale": {
+            "type": "string",
+            "description": "Language of the welcome email if this creates the account; an unknown one falls back to the default",
+            "maxLength": 8
+          }
+        },
+        "required": [
+          "code"
         ]
       },
       "CreateSupplierDto": {

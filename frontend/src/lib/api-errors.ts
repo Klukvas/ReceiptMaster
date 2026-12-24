@@ -15,6 +15,15 @@ export const ErrorCode = {
   INVALID_CREDENTIALS: "INVALID_CREDENTIALS",
   PASSWORD_RESET_TOKEN_INVALID: "PASSWORD_RESET_TOKEN_INVALID",
   PASSWORD_RESET_UNAVAILABLE: "PASSWORD_RESET_UNAVAILABLE",
+  PASSWORD_NOT_SET: "PASSWORD_NOT_SET",
+
+  // Google sign-in errors
+  GOOGLE_SIGN_IN_FAILED: "GOOGLE_SIGN_IN_FAILED",
+  GOOGLE_SIGN_IN_UNAVAILABLE: "GOOGLE_SIGN_IN_UNAVAILABLE",
+  GOOGLE_EMAIL_UNVERIFIED: "GOOGLE_EMAIL_UNVERIFIED",
+  GOOGLE_ACCOUNT_EXISTS: "GOOGLE_ACCOUNT_EXISTS",
+  GOOGLE_EMAIL_MISMATCH: "GOOGLE_EMAIL_MISMATCH",
+  GOOGLE_LINK_CONFLICT: "GOOGLE_LINK_CONFLICT",
 
   // Order errors
   ORDER_NOT_FOUND: "ORDER_NOT_FOUND",
@@ -100,6 +109,22 @@ const ERROR_MESSAGES: Record<string, string> = {
     "Password reset is temporarily unavailable. Try again in a few minutes.",
   [ErrorCode.PASSWORD_RESET_TOKEN_INVALID]:
     "The password reset link is invalid or has expired. Request a new one.",
+  [ErrorCode.PASSWORD_NOT_SET]:
+    "This account has no password yet. Set one with a password reset first.",
+
+  // Google sign-in errors
+  [ErrorCode.GOOGLE_SIGN_IN_FAILED]:
+    "Google sign-in failed or has expired. Try again.",
+  [ErrorCode.GOOGLE_SIGN_IN_UNAVAILABLE]:
+    "Google sign-in is temporarily unavailable. Try again in a few minutes.",
+  [ErrorCode.GOOGLE_EMAIL_UNVERIFIED]:
+    "Google has not verified the email of this Google account.",
+  [ErrorCode.GOOGLE_ACCOUNT_EXISTS]:
+    "An account with this email already exists. Sign in with your password, then connect Google in your profile.",
+  [ErrorCode.GOOGLE_EMAIL_MISMATCH]:
+    "The Google account's email differs from this account's email.",
+  [ErrorCode.GOOGLE_LINK_CONFLICT]:
+    "This Google account cannot be connected to this account.",
 
   // Order errors
   [ErrorCode.ORDER_NOT_FOUND]: "Order not found",

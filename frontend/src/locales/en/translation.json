@@ -907,6 +907,7 @@
       "terms": "Terms of Service",
       "refundPolicy": "Refund Policy",
       "cookiePolicy": "Cookie Policy",
+      "cookieSettings": "Cookie settings",
       "company": "Company",
       "about": "About",
       "contact": "Contact",
@@ -1343,7 +1344,14 @@
     "presetLimitExceeded": "Your plan does not include more saved sets of settings.",
     "documentTypePlanRestricted": "This document type is not included in your plan.",
     "planFeatureRestricted": "This feature is not included in your plan.",
-    "documentContentPurged": "The file of this document was removed by your plan's storage limit. The record stays, but there is nothing to download or share."
+    "documentContentPurged": "The file of this document was removed by your plan's storage limit. The record stays, but there is nothing to download or share.",
+    "passwordNotSet": "This account has no password yet. Set one with a password reset first.",
+    "googleSignInFailed": "Google sign-in failed or has expired. Try again.",
+    "googleSignInUnavailable": "Google sign-in is temporarily unavailable. Try again in a few minutes.",
+    "googleEmailUnverified": "Google has not verified the email of this Google account.",
+    "googleAccountExists": "An account with this email already exists. Sign in with your password, then connect Google in your profile.",
+    "googleEmailMismatch": "The Google account's email differs from this account's email.",
+    "googleLinkConflict": "This Google account cannot be connected to this account."
   },
   "document": {
     "interfaceLanguage": "Interface language",
@@ -1917,5 +1925,48 @@
     "submit": "Repeat",
     "done": "Order {{number}} created with its documents",
     "documentFailed": "The order was created, but the {{type}} was not issued: {{reason}}. To retry, press “Create: {{type}}” on the order."
+  },
+  "googleSignIn": {
+    "button": "Continue with Google",
+    "divider": "or",
+    "loading": "Signing you in…",
+    "done": {
+      "title": "Signing in with Google"
+    },
+    "backToSignIn": "Back to sign in",
+    "backHome": "Go to the home page",
+    "errors": {
+      "accessDenied": "Google sign-in was cancelled.",
+      "invalidState": "This sign-in link has expired or was opened in another browser. Start again.",
+      "googleFailed": "Google sign-in failed. Try again in a moment.",
+      "missing": "This sign-in link is incomplete. Start again from the sign-in page."
+    },
+    "exists": {
+      "title": "You already have an account",
+      "body": "An account with this email already exists and uses a password. Sign in with your password, then connect Google in your profile.",
+      "signIn": "Sign in with password",
+      "contactSupport": "Forgot your password? Write to us:"
+    },
+    "profile": {
+      "title": "Google sign-in",
+      "description": "Sign in with your Google account as well as your password.",
+      "connect": "Connect Google",
+      "continue": "Continue to Google",
+      "passwordHint": "Enter your password to confirm it's you. Then choose the Google account with the same email.",
+      "connected": "Google account connected",
+      "linkFailed": "Could not connect Google. Try again.",
+      "noPassword": "You sign in with Google. To change your email or password, first set a password.",
+      "setPassword": "Set a password",
+      "setPasswordSupport": "To set a password, write to us:"
+    }
+  },
+  "consent": {
+    "title": "Advertising cookies",
+    "body": "With your permission, Meta Pixel and Google tag measure visits to our public pages so we can see which ads work. They are never loaded inside your account. You can change your choice at any time under Cookie settings in the footer of our site or on the Cookie Policy page.",
+    "accept": "Accept",
+    "reject": "Reject",
+    "learnMore": "Privacy Policy",
+    "cookiePolicy": "Cookie Policy",
+    "settingsLabel": "Cookie settings"
   }
 }

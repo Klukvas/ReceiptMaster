@@ -263,6 +263,40 @@ describe("typed document pagination (real Chromium)", () => {
     );
   });
 
+  describe.each(STYLES)("invoice with the payment QR / %s", (style) => {
+    // Three lines fit on one page in every style without the QR; the QR must not change that.
+    run("a short invoice stays on one page", async () => {
+      const pages = await print(
+        `invoice.${style}.3`,
+        DocumentType.INVOICE,
+        style,
+        items(3, "Товар"),
+      );
+      expect(pages).toHaveLength(1);
+      expect(pages[0]).toContain("Скануйте для оплати");
+    });
+    run("45 lines keep the footer with its content", async () => {
+      expectFooterNotAlone(
+        await print(
+          `invoice.${style}.45`,
+          DocumentType.INVOICE,
+          style,
+          items(45, "Товар"),
+        ),
+      );
+    });
+    run("3 long lines keep the footer with its content", async () => {
+      expectFooterNotAlone(
+        await print(
+          `invoice.${style}.long3`,
+          DocumentType.INVOICE,
+          style,
+          longItems(3),
+        ),
+      );
+    });
+  });
+
   describe.each(STYLES)("goods return note / %s", (style) => {
     run("45 lines keep the footer with its content", async () => {
       expectFooterNotAlone(

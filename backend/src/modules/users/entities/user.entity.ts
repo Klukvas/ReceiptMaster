@@ -5,6 +5,7 @@ import {
   CreateDateColumn,
   UpdateDateColumn,
   OneToMany,
+  Index,
 } from "typeorm";
 import { ApiHideProperty } from "@nestjs/swagger";
 import { Product } from "../../products/entities/product.entity";
@@ -28,6 +29,27 @@ export class User {
 
   @Column({ default: true })
   isActive: boolean;
+
+  /**
+   * The linked Google account's subject id: the only thing Google sign-in matches on. Not
+   * selected by default, so it never reaches a profile response (that shows `googleLinked`).
+   */
+  @ApiHideProperty()
+  @Index("UQ_users_google_sub", {
+    unique: true,
+    where: `"google_sub" IS NOT NULL`,
+  })
+  @Column({ type: "varchar", length: 255, nullable: true, select: false })
+  google_sub?: string | null;
+
+  /**
+   * False for an account created through Google: its `password` is a hash of random bytes
+   * nobody knows, and a password or email change answers PASSWORD_NOT_SET until a password
+   * reset sets a real one. Not selected by default; profile responses show `hasPassword`.
+   */
+  @ApiHideProperty()
+  @Column({ type: "boolean", default: true, select: false })
+  password_set?: boolean;
 
   /**
    * Last waybill number handed out to this account. Superseded by `document_counters`;

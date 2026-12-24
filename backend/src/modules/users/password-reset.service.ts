@@ -198,7 +198,12 @@ export class PasswordResetService {
       if (!account?.isActive || !this.isCurrent(record, account)) {
         throw ApiErrors.PASSWORD_RESET_TOKEN_INVALID();
       }
-      await manager.update(User, account.id, { password: passwordHash });
+      // Also how an account created through Google gets a password of its own. Its random
+      // hash still fingerprints the link like any other (accountFingerprint never sees null).
+      await manager.update(User, account.id, {
+        password: passwordHash,
+        password_set: true,
+      });
       if ((await bumpTokenVersion(manager, account.id)) === null) {
         throw ApiErrors.PASSWORD_RESET_TOKEN_INVALID();
       }

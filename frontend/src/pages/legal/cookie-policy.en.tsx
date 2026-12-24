@@ -1,3 +1,4 @@
+import { CookieSettingsButton } from "../../components/consent/CookieSettingsButton";
 import type { LegalContent } from "./types";
 
 export const cookiePolicyEn: LegalContent = {
@@ -21,13 +22,46 @@ export const cookiePolicyEn: LegalContent = {
 
       <h2>2. Cookies We Use</h2>
       <p>
-        ReceiptMaster itself does <strong>not</strong> set any cookies. Staying
-        signed in and remembering your preferences rely on your browser's local
-        storage instead (see section 3). The only cookies that may be set while
-        you use the Service come from our payment provider:
+        Our own code sets <strong>no</strong> cookies, except one strictly
+        necessary cookie used only while you sign in with or connect Google,
+        once that feature is activated (section 2.1). Staying signed in and
+        remembering your preferences rely on your browser's local storage
+        instead (see section 3). Other cookies may come only from our payment
+        provider, described below, and, once activated and only after you click
+        Accept, from the advertising tags described in section 5.
       </p>
 
-      <h3>2.1 Third-Party Cookies</h3>
+      <h3>2.1 Strictly necessary cookie — disabled until we announce activation</h3>
+      <p>
+        Sign in with Google is disabled until we announce activation; until
+        then this cookie is never set. Once activated, we set it only when you
+        choose to sign in with or connect Google. It binds the sign-in to the
+        browser that started it, so nobody else can complete it in your name.
+        It is strictly necessary for that security check, so it needs no
+        consent and is not covered by the cookie banner.
+      </p>
+      <div className="overflow-x-auto">
+        <table>
+          <thead>
+            <tr>
+              <th>Name</th>
+              <th>Provider</th>
+              <th>Purpose</th>
+              <th>Lifetime</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td>rm_google_binding</td>
+              <td>ReceiptMaster (first party)</td>
+              <td>Binds a Google sign-in or account connection to the browser that started it (security)</td>
+              <td>About 10 minutes; deleted when sign-in completes</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h3>2.2 Third-Party Cookies</h3>
       <p>
         When billing is enabled and you pay, you are taken to the checkout page
         hosted by Creem on its own site, where Creem may set cookies for payment processing and fraud prevention.
@@ -42,7 +76,7 @@ export const cookiePolicyEn: LegalContent = {
         .
       </p>
 
-      <h3>2.2 Third-Party Resources</h3>
+      <h3>2.3 Third-Party Resources</h3>
       <p>
         Our pages load their fonts from our own server. No font requests go to
         Google or any other third party.
@@ -62,6 +96,12 @@ export const cookiePolicyEn: LegalContent = {
         <li>Your theme (light/dark) and language choices</li>
         <li>Table settings, such as rows per page and visible columns</li>
         <li>
+          The signup attribution record described in section 4
+        </li>
+        <li>
+          Your cookie choice (<code>rm.consent.v1</code>): whether you accepted or rejected advertising cookies, the version of the choice and when you made it. It is not a cookie and stays until you change your choice or clear your browser's site data
+        </li>
+        <li>
           Short-lived session storage flags, for example a notice that your
           session expired, and a guard that stops the page from reloading
           repeatedly after an update; these disappear when you close the tab
@@ -77,7 +117,7 @@ export const cookiePolicyEn: LegalContent = {
         When enabled, Cloudflare Web Analytics measures visits and load times
         without cookies. We count the initial load of public pages such as the
         home page, tools and blog. We exclude shared documents, password resets
-        and the dashboard. We use no advertising pixels or cross-site tracking.
+        and the dashboard. Advertising pixels load only if you accept them (see section 5).
       </p>
       <p>
         Signup attribution is disabled until we announce activation and the notice
@@ -87,7 +127,9 @@ export const cookiePolicyEn: LegalContent = {
         path without query or fragment, campaign tags (UTM and ref) and the
         external referring site’s origin only. It expires after 90 days. You can
         clear it in your browser. On successful signup we remove the local copy
-        and keep the source on your account until account deletion.
+        and keep the source on your account until account deletion. While
+        advertising cookies are active, we store this record only after you
+        accept them and never if you reject them.
       </p>
       <p>
         We use our own account, document, checkout and subscription records to
@@ -144,6 +186,16 @@ export const cookiePolicyEn: LegalContent = {
               <td>Transactional email processors (activation pending)</td>
               <td>Recipient email and message content once enabled</td>
             </tr>
+            <tr>
+              <td>Meta Platforms Ireland Ltd (Meta Pixel)</td>
+              <td>Ad measurement and retargeting as joint controller, only after you accept (activation pending)</td>
+              <td>Page address, IP address, browser data and the _fbp cookie ID</td>
+            </tr>
+            <tr>
+              <td>Google Ireland Ltd (Google tag, Google Ads)</td>
+              <td>Visit and conversion measurement as independent controller, only after you accept (activation pending)</td>
+              <td>Page address, IP address, browser data and the _ga and _gcl_au cookie IDs</td>
+            </tr>
           </tbody>
         </table>
       </div>
@@ -155,13 +207,66 @@ export const cookiePolicyEn: LegalContent = {
       </p>
       <p>
         Our servers are in Germany. Providers including Creem and its partners,
-        Cloudflare and Telegram may process data outside Ukraine or the
+        Cloudflare, Telegram and, once activated, Meta and Google may process data outside Ukraine or the
         EEA, including in the US. For restricted transfers we require an
         applicable adequacy decision or safeguards such as standard contractual
-        clauses. Contact us for details.
+        clauses; Meta and Google rely on the EU-US Data Privacy Framework or standard contractual clauses. Contact us for details.
       </p>
 
-      <h2>5. Managing Cookies</h2>
+      <h2>5. Advertising and measurement cookies — disabled until we announce activation</h2>
+      <p>
+        These features are disabled until we announce activation; until then none of the data described here is collected, no consent banner is shown and none of these cookies are set.
+      </p>
+      <p>
+        Once we activate them, a banner asks every visitor first, with equally prominent Accept and Reject buttons. Only after you click Accept do we load Meta Pixel (Meta Platforms Ireland Ltd) and the Google tag (Google Ireland Ltd), which may then set the cookies below. Without a choice, or after Reject, nothing loads. The tags run only on public pages such as the home page, tools, blog and these policies, never inside your account area, on shared document links or on password reset pages. They never receive your account details, documents or signup attribution.
+      </p>
+      <div className="overflow-x-auto">
+        <table>
+          <thead>
+            <tr>
+              <th>Name</th>
+              <th>Provider</th>
+              <th>Purpose</th>
+              <th>Lifetime</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td>_fbp</td>
+              <td>Meta Platforms Ireland Ltd</td>
+              <td>Recognises your browser to measure and retarget Meta ads</td>
+              <td>About 90 days</td>
+            </tr>
+            <tr>
+              <td>_ga, _ga_&lt;id&gt;</td>
+              <td>Google Ireland Ltd</td>
+              <td>Distinguishes visitors and visits for measurement</td>
+              <td>Up to 2 years</td>
+            </tr>
+            <tr>
+              <td>_gcl_au</td>
+              <td>Google Ireland Ltd</td>
+              <td>Links ad clicks to visits and signups (conversions)</td>
+              <td>About 90 days</td>
+            </tr>
+            <tr>
+              <td>rm.consent.v1 (localStorage, not a cookie)</td>
+              <td>ReceiptMaster (first party)</td>
+              <td>Remembers whether you accepted or rejected</td>
+              <td>Until you change your choice or clear your browser's site data</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+      <p>
+        Legal basis: your consent (GDPR Article 6(1)(a) and the ePrivacy rules on storing information on your device). Meta is joint controller with us for the pixel data and Google is an independent controller; our Privacy Policy explains both.
+      </p>
+      <p>
+        To withdraw your consent, open &quot;Cookie settings&quot; in the footer of our site or on the Cookie Policy page and choose Reject. We then delete these cookies (best effort, as a site cannot see every cookie a browser keeps) and reload the page without the tags. You can also delete them in your browser settings (section 6).
+      </p>
+      <CookieSettingsButton label="Open cookie settings" />
+
+      <h2>6. Managing Cookies</h2>
       <p>
         You can control and delete cookies through your browser settings. Most
         browsers allow you to:
@@ -172,9 +277,10 @@ export const cookiePolicyEn: LegalContent = {
         <li>Set preferences for specific websites</li>
       </ul>
       <p>
-        Because the Service sets no cookies of its own, blocking cookies does not
-        affect it, although blocking Creem's cookies may prevent the checkout
-        from working. Clearing your browser's site data for receiptmaster.org
+        With all cookies blocked, the Service works except Sign in with Google
+        (once activated), which needs the strictly necessary cookie in section
+        2.1; blocking also keeps the advertising tags from storing cookies, although
+        blocking Creem's cookies may prevent the checkout from working. Clearing your browser's site data for receiptmaster.org
         signs you out and resets your saved preferences.
       </p>
       <p>For instructions on managing cookies in your browser:</p>
@@ -217,14 +323,14 @@ export const cookiePolicyEn: LegalContent = {
         </li>
       </ul>
 
-      <h2>6. Changes to This Policy</h2>
+      <h2>7. Changes to This Policy</h2>
       <p>
         We will post material changes here and, where possible, notify you by
         email at least 30 days before they take effect. We update the date above
         when we revise this policy.
       </p>
 
-      <h2>7. Contact</h2>
+      <h2>8. Contact</h2>
       <p>If you have questions about our use of cookies, please contact us:</p>
       <ul>
         <li>

@@ -247,6 +247,63 @@ const publicReceiptDefaults = async (results) => {
   });
 };
 
+// The Google button sits under the form: it must not take focus or add a second alert.
+const loginErrorsWithGoogle = async (results) => {
+  await withPage(VIEWPORT, async (page) => {
+    page.setDefaultTimeout(6000);
+    const state = createState();
+    state.handlers.push((route, { path }, reply) =>
+      path === "/public-config"
+        ? reply(route, { googleSignIn: true, emailLive: false }).then(() => true)
+        : false,
+    );
+    await installApiMocks(page, state, { signedIn: false });
+    await page.route("**/api/v1/auth/login", (route) =>
+      json(route, 401, { error: "Invalid email or password", errorCode: "INVALID_CREDENTIALS" }),
+    );
+    await page.goto(`${BASE_URL}/?auth=login`);
+    const dialog = page.getByRole("dialog");
+    await dialog.getByRole("button", { name: "Continue with Google" }).waitFor();
+    await dialog.locator("button[type=submit]").click();
+    results.check(
+      "login with Google on: empty submit still focuses the email field",
+      (await isInvalid(dialog, "email")) &&
+        (await page.evaluate(() => document.activeElement?.id === "email")),
+    );
+    await dialog.locator("#email").fill("someone@example.com");
+    await dialog.locator("#password").fill("wrong-password");
+    await dialog.locator("button[type=submit]").click();
+    await dialog.getByRole("alert").filter({ hasText: "Invalid email or password" }).waitFor();
+    results.check(
+      "login with Google on: wrong credentials still show exactly one alert",
+      (await dialog.getByRole("alert").count()) === 1,
+    );
+  });
+};
+
+// A Google-only account that somehow reaches the password form gets the server's reason.
+const profilePasswordNotSet = async (results) => {
+  await withPage(VIEWPORT, async (page) => {
+    page.setDefaultTimeout(6000);
+    await installApiMocks(page, createState());
+    await page.route("**/api/v1/auth/change-password", (route) =>
+      json(route, 400, {
+        error: "This account has no password yet. Set one with a password reset first.",
+        errorCode: "PASSWORD_NOT_SET",
+      }),
+    );
+    await page.goto(`${BASE_URL}/profile`);
+    await page.getByRole("button", { name: "Change Password" }).first().click();
+    await page.locator("#currentPassword").fill("anything-at-all");
+    await page.locator("#newPassword").fill("brand-new-password");
+    await page.locator("#confirmPassword").fill("brand-new-password");
+    await page.locator("form button[type=submit]").last().click();
+    const toast = page.getByText("This account has no password yet", { exact: false });
+    await toast.first().waitFor();
+    results.check("profile: PASSWORD_NOT_SET explains that a password must be set first", true);
+  });
+};
+
 const profileEmailChangeErrors = async (results) => {
   await withPage(VIEWPORT, async (page) => {
     page.setDefaultTimeout(6000);
@@ -578,6 +635,8 @@ export const run = async () => {
   await profilePasswordBytes(results);
   await profileEmailChangeErrors(results);
   await loginErrors(results);
+  await loginErrorsWithGoogle(results);
+  await profilePasswordNotSet(results);
   await publicReceiptLanguage(results);
   await productFormErrors(results);
   await recipientFormErrors(results);

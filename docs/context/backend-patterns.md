@@ -1,6 +1,6 @@
 # Backend Patterns & Architecture
 
-**Last Updated:** 2026-12-23
+**Last Updated:** 2026-12-24
 
 This document describes how the ReceiptMaster backend is structured, the patterns used, and how to build new features.
 
@@ -688,6 +688,7 @@ export class AuditLogInterceptor implements NestInterceptor {
 - A multipart document request carries its JSON in one `payload` string field; the interceptor parses it first so the same masking applies inside (a `payload` that is not JSON is stored as `***`, never raw)
 - Personal data is masked too, by where the key sits: a recipient's `name`/`email`/`phone`/`address` (the top level of a `RecipientsController` body, or any object under a `recipient`/`recipients` key), a supplier's `name`/`email`/`phone`/`address`/`contactPerson`/`notes` (the top level of a `SuppliersController` body, or under `supplier`/`suppliers`), `companyEmail`/`companyPhone`/`*swift*` and `recipientName|Email|Phone|Address` anywhere, `reason`/`completionText`/`paymentTerms`/`deliveryTerms` inside `details`, and the top-level `reason` of a void body (any `void*` handler). These personal-data keys are masked whatever the JSON type of the value (string, number, object); only `null`/absent values and booleans stay readable, so the visibility switches of a document configuration still show. A product `name` stays readable
 - Password reset: the body key `token` is masked everywhere (`SECRET_KEYS`), and `PasswordResetController` has its own scope `account`, so the top-level `email` of a reset request is masked (the address typed there may not be the caller's). A completed reset is also written explicitly by `PasswordResetService` as action `PASSWORD_RESET` with the user id
+- Google sign-in: the body keys `code` and `state` are masked everywhere (`SECRET_KEYS`; Google's code and our one-time code are single use but still credentials while live), `GoogleAuthController` has the scope `account`, and `GoogleAuthController.exchange` is a sign-up handler, so its `attribution` is masked like registration's. Never log the ID token, the Google email or the subject id
 - Webhook calls (all of `TelegramController` and `CreemController`, i.e. `/tg/*` and `/creem/*` outside the API prefix) are recorded without a body (`newValues` empty). Matched by controller class, not by path, because Express routes are case-insensitive (`/TG/webhook` reaches the same handler)
 - Runs after the handler returns (in `tap()`), so it has the response data. The change is committed
   by then, so building the entry is wrapped in try/catch: a failure is logged and the client still
@@ -1077,6 +1078,14 @@ export const envSchema = z.object({
   EMAIL_RESEND_DAILY_CAP: optionalSetting, // whole number, default 100
   EMAIL_BREVO_DAILY_CAP: optionalSetting, // whole number, default 300
 
+  // Google sign-in: both or neither (a superRefine fails startup with only one set)
+  GOOGLE_OAUTH_CLIENT_ID: optionalSetting,
+  GOOGLE_OAUTH_CLIENT_SECRET: optionalSetting,
+  // Advertising pixels: trimmed, blank = unset, any other malformed value fails startup
+  META_PIXEL_ID: /* /^\d{5,20}$/ */ z.string().optional(),
+  GOOGLE_TAG_ID: /* /^(G|AW)-[A-Z0-9]{4,20}$/ */ z.string().optional(),
+  GOOGLE_ADS_SIGNUP_LABEL: /* /^[\w-]{1,64}$/ */ z.string().optional(),
+
   // Own Start trial; blank reads as the default, any other malformed value fails startup
   TRIAL_ENABLED: /* trimmed, any case: "true" | "false" | "1" | "0" */ z.boolean().default(true),
   TRIAL_DAILY_CAP: /* digits only */ z.number().int().min(0).max(100_000).default(50),
@@ -1351,17 +1360,29 @@ returns exactly these fields:
   cfBeaconToken: string | null;
   release: string | null;
   attributionEnabled: boolean;
+  googleSignIn: boolean;              // both Google OAuth keys set
+  emailLive: boolean;                 // resolveEmailConfig(...).config.status === "enabled"
+  metaPixelId: string | null;
+  googleTagId: string | null;
+  googleAdsSignupLabel: string | null;
 }
 ```
 
+`emailLive` reuses the email module's own rule (`email/email.config.ts` → `resolveEmailConfig`:
+a provider key and a valid `EMAIL_FROM`), so the UI never offers a reset link that cannot be sent.
+`googleSignIn` and `emailLive` are booleans only; the OAuth secret and email keys never leave the
+server. The pixel ids are validated at boot (see below) and returned trimmed, `null` when unset.
+
 The browser fetches this once at startup without blocking render. A failed fetch leaves browser
-integrations disabled. Keep it independent of billing, whose fetch can be skipped. Allow five
+integrations disabled. The frontend validates the four original fields as one strict shape and
+each newer field on its own, so an older backend (without them) or one malformed id only switches
+that feature off. Keep it independent of billing, whose fetch can be skipped. Allow five
 minutes for cached responses after changes. Only the frontend DSN is public. Never fall back
 to the backend DSN or expose either operator Telegram setting.
 
 ## Integration environment variables
 
-All seven settings are optional. Empty values disable the corresponding feature or omit its
+All twelve settings are optional. Empty values disable the corresponding feature or omit its
 release metadata. The release override maps them on the backend only. The browser receives
 public values through the endpoint above, without frontend build arguments.
 
@@ -1374,15 +1395,23 @@ public values through the endpoint above, without frontend build arguments.
 | `SENTRY_RELEASE` | Public | `release` identifies the deployed revision |
 | `OPS_TELEGRAM_BOT_TOKEN` | Private | Operator alert bot credential |
 | `OPS_TELEGRAM_CHAT_ID` | Private | Operator alert destination |
+| `GOOGLE_OAUTH_CLIENT_ID` | Private (only `googleSignIn` is public) | Google sign-in OAuth client. Set both or neither: one alone stops the backend at boot (`env.schema.ts` refine). Redirect URI `{FRONTEND_URL}/api/v1/auth/google/callback` |
+| `GOOGLE_OAUTH_CLIENT_SECRET` | Private | Pair of the above |
+| `META_PIXEL_ID` | Public | `metaPixelId`; digits, 5–20 (`/^\d{5,20}$/`), else boot fails |
+| `GOOGLE_TAG_ID` | Public | `googleTagId`; `G-` or `AW-` plus 4–20 of `A-Z0-9`, else boot fails |
+| `GOOGLE_ADS_SIGNUP_LABEL` | Public | `googleAdsSignupLabel`, the Google Ads registration conversion label (`/^[\w-]{1,64}$/`); used only with an `AW-` tag |
 
-**Deployment.** Under the deploy lock, `scripts/deploy-production.sh` probes six server settings
+**Deployment.** Under the deploy lock, `scripts/deploy-production.sh` probes eleven server settings (`INTEGRATION_KEYS`)
 (plus the two trial settings, see *Own Start trial settings*) in the same private Compose render as email. Only presence flags leave the probe. Each
 `release.override.json` stores a placeholder such as `${SENTRY_DSN:-}` for a nonblank value
 and a literal `""` otherwise, masking older mappings. The script writes `SENTRY_RELEASE` directly
 from the validated 40-character lowercase hexadecimal release SHA. Server env files cannot
 override it.
 
-**Activation.** Start with the six server settings absent or empty. Add previously empty
+A release warns (it does not stop) when exactly one of the two Google OAuth keys is set, since
+the new backend would then refuse to start and the release would roll back.
+
+**Activation.** Start with the eleven server settings absent or empty. Add previously empty
 settings to the effective server env file and run a normal release. Leave
 `ATTRIBUTION_ENABLED` empty until the owner approves activation after the privacy notice
 period. Then set it to `true`. Explicit `false` disables attribution but creates a live
@@ -1641,6 +1670,12 @@ Both migrations are additive; add the names to `EXPECTED_MIGRATIONS` and `KNOWN_
 - **Rolling the image back after `DocumentSignoffAssets1793500000000` is not harmless.** The old `collectExpired` does not know `signature_asset_id` / `stamp_asset_id`, so about 24 hours after the rollback it deletes the storage objects of the *active* signature and stamp (the rows stay, `state = 'deleting'`, because of the foreign key). Rolling forward again, `DocumentSignoffService.load` skips such an asset with a warning and documents generate without the image; the signature and stamp must be uploaded again. The deploy script's rollback notice says this. Reverting the migration itself deletes the rows but not the `signoffs/` objects, which stay orphaned until a bucket lifecycle rule or a manual cleanup removes them.
 - Test suites that build the schema by hand (`test/template-features-sql.e2e-spec.ts`) must also apply this migration, because the `DocumentAsset` and `UserSettings` entities map its columns.
 - Tests: `test/document-format-migrations.e2e-spec.ts` runs both up/down/up on a database built by the previous release, with data.
+
+## Google sign-in migration, deploy lists and rollback
+
+`AddGoogleSignIn1794600000000` (decision B2-D2) adds `users.google_sub varchar(255) NULL` with the partial unique index `UQ_users_google_sub` (`WHERE google_sub IS NOT NULL`) and `users.password_set boolean NOT NULL DEFAULT true`. `password` stays NOT NULL: an account created through Google stores a bcrypt hash of 32 random bytes. Both columns are `select: false` on the entity. Purely additive; `down` drops the index and both columns (every Google link is lost). `rm_app` writes both through its table-level grants on `users` (no row security there). Listed in `EXPECTED_MIGRATIONS` (timestamp order) and `KNOWN_MIGRATIONS` (sorted) of `scripts/deploy-production.sh`. Spec: `test/google-sign-in-migration.e2e-spec.ts`.
+
+**Rollback.** The old image ignores both columns: password accounts are unaffected, but a Google-only account cannot sign in there (no Google routes, and its random password never matches) until a roll forward or a password reset (only once email is live). Revert order: roll the image back first; revert the migration only with an image without Google sign-in running, because an image with it answers 500 for Google-only accounts and wherever it reads `google_sub`/`password_set` on a schema without them. The deploy script's rollback notice says this.
 
 ## Document assets: kinds, references and the cleanup collector
 

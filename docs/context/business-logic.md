@@ -1,6 +1,6 @@
 # Business Logic & Domain Model
 
-**Last Updated:** 2026-12-23
+**Last Updated:** 2026-12-24
 
 This document describes the core business flows, entities, and rules that govern ReceiptMaster.
 
@@ -335,6 +335,8 @@ Sharing stores a random 64-character hexadecimal token. Revocation and voiding p
 both public metadata and PDF paths return 404 after revocation/voiding. Delayed PDF regeneration
 updates only PDF fields and cannot restore an old token/status. Concurrent share creation uses
 one winning token and cannot attach a token to an already voided receipt.
+
+**NBU payment QR on invoices.** Invoices in UAH with a valid UA IBAN print an NBU payment QR (resolution №97, format 002, Windows-1251, `https://bank.gov.ua/qr/<base64url>`, unpadded). It holds exactly the printed recipient (with legal form), IBAN, grand total (shortest form: `UAH3`, `UAH1234.50`), seller code and purpose. If anything cannot be encoded exactly (currency, IBAN, amount, code, charset, length, size), the QR is left out and only the reason is logged. Version 10–17, level Q then M, ₴ as a vector in a white circle, a fixed 46.5 mm box. Invoices issued before the release keep their stored HTML, so they get no QR. Code: `receipts/payment-qr.ts` (the final display line end is the one constant `ENDS_WITH_DISPLAY_LINE_END = false`, following NBU example 1).
 
 ### 3. Subscription & Billing (Creem)
 
@@ -686,6 +688,24 @@ Each email is sent at most once per period: the scan inserts a claim `(user_id, 
 - Rare cross-provider duplicates are accepted: when the first provider's answer is lost (timeout, even after the same-key retry 1.5 s later) and the message is then sent through the other provider, the user may get two emails (Resend's idempotency key covers only Resend). Any 2xx answer, with or without a message id, counts as sent and is never re-sent elsewhere.
 - Registration still reveals whether an account exists (`409 USER_ALREADY_EXISTS`); only the reset request hides it.
 - A fresh request does not invalidate older unused links of the same account.
+
+**Google sign-in (shipped dormant)** (`users/google/`, routes in `api-reference.md` → Sign in with Google). Off until `GOOGLE_OAUTH_CLIENT_ID` and `GOOGLE_OAUTH_CLIENT_SECRET` are both set; then `GET /public-config` reports `googleSignIn: true` and the button appears. Accounts are keyed on the Google subject id (`users.google_sub`, at most one account per Google account), never on the email. The ID token is read only from Google's token endpoint response; `aud`, `exp`, `nonce` and `iss` (`https://accounts.google.com` or `accounts.google.com`) are checked.
+
+Linking rule on `/auth/google/exchange`:
+
+1. The subject id is linked to an account → sign in to it (refused as `GOOGLE_SIGN_IN_FAILED` when inactive).
+2. Otherwise Google must have verified the email (`GOOGLE_EMAIL_UNVERIFIED`).
+3. No account has that email → create one: a bcrypt hash of 32 random bytes as `password` (it stays NOT NULL), `password_set = false`, attribution sanitized as at registration; it gets the welcome email and the Start trial like a sign-up.
+4. An account with that email exists → 409 `GOOGLE_ACCOUNT_EXISTS` with the verified email; it is **never linked silently**. The owner signs in with the password and connects Google in Profile.
+
+Connecting from Profile (`POST /auth/google/link`) needs the current password; the Google account's email must equal the account's email (`GOOGLE_EMAIL_MISMATCH`) and its subject id must not be linked elsewhere (`GOOGLE_LINK_CONFLICT`). An account with `password_set = false` cannot change its password or email (`PASSWORD_NOT_SET`); a password reset sets a real password and `password_set = true`, so until email is live such an account has no way to set one. The profile shows `googleLinked` and `hasPassword`, never the subject id.
+
+**Accepted risks (Growth Block 2, decision B2-D8).**
+
+- 409 `GOOGLE_ACCOUNT_EXISTS` reveals that an email is registered; registration already does (`409 USER_ALREADY_EXISTS`).
+- The anonymous `/tools` invoice generator prints a payment QR for any IBAN, as it already prints the IBAN itself.
+- Google's authorization code can appear in nginx/Cloudflare access logs on `/auth/google/callback`; it is single use and useless without the PKCE verifier and the client secret.
+- Only invoices issued after the release get a payment QR: older ones keep their stored `html_snapshot`.
 
 ### Counterparty requisites and typed documents
 

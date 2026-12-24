@@ -25,10 +25,14 @@ RELEASE_SHA = 'b' * 40
 SIGNUP_MIGRATION = 'AddSignupAttribution1794300000000'
 TRIAL_MIGRATION = 'AddStartTrial1794400000000'
 EMAIL_PREFERENCES_MIGRATION = 'AddEmailPreferences1794500000000'
+GOOGLE_SIGN_IN_MIGRATION = 'AddGoogleSignIn1794600000000'
 INTEGRATION_MARKERS = {
     'SENTRY_DSN': 'test-private-dsn-701', 'SENTRY_FRONTEND_DSN': 'test-public-dsn-702',
     'CF_BEACON_TOKEN': 'test-beacon-703', 'ATTRIBUTION_ENABLED': 'test-attribution-704',
     'OPS_TELEGRAM_BOT_TOKEN': 'test-ops-bot-705', 'OPS_TELEGRAM_CHAT_ID': 'test-ops-chat-706',
+    'GOOGLE_OAUTH_CLIENT_ID': 'test-google-client-707', 'GOOGLE_OAUTH_CLIENT_SECRET': 'test-google-secret-708',
+    'META_PIXEL_ID': 'test-meta-pixel-709', 'GOOGLE_TAG_ID': 'test-google-tag-710',
+    'GOOGLE_ADS_SIGNUP_LABEL': 'test-ads-label-711',
 }
 TRIAL_MARKERS = {'TRIAL_ENABLED': 'test-trial-enabled-801', 'TRIAL_DAILY_CAP': 'test-trial-cap-802'}
 PROBE_KEYS = (*EMAIL_VALUES, *INTEGRATION_MARKERS, *TRIAL_MARKERS)
@@ -137,6 +141,35 @@ class ReleasePrecheckTests(unittest.TestCase):
             with self.subTest(pending=pending):
                 self.history = [name for name in known if name not in pending]
                 self.assertEqual(self.check()[9], self.history)
+    def test_google_sign_in_allowlists_and_release_history(self):
+        expected = self.ns['EXPECTED_MIGRATIONS']
+        known = self.ns['KNOWN_MIGRATIONS']
+        timestamp = lambda name: int(name[-13:])
+        self.assertEqual(expected[expected.index(EMAIL_PREFERENCES_MIGRATION) + 1], GOOGLE_SIGN_IN_MIGRATION)
+        self.assertEqual(expected, sorted(expected, key=timestamp))
+        self.assertEqual(expected.count(GOOGLE_SIGN_IN_MIGRATION), 1)
+        self.assertEqual(known.count(GOOGLE_SIGN_IN_MIGRATION), 1)
+        self.assertEqual(known, sorted(known))
+        for pending in ([], [GOOGLE_SIGN_IN_MIGRATION], [EMAIL_PREFERENCES_MIGRATION, GOOGLE_SIGN_IN_MIGRATION]):
+            with self.subTest(pending=pending):
+                self.history = [name for name in known if name not in pending]
+                self.assertEqual(self.check()[9], self.history)
+    def test_half_configured_google_sign_in_warns_without_values(self):
+        empty = dict.fromkeys(PROBE_KEYS, '')
+        pair = ('GOOGLE_OAUTH_CLIENT_ID', 'GOOGLE_OAUTH_CLIENT_SECRET')
+        cases = [({}, False), ({key: INTEGRATION_MARKERS[key] for key in pair}, False)]
+        cases += [({key: INTEGRATION_MARKERS[key]}, True) for key in pair]
+        for values, warns in cases:
+            with self.subTest(values=sorted(values)):
+                self.ns['run'] = lambda args, **kwargs: settings_render({**empty, **values})
+                presence = self.ns['settings_presence'](['docker', 'compose'])
+                output = io.StringIO()
+                with contextlib.redirect_stdout(output):
+                    env = self.ns['release_override']({'backend': 'b', 'frontend': 'f'}, present=presence, sha=RELEASE_SHA)['services']['backend']['environment']
+                self.assertEqual('GOOGLE_OAUTH_CLIENT_ID and GOOGLE_OAUTH_CLIENT_SECRET' in output.getvalue(), warns)
+                for value in INTEGRATION_MARKERS.values(): self.assertNotIn(value, output.getvalue())
+                self.assertEqual({key: env[key] for key in pair},
+                                 {key: '${' + key + ':-}' if key in values else '' for key in pair})
     def test_trial_settings_are_probed_and_pinned_like_the_other_optional_settings(self):
         self.assertEqual(self.ns['TRIAL_KEYS'], ('TRIAL_ENABLED', 'TRIAL_DAILY_CAP'))
         self.assertEqual(self.ns['PROBE_KEYS'], PROBE_KEYS)

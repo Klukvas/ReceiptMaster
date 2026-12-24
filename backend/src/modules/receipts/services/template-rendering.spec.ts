@@ -4,6 +4,8 @@ import { OrderItem } from "../../orders/entities/order-item.entity";
 import { Recipient } from "../../recipients/entities/recipient.entity";
 import { DEFAULT_RECEIPT_TITLE } from "../templates/translations/defaults";
 import { getTemplateMetadata } from "../templates/metadata";
+import { DOCUMENT_LABELS } from "../templates/translations/document-labels";
+import type { DocumentView } from "./document-view";
 
 const order = Object.assign(new Order(), {
   currency: "UAH",
@@ -109,6 +111,71 @@ describe("Real receipt templates", () => {
     });
     const html = await service.renderTemplate(style, data);
     expect(html).not.toMatch(/<(?:td|th) class="col-(?:tax|unit)">/);
+  });
+
+  describe("payment QR in the typed-document styles", () => {
+    const typedStyles = [
+      ReceiptTemplate.STANDARD,
+      ReceiptTemplate.CLASSIC,
+      ReceiptTemplate.MINIMAL,
+      ReceiptTemplate.CORPORATE,
+    ];
+    const withPayment = (qr?: string) => ({
+      ...service.prepareTemplateData(order, "TEST-123", {
+        companyName: "Company",
+      }),
+      document: {
+        labels: DOCUMENT_LABELS.uk,
+        seller: { name: "ТОВ Продавець" },
+        buyer: { name: "Покупець" },
+        payment: {
+          recipient: "ТОВ Продавець",
+          iban: "UA21 3223 1300 0002 6007 2335 6600 1",
+          bank: "",
+          purpose: "Оплата",
+          ...(qr ? { qr } : {}),
+        },
+        itemUnit: "шт.",
+        signatures: { seller: { heading: "Виписав(ла)" }, caption: "Підпис" },
+      } as unknown as DocumentView,
+    });
+
+    it.each(typedStyles)(
+      "%s prints the QR once, with its alt text and caption",
+      async (style) => {
+        const html = await service.renderTemplate(
+          style,
+          withPayment("data:image/svg+xml;base64,QUJD"),
+        );
+        expect(
+          html.split(
+            '<img class="doc-qr-image" src="data:image/svg+xml;base64,QUJD" alt="QR-код для оплати">',
+          ).length - 1,
+        ).toBe(1);
+        expect(html).toContain(
+          '<figcaption class="doc-qr-caption">Скануйте для оплати</figcaption>',
+        );
+        expect(html).toContain(".doc-qr { float: right; width: 46.5mm;");
+      },
+    );
+
+    it.each(typedStyles)(
+      "%s prints no QR markup or styles without one",
+      async (style) => {
+        const html = await service.renderTemplate(style, withPayment());
+        expect(html).toContain("doc-payment");
+        expect(html).not.toContain("doc-qr");
+      },
+    );
+
+    it("escapes the image source like any other value", async () => {
+      const html = await service.renderTemplate(
+        ReceiptTemplate.STANDARD,
+        withPayment('x" onerror="alert(1)'),
+      );
+      expect(html).not.toContain('onerror="alert(1)"');
+      expect(html).toContain("x&quot; onerror&#x3D;&quot;alert(1)");
+    });
   });
 
   it("metadata advertises only supported static PDF features", () => {

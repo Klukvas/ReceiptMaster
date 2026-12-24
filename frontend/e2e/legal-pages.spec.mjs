@@ -35,6 +35,22 @@ const TRIAL_CLAUSE = {
   ru: ["14-дневный пробный период тарифа Start", "Платежная карта не требуется", "автоматически возвращается на тариф Free"],
   uk: ["14-денний пробний період тарифу Start", "Платіжна картка не потрібна", "автоматично повертається на тариф Free"],
 };
+// Consent-based ad pixels and Google sign-in: every new section stays marked as dormant.
+const AD_PIXELS = {
+  en: { both: ["disabled until we announce activation", "joint controller", "independent controller",
+    "Meta Platforms Ireland", "Cookie settings", "withdraw"],
+  privacy: ["identity provider", "\"sub\"", "6(1)(a)", "Data Privacy Framework"], cookie: ["Reject"] },
+  ru: { both: ["до объявления о запуске", "совместн", "независим",
+    "Meta Platforms Ireland", "Настройк", "отозвать"],
+  privacy: ["поставщиком идентификации", "«sub»", "6(1)(a)", "Data Privacy Framework"], cookie: ["Отклонить"] },
+  uk: { both: ["до оголошення про запуск", "спільн", "незалежн",
+    "Meta Platforms Ireland", "Налаштуван", "відкликати"],
+  privacy: ["постачальник ідентифікації", "«sub»", "6(1)(a)", "Data Privacy Framework"], cookie: ["Відхилити"] },
+};
+const PIXEL_COOKIES = ["_fbp", "_ga", "_gcl_au"];
+// Google sign-in sets one first-party, strictly-necessary cookie once activated.
+const GOOGLE_BINDING_COOKIE = "rm_google_binding";
+const STRICTLY_NECESSARY = { en: "strictly necessary", ru: "строго необходим", uk: "суворо необхідн" };
 
 const CYRILLIC = /[Ѐ-ӿ]/g;
 const UKRAINIAN_ONLY = /[іїєґІЇЄҐ]/g;
@@ -51,7 +67,8 @@ const readPage = async (page, path, language) => {
       docTitle: document.title,
       htmlLang: document.documentElement.lang,
       text: main.innerText,
-      providers: main.querySelector("table")?.innerText ?? "",
+      // All tables: the cookie policy has a strictly-necessary cookie table before the providers one.
+      providers: [...main.querySelectorAll("table")].map((table) => table.innerText).join("\n"),
       updated: main.querySelector("p")?.innerText,
       structure: {
         h2: main.querySelectorAll("h2").length,
@@ -110,6 +127,21 @@ export const run = async () => {
             ),
             shown.providers,
           );
+          const pixelTerms = [
+            ...AD_PIXELS[expected].both,
+            ...PIXEL_COOKIES,
+            ...(path === "/privacy" ? AD_PIXELS[expected].privacy : [...AD_PIXELS[expected].cookie, "rm.consent.v1"]),
+          ];
+          results.check(
+            label + " discloses dormant consent-based Meta (joint) and Google (independent) pixels, cookies and withdrawal",
+            pixelTerms.every((term) => shown.text.includes(term)),
+            pixelTerms.filter((term) => !shown.text.includes(term)).join(", "),
+          );
+          results.check(
+            label + " lists Meta and Google next to the existing processors",
+            ["Meta Platforms Ireland", "Google Ireland"].every((term) => shown.providers.includes(term)),
+            shown.providers,
+          );
           results.check(
             label + " names no Google Fonts and says fonts are self-hosted",
             !/Google Fonts|googleapis|gstatic/i.test(shown.text) &&
@@ -117,7 +149,19 @@ export const run = async () => {
             shown.text.match(/.{0,80}Google.{0,80}/)?.[0],
           );
         }
+        if (path === "/cookie-policy") {
+          results.check(
+            label + " lists the dormant strictly-necessary Google sign-in cookie in a table",
+            shown.providers.includes(GOOGLE_BINDING_COOKIE) &&
+              shown.text.includes(STRICTLY_NECESSARY[expected]),
+            shown.providers,
+          );
+        }
         if (path === "/privacy") {
+          results.check(
+            label + " names the Google sign-in cookie",
+            shown.text.includes(GOOGLE_BINDING_COOKIE),
+          );
           results.check(
             label + " discloses service emails, the delivery log and trial IP hashing",
             [

@@ -13,6 +13,19 @@ const optionalSetting = z.preprocess(
   z.string().optional(),
 );
 
+// These ids reach every visitor's browser through /public-config, so a malformed one is a
+// deploy mistake caught at boot rather than a script tag built from it.
+const optionalMatching = (pattern: RegExp) =>
+  z.preprocess(
+    (value) => (typeof value === "string" ? value.trim() || undefined : value),
+    z.string().regex(pattern).optional(),
+  );
+
+const GOOGLE_OAUTH_KEYS = [
+  "GOOGLE_OAUTH_CLIENT_ID",
+  "GOOGLE_OAUTH_CLIENT_SECRET",
+] as const;
+
 export const envSchema = z
   .object({
     NODE_ENV: z
@@ -129,6 +142,28 @@ export const envSchema = z
     EMAIL_PRIMARY_PROVIDER: optionalSetting,
     EMAIL_RESEND_DAILY_CAP: optionalSetting,
     EMAIL_BREVO_DAILY_CAP: optionalSetting,
+
+    // Google sign-in stays dormant (routes 404, button hidden) until both are set.
+    GOOGLE_OAUTH_CLIENT_ID: optionalSetting,
+    GOOGLE_OAUTH_CLIENT_SECRET: optionalSetting,
+
+    // Advertising pixels stay dormant (no banner, no script) until an id is set.
+    META_PIXEL_ID: optionalMatching(/^\d{5,20}$/),
+    GOOGLE_TAG_ID: optionalMatching(/^(G|AW)-[A-Z0-9]{4,20}$/),
+    GOOGLE_ADS_SIGNUP_LABEL: optionalMatching(/^[\w-]{1,64}$/),
+  })
+  .superRefine((config, context) => {
+    const googleKeysSet = GOOGLE_OAUTH_KEYS.filter((key) =>
+      config[key]?.trim(),
+    );
+    if (googleKeysSet.length === 1)
+      for (const key of GOOGLE_OAUTH_KEYS)
+        context.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: [key],
+          message:
+            "Set both GOOGLE_OAUTH_CLIENT_ID and GOOGLE_OAUTH_CLIENT_SECRET, or neither",
+        });
   })
   .superRefine((config, context) => {
     if (config.NODE_ENV !== "production") return;

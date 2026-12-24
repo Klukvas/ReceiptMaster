@@ -658,4 +658,96 @@ describe("AuditLogInterceptor", () => {
       });
     });
   });
+
+  describe("Google sign-in routes", () => {
+    const CODE = "Code_LEAKCHECK_google_one_time_value_43chars";
+    const STATE = "State_LEAKCHECK_google_flow_value_43_chars_x";
+
+    const auditedBody = (
+      handler: string,
+      body: Record<string, unknown>,
+      user?: { id: string },
+    ) => {
+      interceptor
+        .intercept(
+          createMockContext(
+            "POST",
+            "GoogleAuthController",
+            handler,
+            user,
+            {},
+            body,
+          ),
+          createMockNext({ access_token: "a" }),
+        )
+        .subscribe();
+      return auditLogService.log.mock.calls[0][0];
+    };
+
+    it("masks the one-time code and the attribution of an exchange, keeps the locale", () => {
+      const entry = auditedBody("exchange", {
+        code: CODE,
+        locale: "uk",
+        attribution: { ref: "partner" },
+      });
+
+      expect(entry.newValues).toEqual({
+        code: "***",
+        locale: "uk",
+        attribution: "***",
+      });
+      expect(JSON.stringify(entry)).not.toContain(CODE);
+    });
+
+    it("drops invalid attribution of an exchange before the body is checked further", () => {
+      const body: Record<string, unknown> = { code: CODE, attribution: ["x"] };
+      interceptor
+        .intercept(
+          createMockContext(
+            "POST",
+            "GoogleAuthController",
+            "exchange",
+            undefined,
+            {},
+            body,
+          ),
+          createMockNext(),
+        )
+        .subscribe();
+
+      expect(body.attribution).toBeUndefined();
+    });
+
+    it("masks the password that starts a link, and an email, as an account body", () => {
+      const entry = auditedBody(
+        "link",
+        { currentPassword: "secret-123", email: "owner@example.com" },
+        { id: "user-1" },
+      );
+
+      expect(entry.newValues).toEqual({ currentPassword: "***", email: "***" });
+      expect(entry.userId).toBe("user-1");
+      expect(JSON.stringify(entry)).not.toContain("owner@example.com");
+    });
+
+    it("masks fields named code and state on any route", () => {
+      const context = createMockContext(
+        "POST",
+        "OrdersController",
+        "create",
+        { id: "u1" },
+        {},
+        { Code: CODE, nested: { state: STATE } },
+      );
+
+      interceptor.intercept(context, createMockNext()).subscribe();
+
+      const entry = auditLogService.log.mock.calls[0][0];
+      expect(entry.newValues).toEqual({
+        Code: "***",
+        nested: { state: "***" },
+      });
+      expect(JSON.stringify(entry)).not.toContain(STATE);
+    });
+  });
 });

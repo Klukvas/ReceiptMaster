@@ -124,6 +124,59 @@ export const ApiErrors = {
       "PASSWORD_RESET_UNAVAILABLE",
       503,
     ),
+  /** A Google-only account has no password to confirm a password or email change with. */
+  PASSWORD_NOT_SET: () =>
+    new ApiErrorResponse(
+      "This account has no password yet. Set one with a password reset first.",
+      "PASSWORD_NOT_SET",
+      400,
+    ),
+  // Google sign-in. 400 rather than 401 where the client's refresh interceptor must not run.
+  /** One answer for an unknown, used, expired or foreign one-time code and an inactive account. */
+  GOOGLE_SIGN_IN_FAILED: () =>
+    new ApiErrorResponse(
+      "Google sign-in failed or has expired. Try again.",
+      "GOOGLE_SIGN_IN_FAILED",
+      400,
+    ),
+  /** The sign-in state store is unreachable; nothing was changed. */
+  GOOGLE_SIGN_IN_UNAVAILABLE: () =>
+    new ApiErrorResponse(
+      "Google sign-in is temporarily unavailable. Try again in a few minutes.",
+      "GOOGLE_SIGN_IN_UNAVAILABLE",
+      503,
+    ),
+  GOOGLE_EMAIL_UNVERIFIED: () =>
+    new ApiErrorResponse(
+      "Google has not verified the email of this Google account",
+      "GOOGLE_EMAIL_UNVERIFIED",
+      400,
+    ),
+  /**
+   * An account with this email already exists and is not linked to this Google account. It is
+   * never linked silently: the owner signs in with the password and connects Google in Profile.
+   * `email` is the address the caller just proved to Google; the screen prefills the login with it.
+   */
+  GOOGLE_ACCOUNT_EXISTS: (email?: string) =>
+    new ApiErrorResponse(
+      "An account with this email already exists. Sign in with your password, then connect Google in your profile.",
+      "GOOGLE_ACCOUNT_EXISTS",
+      409,
+      email ? { email } : undefined,
+    ),
+  GOOGLE_EMAIL_MISMATCH: () =>
+    new ApiErrorResponse(
+      "The Google account's email differs from this account's email",
+      "GOOGLE_EMAIL_MISMATCH",
+      400,
+    ),
+  /** The Google account belongs to another account, or this one already has a different one. */
+  GOOGLE_LINK_CONFLICT: () =>
+    new ApiErrorResponse(
+      "This Google account cannot be connected to this account",
+      "GOOGLE_LINK_CONFLICT",
+      409,
+    ),
   UNSUPPORTED_MEDIA_TYPE: (expected: string) =>
     new ApiErrorResponse(
       `Content-Type must be ${expected}`,

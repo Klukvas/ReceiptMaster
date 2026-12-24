@@ -27,12 +27,18 @@ import { SUPPORT_EMAIL } from "../lib/support";
 import { MAX_PASSWORD_BYTES, MIN_PASSWORD_LENGTH, exceedsPasswordBytes } from "../lib/password-policy";
 import { PasswordBytesHint } from "../components/auth/PasswordBytesHint";
 import { EmailPrefsSection } from "../components/profile/EmailPrefsSection";
+import {
+  GoogleLinkSection,
+  PasswordNotSetNote,
+} from "../components/profile/GoogleLinkSection";
+import { signInMethodsOf } from "../components/auth/google-profile";
 
 const PROFILE_VALIDATION_TOAST = "profile-edit-validation";
 
 export const ProfilePage: React.FC = () => {
   const { user, refreshProfile, changePassword } = useAuth();
   const { t } = useTranslation();
+  const signInMethods = signInMethodsOf(user);
   // The server words these refusals in English only; a known one gets the interface language.
   const refusalText = (error: unknown, fallbackKey: string): string => {
     const known = profileError(error);
@@ -235,6 +241,11 @@ export const ProfilePage: React.FC = () => {
                 </h2>
               </div>
 
+              {!signInMethods.hasPassword ? (
+                <div className="mt-6">
+                  <PasswordNotSetNote />
+                </div>
+              ) : (
               <div className="mt-6 space-y-4">
                 <Button
                   variant="outline"
@@ -261,6 +272,7 @@ export const ProfilePage: React.FC = () => {
                   {t("profile.changePassword")}
                 </Button>
               </div>
+              )}
             </div>
 
             {/* Subscription & Limits */}
@@ -633,6 +645,8 @@ export const ProfilePage: React.FC = () => {
                 </div>
               </div>
             )}
+
+            <GoogleLinkSection {...signInMethods} />
 
             <EmailPrefsSection />
 

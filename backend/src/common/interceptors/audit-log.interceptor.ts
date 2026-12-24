@@ -23,12 +23,21 @@ const WEBHOOK_CONTROLLERS = new Set(["TelegramController", "CreemController"]);
 /**
  * Bodies whose top level is a person or a business contact: its contact fields are personal data.
  * A password reset request is anonymous: the address typed into it may not be the caller's.
+ * Google sign-in bodies carry one-time codes and passwords (masked by key) and nothing else
+ * worth keeping.
  */
 const BODY_SCOPE_BY_CONTROLLER: Readonly<Record<string, MaskScope>> = {
   RecipientsController: "recipient",
   SuppliersController: "supplier",
   PasswordResetController: "account",
+  GoogleAuthController: "account",
 };
+
+/** Handlers whose body may carry sign-up attribution: an account can be created there. */
+const SIGNUP_HANDLERS: ReadonlySet<string> = new Set([
+  "UsersController.register",
+  "GoogleAuthController.exchange",
+]);
 
 /** A void body is `{ reason }`: free text about why, often naming the customer. */
 const bodyScopeFor = (
@@ -62,8 +71,7 @@ export class AuditLogInterceptor implements NestInterceptor {
     // RejectUnsafeInputPipe checks the rest of the registration for NUL/depth.
     if (
       method === "POST" &&
-      controllerName === "UsersController" &&
-      handlerName === "register" &&
+      SIGNUP_HANDLERS.has(`${controllerName}.${handlerName}`) &&
       request.body?.attribution !== undefined
     ) {
       request.body.attribution = sanitizeAttribution(request.body.attribution);
@@ -164,6 +172,9 @@ const SECRET_KEYS = new Set([
   "confirmpassword",
   "refreshtoken",
   "token",
+  // Google sign-in: the one-time code and the OAuth state.
+  "code",
+  "state",
 ]);
 // Counterparty and bank requisites: kept out of the log, the field name still shows that it changed.
 const REQUISITE_KEY =
