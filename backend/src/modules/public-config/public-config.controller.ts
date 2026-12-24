@@ -44,7 +44,8 @@ export class PublicConfigController {
         attributionEnabled: { type: "boolean" },
         googleSignIn: {
           type: "boolean",
-          description: "Both Google OAuth keys are set; otherwise its routes 404",
+          description:
+            "Both Google OAuth keys are set; otherwise its routes 404",
         },
         emailLive: {
           type: "boolean",

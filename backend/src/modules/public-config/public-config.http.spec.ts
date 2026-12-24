@@ -130,7 +130,9 @@ describe("GET /api/v1/public-config", () => {
     it("reports Google sign-in only when both keys are set, never the keys", async () => {
       const on = await fetchConfig(googlePair);
       expect(on.googleSignIn).toBe(true);
-      expect(JSON.stringify(on)).not.toContain(googlePair.GOOGLE_OAUTH_CLIENT_ID);
+      expect(JSON.stringify(on)).not.toContain(
+        googlePair.GOOGLE_OAUTH_CLIENT_ID,
+      );
       for (const missing of Object.keys(googlePair)) {
         const off = await fetchConfig({ ...googlePair, [missing]: " " });
         expect(off.googleSignIn).toBe(false);
@@ -144,14 +146,15 @@ describe("GET /api/v1/public-config", () => {
           .emailLive,
       ).toBe(true);
       // A key without a usable sender leaves the email module dormant.
-      expect((await fetchConfig({ EMAIL_FROM: undefined })).emailLive).toBe(false);
+      expect((await fetchConfig({ EMAIL_FROM: undefined })).emailLive).toBe(
+        false,
+      );
       expect(
         (await fetchConfig({ ...liveEmail, EMAIL_FROM: "not an address <" }))
           .emailLive,
       ).toBe(false);
       expect(
-        (await fetchConfig({ EMAIL_FROM: liveEmail.EMAIL_FROM }, {}))
-          .emailLive,
+        (await fetchConfig({ EMAIL_FROM: liveEmail.EMAIL_FROM }, {})).emailLive,
       ).toBe(false);
     });
 
