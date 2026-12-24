@@ -446,7 +446,7 @@ export const privacyEn: LegalContent = {
 
       <h2>9. Cookies</h2>
       <p>
-        We use browser storage. Creem may set cookies at checkout. Once activated, and only after you accept, Meta Pixel and the Google tag may set advertising cookies (section 3.7). See our{" "}
+        We use browser storage. Our own code sets no cookies except one strictly necessary cookie, rm_google_binding, used only while you sign in with or connect Google once that feature is activated (section 3.6). Creem may set cookies at checkout. Once activated, and only after you accept, Meta Pixel and the Google tag may set advertising cookies (section 3.7). See our{" "}
         <Link to="/cookie-policy">Cookie Policy</Link>.
       </p>
 

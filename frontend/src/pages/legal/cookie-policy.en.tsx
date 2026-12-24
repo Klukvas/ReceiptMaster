@@ -22,14 +22,46 @@ export const cookiePolicyEn: LegalContent = {
 
       <h2>2. Cookies We Use</h2>
       <p>
-        By default, ReceiptMaster sets <strong>no</strong> cookies. Staying
-        signed in and remembering your preferences rely on your browser's local
-        storage instead (see section 3). Cookies may come only from our payment
+        Our own code sets <strong>no</strong> cookies, except one strictly
+        necessary cookie used only while you sign in with or connect Google,
+        once that feature is activated (section 2.1). Staying signed in and
+        remembering your preferences rely on your browser's local storage
+        instead (see section 3). Other cookies may come only from our payment
         provider, described below, and, once activated and only after you click
         Accept, from the advertising tags described in section 5.
       </p>
 
-      <h3>2.1 Third-Party Cookies</h3>
+      <h3>2.1 Strictly necessary cookie — disabled until we announce activation</h3>
+      <p>
+        Sign in with Google is disabled until we announce activation; until
+        then this cookie is never set. Once activated, we set it only when you
+        choose to sign in with or connect Google. It binds the sign-in to the
+        browser that started it, so nobody else can complete it in your name.
+        It is strictly necessary for that security check, so it needs no
+        consent and is not covered by the cookie banner.
+      </p>
+      <div className="overflow-x-auto">
+        <table>
+          <thead>
+            <tr>
+              <th>Name</th>
+              <th>Provider</th>
+              <th>Purpose</th>
+              <th>Lifetime</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td>rm_google_binding</td>
+              <td>ReceiptMaster (first party)</td>
+              <td>Binds a Google sign-in or account connection to the browser that started it (security)</td>
+              <td>About 10 minutes; deleted when sign-in completes</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h3>2.2 Third-Party Cookies</h3>
       <p>
         When billing is enabled and you pay, you are taken to the checkout page
         hosted by Creem on its own site, where Creem may set cookies for payment processing and fraud prevention.
@@ -44,7 +76,7 @@ export const cookiePolicyEn: LegalContent = {
         .
       </p>
 
-      <h3>2.2 Third-Party Resources</h3>
+      <h3>2.3 Third-Party Resources</h3>
       <p>
         Our pages load their fonts from our own server. No font requests go to
         Google or any other third party.
@@ -245,8 +277,9 @@ export const cookiePolicyEn: LegalContent = {
         <li>Set preferences for specific websites</li>
       </ul>
       <p>
-        The Service works with all cookies blocked, as its own code sets none;
-        blocking also keeps the advertising tags from storing cookies, although
+        With all cookies blocked, the Service works except Sign in with Google
+        (once activated), which needs the strictly necessary cookie in section
+        2.1; blocking also keeps the advertising tags from storing cookies, although
         blocking Creem's cookies may prevent the checkout from working. Clearing your browser's site data for receiptmaster.org
         signs you out and resets your saved preferences.
       </p>

@@ -1,5 +1,6 @@
 import { registrationAttribution, clearAttribution } from "../lib/attribution";
 import { clearPlanIntent } from "../lib/plan-intent";
+import { navigateAfterAuth, trackSignUp } from "../lib/ad-pixels";
 import { isProtectedPath, postLoginPath } from '../lib/session-expiry';
 import { navigateOutOfDialogs } from '../hooks/useBackClosesDialog';
 import { clearTablePreferences } from '../lib/table-preferences';
@@ -14,6 +15,12 @@ import {
  storeSession,
 } from '../lib/auth-session';
 import { AuthContext, type AuthContextType } from './AuthContext.types';
+
+// Where the ad pixels ran, a full page load enters the app so they never see private pages;
+// otherwise the router navigates as it always has.
+const enterApp = (path: string): void => {
+  if (!navigateAfterAuth(path)) navigateOutOfDialogs(path);
+};
 
 const isSessionRejected = (error: unknown): boolean => {
   const status = isAxiosError(error) ? error.response?.status : undefined;
@@ -106,7 +113,7 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
 
  // Signing in from the landing page's dialog: closing the dialog would step Back over its
  // history marker and cancel this navigation, leaving the user on "/".
- navigateOutOfDialogs(postLoginPath(window.location));
+ enterApp(postLoginPath(window.location));
  };
 
  const register = async (email: string, password: string) => {
@@ -123,7 +130,8 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
  setToken(access_token);
  setUser(userData);
 
- navigateOutOfDialogs('/dashboard');
+ trackSignUp();
+ enterApp('/dashboard');
  };
 
  // The server signs out every session, this one included, and answers with a new pair

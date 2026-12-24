@@ -1,8 +1,8 @@
 # API Reference
 
-**Last Updated:** 2026-12-23
+**Last Updated:** 2026-12-24
 
-**Total Endpoints:** 121 HTTP operations across 21 controllers; 120 operations on 91 paths are in the OpenAPI contract (the signed Creem webhook is excluded from Swagger). This reference covers all controllers exhaustively.
+**Total Endpoints:** 125 HTTP operations across 22 controllers; 124 operations on 95 paths are in the OpenAPI contract (the signed Creem webhook is excluded from Swagger). This reference covers all controllers exhaustively.
 
 ReceiptMaster API follows REST conventions. All endpoints require JWT authentication (Bearer token) unless noted otherwise. The document generator at `POST /public/tools/documents` accepts anonymous requests.
 
@@ -179,7 +179,9 @@ Returns authenticated user profile without password field.
   email: string,
   isActive: boolean,
   createdAt: Date,
-  updatedAt: Date
+  updatedAt: Date,
+  googleLinked: boolean,  // a Google account is connected (the Google subject id itself is never returned)
+  hasPassword: boolean    // false for an account created through Google until a password reset sets one
   // password field excluded
 }
 ```
@@ -209,6 +211,7 @@ Changing the email to another mailbox requires `currentPassword`; keeping it (in
 
 **Errors:**
 - 400 `VALIDATION_ERROR` — `currentPassword` missing for an email change (field `currentPassword`, "Current password is required to change the email"), or wrong ("Current password is incorrect", the same text as in change-password); or a malformed email
+- 400 `PASSWORD_NOT_SET` — an email change on an account without a password of its own (created through Google, `hasPassword: false`); checked before `currentPassword`
 - 401 `UNAUTHORIZED` — Invalid JWT
 - 409 `USER_ALREADY_EXISTS` — another account uses this email
 
@@ -246,6 +249,7 @@ client must store the returned pair the way it stores a login's.
 
 **Errors:**
 - 400 `VALIDATION_ERROR` — with an English detail: "New password and confirmation do not match", "Current password is incorrect" (field `currentPassword`) or "New password must be different from the current one"
+- 400 `PASSWORD_NOT_SET` — "This account has no password yet. Set one with a password reset first." The account was created through Google (`hasPassword: false`)
 - 400 (global validation pipe) — `newPassword` shorter than 8 characters, or longer than 72 bytes in UTF-8 ("Password must be at most 72 bytes in UTF-8 (…)"; the same rule and message apply to `password` at registration)
 - 401 `UNAUTHORIZED` — Invalid JWT
 
@@ -312,6 +316,53 @@ Both reset routes answer 400 and not 401 for a bad link on purpose: the client's
 
 ---
 
+### Sign in with Google
+
+Controller: `users/google/google-auth.controller.ts`. Authorization code flow with PKCE,
+`prompt=select_account`. **Dormant:** every route below answers 404, like an unknown route,
+until `GOOGLE_OAUTH_CLIENT_ID` and `GOOGLE_OAUTH_CLIENT_SECRET` are both set (`GET /public-config`
+then reports `googleSignIn: true`). That guard runs before the per-IP throttle. The redirect URI
+is `{FRONTEND_URL}/api/v1/auth/google/callback`, built from configuration, never from request
+headers.
+
+**Binding cookie.** `/start` and `/link` set an HttpOnly, Secure, SameSite=Lax cookie scoped to
+`/api/v1/auth/google` holding a random value; the sign-in state in Redis (10 minutes) stores only
+its hash with the PKCE verifier, nonce, intent and, for a link, the user id. `/callback` checks it
+and replaces it with a new value bound to the one-time code; `/exchange` checks that one and clears
+it. State and one-time code are single use and spent by any attempt, refused ones included.
+Redirects that carry a code or state send `Cache-Control: no-store` and `Referrer-Policy: no-referrer`.
+The audit log masks `code` and `state`, and never logs the ID token, the Google email or the subject id.
+
+| Route | Auth | Throttle (per client IP) | Does |
+|---|---|---|---|
+| **GET** `/auth/google/start?locale=` | none | 20 / 60 s | Sets the binding cookie, 302 to Google's consent screen. Store down: 302 to `/auth/google/done#error=google_failed` |
+| **POST** `/auth/google/link` | JWT | 5 / 60 s | Body `{ currentPassword: string }` (JSON). Checks the password, sets the binding cookie, 200 `{ url: string }`: the consent URL to navigate to |
+| **GET** `/auth/google/callback` | binding cookie | 20 / 60 s | Google's redirect back. 302 to `/auth/google/done#code=<one-time code>` or `#error=access_denied\|invalid_state\|google_failed` |
+| **POST** `/auth/google/exchange` | binding cookie | 10 / 60 s | Body `{ code: string (≤128), locale?: string (≤8), attribution?: object }` (JSON). Redeems the one-time code (valid 60 s), 200 with the login response shape |
+
+The result rides in the URL fragment of the fixed done page, which never reaches a server; the
+done page clears it with `history.replaceState` before redeeming the code.
+
+`/exchange` signs in the account linked to that Google subject; or creates an account (random
+password hash, `hasPassword: false`; it gets the welcome email and the Start trial like a sign-up,
+and `attribution` is sanitized as at registration); or finishes a link started from Profile. See
+`business-logic.md` → Google sign-in for the matching rule. The response has no flag saying an
+account was created.
+
+**Errors** (all `{ error, errorCode }`; 400 rather than 401 so the refresh interceptor never runs):
+
+- 400 `GOOGLE_SIGN_IN_FAILED` — unknown, used, expired or foreign one-time code, or an inactive account
+- 400 `GOOGLE_EMAIL_UNVERIFIED` — Google has not verified the email of that Google account (new account or email match)
+- 400 `GOOGLE_EMAIL_MISMATCH` — link: the Google account's email differs from the account's email
+- 400 `PASSWORD_NOT_SET` — link from an account without a password; `VALIDATION_ERROR` "Current password is incorrect" for a wrong one
+- 409 `GOOGLE_ACCOUNT_EXISTS` — an account with this email exists and is not linked; it is never linked silently. Body `{ error, errorCode: "GOOGLE_ACCOUNT_EXISTS", email }`, where `email` is the verified Google address (the login form is prefilled with it; it never goes into a URL)
+- 409 `GOOGLE_LINK_CONFLICT` — the Google account is linked to another account, or this account already has a different one
+- 415 `UNSUPPORTED_MEDIA_TYPE` — `/link` or `/exchange` without `application/json`
+- 429 `RATE_LIMITED` — over the throttle above (with `retryAfterSeconds`)
+- 503 `GOOGLE_SIGN_IN_UNAVAILABLE` — the sign-in store (Redis) is unreachable; nothing was changed
+
+---
+
 ## Email preferences
 
 Controller: `email/lifecycle/email-preferences.controller.ts` (`LifecycleEmailModule`). Covers the trial-ending reminder only; the failed-payment email and account-security emails cannot be switched off.
@@ -352,6 +403,28 @@ A token is `1.<user uuid>.<base64url HMAC-SHA256>` (see `backend-patterns.md`, T
 ```
 
 Throttled to 10 requests per 60 s per client IP (`ThrottlerGuard`); over it 429 `RATE_LIMITED` with `retryAfterSeconds`. A body that fails the global unsafe-input check (NUL characters, excessive nesting) is a 400.
+
+---
+
+## Public configuration
+
+**GET** `/public-config` (no auth). Controller: `public-config/public-config.controller.ts`.
+`Cache-Control: public, max-age=300`, default throttle. Returns no credentials. Details:
+`backend-patterns.md` → Public runtime configuration.
+
+```typescript
+{
+  sentryDsn: string | null,
+  cfBeaconToken: string | null,
+  release: string | null,
+  attributionEnabled: boolean,
+  googleSignIn: boolean,              // GOOGLE_OAUTH_CLIENT_ID and _SECRET both set
+  emailLive: boolean,                 // the email module is enabled (a provider key and a valid EMAIL_FROM)
+  metaPixelId: string | null,         // META_PIXEL_ID
+  googleTagId: string | null,         // GOOGLE_TAG_ID
+  googleAdsSignupLabel: string | null // GOOGLE_ADS_SIGNUP_LABEL
+}
+```
 
 ---
 

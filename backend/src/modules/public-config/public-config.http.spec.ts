@@ -12,12 +12,22 @@ describe("GET /api/v1/public-config", () => {
     SENTRY_DSN: "https://private@o1.ingest.de.sentry.io/1",
     OPS_TELEGRAM_BOT_TOKEN: "private-bot",
     OPS_TELEGRAM_CHAT_ID: "private-chat",
+    GOOGLE_OAUTH_CLIENT_SECRET: "private-google-secret",
+    RESEND_API_KEY: "re_private_key",
+  };
+  const pixelsAndFlagsOff = {
+    googleSignIn: false,
+    emailLive: false,
+    metaPixelId: null,
+    googleTagId: null,
+    googleAdsSignupLabel: null,
   };
   const dormant = {
     sentryDsn: null,
     cfBeaconToken: null,
     release: null,
     attributionEnabled: false,
+    ...pixelsAndFlagsOff,
   };
 
   beforeAll(async () => {
@@ -33,8 +43,11 @@ describe("GET /api/v1/public-config", () => {
 
   afterAll(async () => app.close());
 
-  async function fetchConfig(settings: Record<string, string | boolean>) {
-    const config = { ...privateSettings, ...settings };
+  async function fetchConfig(
+    settings: Record<string, string | boolean | undefined>,
+    base: Record<string, string> = privateSettings,
+  ) {
+    const config: Record<string, unknown> = { ...base, ...settings };
     get.mockImplementation((key: string) => config[key]);
     const response = await request(app.getHttpServer())
       .get("/api/v1/public-config")
@@ -62,6 +75,7 @@ describe("GET /api/v1/public-config", () => {
       cfBeaconToken: "beacon",
       release,
       attributionEnabled: true,
+      ...pixelsAndFlagsOff,
     });
   });
 
@@ -101,5 +115,62 @@ describe("GET /api/v1/public-config", () => {
         ATTRIBUTION_ENABLED: false,
       }),
     ).toStrictEqual(dormant);
+  });
+
+  describe("Google sign-in, email and pixel fields", () => {
+    const googlePair = {
+      GOOGLE_OAUTH_CLIENT_ID: "client.apps.googleusercontent.com",
+      GOOGLE_OAUTH_CLIENT_SECRET: "private-google-secret",
+    };
+    const liveEmail = {
+      RESEND_API_KEY: "re_private_key",
+      EMAIL_FROM: "ReceiptMaster <no-reply@example.test>",
+    };
+
+    it("reports Google sign-in only when both keys are set, never the keys", async () => {
+      const on = await fetchConfig(googlePair);
+      expect(on.googleSignIn).toBe(true);
+      expect(JSON.stringify(on)).not.toContain(googlePair.GOOGLE_OAUTH_CLIENT_ID);
+      for (const missing of Object.keys(googlePair)) {
+        const off = await fetchConfig({ ...googlePair, [missing]: " " });
+        expect(off.googleSignIn).toBe(false);
+      }
+    });
+
+    it("reports email live with the email module's own rule", async () => {
+      expect((await fetchConfig(liveEmail)).emailLive).toBe(true);
+      expect(
+        (await fetchConfig({ ...liveEmail, BREVO_API_KEY: "xkeysib-private" }))
+          .emailLive,
+      ).toBe(true);
+      // A key without a usable sender leaves the email module dormant.
+      expect((await fetchConfig({ EMAIL_FROM: undefined })).emailLive).toBe(false);
+      expect(
+        (await fetchConfig({ ...liveEmail, EMAIL_FROM: "not an address <" }))
+          .emailLive,
+      ).toBe(false);
+      expect(
+        (await fetchConfig({ EMAIL_FROM: liveEmail.EMAIL_FROM }, {}))
+          .emailLive,
+      ).toBe(false);
+    });
+
+    it("returns the pixel ids trimmed, null when unset or blank", async () => {
+      expect(
+        await fetchConfig({
+          META_PIXEL_ID: " 123456789012345 ",
+          GOOGLE_TAG_ID: "G-TEST12345",
+          GOOGLE_ADS_SIGNUP_LABEL: "AbC-dEf_123",
+        }),
+      ).toStrictEqual({
+        ...dormant,
+        metaPixelId: "123456789012345",
+        googleTagId: "G-TEST12345",
+        googleAdsSignupLabel: "AbC-dEf_123",
+      });
+      expect(
+        await fetchConfig({ META_PIXEL_ID: "", GOOGLE_TAG_ID: "  " }),
+      ).toStrictEqual(dormant);
+    });
   });
 });

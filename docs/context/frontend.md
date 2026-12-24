@@ -1,6 +1,6 @@
 # ReceiptMaster Frontend — Agent Onboarding
 
-**Last Updated:** 2026-12-23
+**Last Updated:** 2026-12-24
 **Stack:** React 19.1, TypeScript ~5.8, Vite 7.1, Tailwind CSS v4, TanStack React Query 5.86
 
 This document teaches an AI coding agent how the ReceiptMaster frontend works and how to build features here.
@@ -45,9 +45,17 @@ Before router effects, `main.tsx` snapshots the initial URL and referrer and sta
 `lib/public-config.ts` independently of billing, prerender takeover and React mount.
 `getPublicConfig()` shares one promise per document for an anonymous
 `GET /api/v1/public-config` using the same `VITE_API_URL` base as the API client.
-The D2 response must contain exactly
-`{ sentryDsn: string | null, cfBeaconToken: string | null, release: string | null, attributionEnabled: boolean }`.
-A non-200, network error, three-second timeout or invalid payload disables every integration.
+The response must carry the base shape
+`{ sentryDsn: string | null, cfBeaconToken: string | null, release: string | null, attributionEnabled: boolean }`
+and no keys beyond it and the five feature fields below; any deviation disables Sentry, the
+beacon and attribution together. `getFeatureFlags()` reads the newer fields from the same
+request, each validated on its own and off when missing or malformed: `googleSignIn` and
+`emailLive` (`true` only), `metaPixelId` (`/^\d{5,20}$/`), `googleTagId`
+(`/^(G|AW)-[A-Z0-9]{4,20}$/`), `googleAdsSignupLabel` (`/^[\w-]{1,64}$/`). So an older backend
+without them keeps every base integration and leaves Google sign-in and the pixels dormant.
+`components/auth/google-config.ts` and `lib/ad-pixel-config.ts` are thin readers of
+`getFeatureFlags()`; there is no second request.
+A non-200, network error or three-second timeout disables everything.
 Once the public config resolves, `main.tsx` calls `initSentry(config)` on all routes
 without delaying the first render. If initialization fails, error reporting stays disabled.
 
@@ -78,10 +86,42 @@ and omits the request field. After successful registration, `AuthContext` attemp
 of config state. Failed
 registration leaves the record intact. The signup deadline leaves the shared config
 fetch running, but a late response cannot recreate the record after success.
+**While the consent banner is active** (a pixel id is set), `startConsentedAttribution`
+stores the first touch only after the visitor accepts (the URL and referrer of the initial
+landing are kept in memory until then); rejecting stores nothing. While dormant (no pixel id)
+capture is exactly as described above.
 Activation requires owner review after the 30-day notice period,
 including any consent requirements for device storage. The CI runner lists suites explicitly.
 Its `legal-pages` suite runs both the localized disclosures and `e2e/attribution.spec.mjs`
 against intercepted config and registration requests.
+
+### Consent banner and ad pixels (shipped dormant)
+
+`components/consent/ConsentBanner.tsx` (mounted in `main.tsx`) appears only when
+`metaPixelId` or `googleTagId` is set, and only on public pages (`isPublicVisit`). One category,
+"analytics & advertising"; Accept and Reject are the same size and style. The choice is
+`rm.consent.v1` in localStorage (`{ ads, version, at }`, `lib/consent.ts`). The footer's "Cookie
+settings" (`CookieSettingsButton`, also on the Cookie Policy page) reopens it; withdrawing deletes
+`_fbp`, `_ga*` and `_gcl*` (best effort) and reloads. Dormant, neither the banner nor the button
+renders.
+
+`lib/ad-pixels.ts` loads Meta Pixel (`autoConfig` false, `disablePushState = true`) and the Google
+tag (`send_page_view: false`, consent granted after acceptance, `allow_google_signals: false`)
+**only after acceptance and only on public pages**: never on the dashboard, `/r/:token`, reset,
+unsubscribe or Google done pages. Page views are sent by hand with origin and path only. When the
+SPA moves from a public to a private page with the scripts loaded, the page reloads so private
+pages run in a fresh document. They never receive user data.
+
+- `trackSignUp()`: a Google Ads conversion (`AW-` tag plus `googleAdsSignupLabel`) and Meta
+  `CompleteRegistration`, no user data; a no-op unless the pixels are loaded, never throws.
+  `AuthContext.register` calls it right after a successful email registration. Google sign-up
+  does not report it: the exchange response does not say whether the account was created.
+- `navigateAfterAuth(path)`: when the pixels are loaded, enters the app with
+  `location.assign` (a full load) and returns true; otherwise false and the caller uses the router.
+  `AuthContext` login and register go through it.
+
+A future edge CSP must allow `connect.facebook.net` and `www.googletagmanager.com`.
+Spec: `e2e/consent-banner.spec.mjs`.
 
 ### Render failures: `components/common/AppErrorBoundary.tsx`
 
@@ -127,6 +167,7 @@ and a reload is the way out. Errors in event handlers and queries never reach it
 | `/settings` | `SettingsPage` | Yes | Layout | One **Documents** tab, Subscription and Advanced. Documents has three sub-tabs (`components/settings/DocumentsTab.tsx`, `?section=company|design|numbering`, default `company`): **Company details** (the editor's business card, `CompanyRequisitesCard` «Tax, bank and signatory» right under it, customer details, then signature/stamp), **Design** (template, colour and logo, texts, language and formats, saved sets) and **Numbering**. One `useDocumentDraft` serves the first two, so an unsaved design change and the preview carry across them; `DocumentEditor`'s `visibleGroups` picks the groups (`DOCUMENT_GROUPS` in `document-layout.ts`). Old links keep working: `?tab=company` → Company details, `?tab=receipt|language` → Design. The last sub-tab is remembered while another tab is open. Tabs follow the ARIA tabs pattern (arrow keys, Home/End, roving tabindex) with a fade on the right while tabs are scrolled out of view. The sticky save bar of `DocumentEditor` appears only when there is a draft, a save in progress or an error (always in the "Customize document" modal); a successful save shows a toast. On the settings page it saves the design draft and the requisites together (`hooks/useDocumentsSave.ts`); while a sticky bar is on screen, `html` gets `scroll-padding-bottom` (`[data-sticky-save-bar]` in `index.css`) so a focused field is not hidden under it. `--color-ring` is opaque so the focus indicator stays above 3:1 |
 | `/forgot-password` | `ForgotPasswordPage` | No | None | Asks for an account email and calls `authApi.requestPasswordReset({ email, locale })`; shows the same confirmation whatever the answer. Linked from `LoginForm` ("Forgot password?") |
 | `/reset-password` | `ResetPasswordPage` | No | None | Reads the token from the URL fragment `#token=<43 base64url chars>` (`lib/password-reset-token.ts`), then removes the fragment from the address bar (history state kept) so it stays out of history and referrers; the token lives in component state only. A missing or malformed token shows the "link no longer works" stage. Submits `authApi.confirmPasswordReset({ token, password })`. Stages: form, success (button to `/?auth=login`), invalid. `PASSWORD_RESET_TOKEN_INVALID` drops the token and shows the invalid stage; any other error, including 503 `PASSWORD_RESET_UNAVAILABLE` (text in `errors.passwordResetUnavailable`), is shown as an alert and keeps the token and the form |
+| `/auth/google/done` | `GoogleAuthDonePage` | No | None | Google sign-in lands here with `#code=<one-time code>` or `#error=access_denied\|invalid_state\|google_failed`. Clears the fragment with `history.replaceState` before anything else, redeems the code once through `POST /auth/google/exchange` and stores the session with the same helpers a login uses (`components/auth/google-session.ts`), then leaves through `navigateOutOfDialogs('/dashboard')`. `GOOGLE_ACCOUNT_EXISTS` shows `GoogleAccountExists`: the login form prefilled with the returned email, and "Forgot password?" only when `emailLive`, otherwise the support address. Spec: `e2e/google-sign-in.spec.mjs` |
 | `/unsubscribe` | `UnsubscribePage` | No | None | Target of the trial-reminder email's body link. Reads the token only from the fragment `#t=<token>` (never the query string), posts it in the body to `POST /email/unsubscribe` and shows one neutral answer, the same for a valid or an invalid link. Sends no Referer while mounted (`<meta name="referrer" content="no-referrer">`) and removes the fragment from the address bar. Spec: `e2e/email-unsubscribe.spec.mjs` |
 | `/profile` | `ProfilePage` | Yes | Layout | User profile. Editing the email shows a "Current password" field (`emailChangePassword`) that is sent as `currentPassword` and is required only while the email differs from the saved one; Cancel and a successful save clear it. There is no self-service account deletion yet: "Request deletion" opens a `mailto:` to the support address from the privacy policy |
 | `/r/:token` | `PublicReceiptPage` | No | None | Public receipt share link; rendered with `<SEO noindex />` (a capability URL, kept out of search results; `public/robots.txt` must not disallow `/r/`, or crawlers never see the noindex) |
@@ -573,6 +614,8 @@ const { items, total, isLoading, handleSort, visibleColumns } = useServerPaginat
 - `login(email, password)` — calls `authApi.login()`, stores tokens through `auth-session.ts`
   `storeSession` (access token first, then refresh token — the key other tabs wait for), redirects
   to `/dashboard`. AuthContext reads/clears storage only through `auth-session.ts` helpers
+- After success, login and register leave through `enterApp(path)`: `navigateAfterAuth(path)` from `lib/ad-pixels.ts` when the ad pixels ran on this page (a full load), else `navigateOutOfDialogs(path)` as before; register calls `trackSignUp()` first. With the pixels dormant both are no-ops and the behaviour is unchanged
+- **Google sign-in** (dormant until `googleSignIn`): `GoogleSignInButton` (in the login/register dialogs and forms, with an "or" divider) sends the browser to `GET /auth/google/start?locale=`; it renders nothing until the flag loads true. Profile's `GoogleLinkSection` connects Google after a password check (`POST /auth/google/link` → navigate to the returned `url`) and, for an account without a password (`hasPassword: false`), explains that one must be set first. Strings: `googleSignIn.*`, `errors.google*`, `errors.passwordNotSet`
 - `register(email, password)` — same as login, and sends `locale: currentApiLocale()` (`lib/api-locale.ts`: the interface language `uk`/`ru`/`en`, English otherwise) for the welcome email; the password-reset request sends the same `locale`. Both leave through `navigateOutOfDialogs` (`hooks/useBackClosesDialog.ts`): from the landing page's login/register dialog a normal close would step Back over the dialog's history marker and cancel the navigation, so the marker the user stands on is replaced by the target page instead; the dialog stays open and busy until the page unloads
 - `logout()` — calls `authApi.logout()`, clears localStorage, redirects to home. The server also revokes every access token of the account; other devices recover through the normal 401 → refresh path
 - `changePassword(passwords)` — calls `authApi.changePassword()` (used by `ProfilePage`). The server signs out every session, this one included, and returns a new `access_token`/`refresh_token` pair; AuthContext stores it with `storeSession` exactly like a login and updates `token`, so this tab stays on the page signed in. The success toast (`profile.passwordChanged`) says other devices and browsers were signed out

@@ -232,6 +232,89 @@ describe("runtime integrations", () => {
   });
 });
 
+describe("Google sign-in keys", () => {
+  const production = { ...base, ...publicOrigin, NODE_ENV: "production" };
+  const pair = {
+    GOOGLE_OAUTH_CLIENT_ID: "client.apps.googleusercontent.com",
+    GOOGLE_OAUTH_CLIENT_SECRET: "test-only-secret",
+  };
+
+  it("starts with neither key, both empty, or both set", () => {
+    for (const input of [
+      production,
+      {
+        ...production,
+        GOOGLE_OAUTH_CLIENT_ID: "",
+        GOOGLE_OAUTH_CLIENT_SECRET: "",
+      },
+    ]) {
+      const parsed = envSchema.parse(input);
+      expect(parsed.GOOGLE_OAUTH_CLIENT_ID).toBeUndefined();
+      expect(parsed.GOOGLE_OAUTH_CLIENT_SECRET).toBeUndefined();
+    }
+    expect(envSchema.parse({ ...production, ...pair })).toMatchObject(pair);
+  });
+
+  it.each(Object.keys(pair))("refuses to start with only %s missing", (key) => {
+    for (const missing of [undefined, "", "   "]) {
+      const result = envSchema.safeParse({
+        ...production,
+        ...pair,
+        [key]: missing,
+      });
+      expect(result.success).toBe(false);
+      expect(result.error?.issues.map(({ message }) => message)).toContain(
+        "Set both GOOGLE_OAUTH_CLIENT_ID and GOOGLE_OAUTH_CLIENT_SECRET, or neither",
+      );
+    }
+  });
+});
+
+describe("advertising pixel ids", () => {
+  const production = { ...base, ...publicOrigin, NODE_ENV: "production" };
+  const ids = {
+    META_PIXEL_ID: "123456789012345",
+    GOOGLE_TAG_ID: "G-TEST12345",
+    GOOGLE_ADS_SIGNUP_LABEL: "AbC-dEf_123",
+  };
+
+  it("starts without them, and reads empty values as unset", () => {
+    const empty = Object.fromEntries(Object.keys(ids).map((key) => [key, ""]));
+    for (const input of [production, { ...production, ...empty }]) {
+      const parsed = envSchema.parse(input);
+      for (const key of Object.keys(ids))
+        expect(Reflect.get(parsed, key)).toBeUndefined();
+    }
+  });
+
+  it("keeps valid ids, trimmed", () => {
+    expect(
+      envSchema.parse({
+        ...production,
+        ...ids,
+        GOOGLE_TAG_ID: " AW-1234567890 ",
+      }),
+    ).toMatchObject({ ...ids, GOOGLE_TAG_ID: "AW-1234567890" });
+  });
+
+  it.each([
+    ["META_PIXEL_ID", "1234"],
+    ["META_PIXEL_ID", "12345abc"],
+    ["META_PIXEL_ID", "1".repeat(21)],
+    ["GOOGLE_TAG_ID", "UA-12345"],
+    ["GOOGLE_TAG_ID", "G-abc12345"],
+    ["GOOGLE_TAG_ID", "G-123"],
+    ["GOOGLE_TAG_ID", "G-TEST12345<script>"],
+    ["GOOGLE_ADS_SIGNUP_LABEL", "has space"],
+    ["GOOGLE_ADS_SIGNUP_LABEL", "x".repeat(65)],
+    ["GOOGLE_ADS_SIGNUP_LABEL", "label/1"],
+  ])("refuses %s %p", (key, value) => {
+    const result = envSchema.safeParse({ ...production, [key]: value });
+    expect(result.success).toBe(false);
+    expect(result.error?.issues.map(({ path }) => path)).toContainEqual([key]);
+  });
+});
+
 describe("own Start trial settings", () => {
   const production = { ...base, ...publicOrigin, NODE_ENV: "production" };
 

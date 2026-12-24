@@ -48,6 +48,9 @@ const AD_PIXELS = {
   privacy: ["постачальник ідентифікації", "«sub»", "6(1)(a)", "Data Privacy Framework"], cookie: ["Відхилити"] },
 };
 const PIXEL_COOKIES = ["_fbp", "_ga", "_gcl_au"];
+// Google sign-in sets one first-party, strictly-necessary cookie once activated.
+const GOOGLE_BINDING_COOKIE = "rm_google_binding";
+const STRICTLY_NECESSARY = { en: "strictly necessary", ru: "строго необходим", uk: "суворо необхідн" };
 
 const CYRILLIC = /[Ѐ-ӿ]/g;
 const UKRAINIAN_ONLY = /[іїєґІЇЄҐ]/g;
@@ -64,7 +67,8 @@ const readPage = async (page, path, language) => {
       docTitle: document.title,
       htmlLang: document.documentElement.lang,
       text: main.innerText,
-      providers: main.querySelector("table")?.innerText ?? "",
+      // All tables: the cookie policy has a strictly-necessary cookie table before the providers one.
+      providers: [...main.querySelectorAll("table")].map((table) => table.innerText).join("\n"),
       updated: main.querySelector("p")?.innerText,
       structure: {
         h2: main.querySelectorAll("h2").length,
@@ -145,7 +149,19 @@ export const run = async () => {
             shown.text.match(/.{0,80}Google.{0,80}/)?.[0],
           );
         }
+        if (path === "/cookie-policy") {
+          results.check(
+            label + " lists the dormant strictly-necessary Google sign-in cookie in a table",
+            shown.providers.includes(GOOGLE_BINDING_COOKIE) &&
+              shown.text.includes(STRICTLY_NECESSARY[expected]),
+            shown.providers,
+          );
+        }
         if (path === "/privacy") {
+          results.check(
+            label + " names the Google sign-in cookie",
+            shown.text.includes(GOOGLE_BINDING_COOKIE),
+          );
           results.check(
             label + " discloses service emails, the delivery log and trial IP hashing",
             [
