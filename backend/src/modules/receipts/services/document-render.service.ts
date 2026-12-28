@@ -1,5 +1,6 @@
 import { HttpException, Injectable, Optional } from "@nestjs/common";
 import { createHash } from "crypto";
+import { DocumentType } from "../entities/receipt.entity";
 import { Order, OrderStatus } from "../../orders/entities/order.entity";
 import { DocumentConfig, DocumentDraft } from "../../settings/document-config";
 import { DocumentAssetsService } from "../../settings/services/document-assets.service";
@@ -37,6 +38,8 @@ import {
 } from "../frozen-document";
 import { assertTemplateSupportsDocument } from "../document-template-support";
 
+type OrderLineKind = { kind?: "goods" | "service" };
+
 export type FrozenOrder = {
   id: string;
   currency: string;
@@ -44,12 +47,14 @@ export type FrozenOrder = {
   total_cents: number;
   created_at: string;
   recipient: { name: string; address?: string; email?: string; phone?: string };
-  items: Array<{
-    product_name: string;
-    qty: number;
-    unit_price_cents: number;
-    line_total_cents: number;
-  }>;
+  items: Array<
+    OrderLineKind & {
+      product_name: string;
+      qty: number;
+      unit_price_cents: number;
+      line_total_cents: number;
+    }
+  >;
 };
 export type PublicProjection = {
   order: Omit<FrozenOrder, "subtotal_cents" | "total_cents" | "items"> & {
@@ -124,12 +129,15 @@ export function captureOrder(order: Order): FrozenOrder {
       phone: order.recipient.phone || undefined,
       address: order.recipient.address || undefined,
     },
-    items: order.items.map((item) => ({
-      product_name: item.product_name,
-      qty: item.qty,
-      unit_price_cents: item.unit_price_cents,
-      line_total_cents: item.line_total_cents,
-    })),
+    items: order.items.map(
+      (item: Order["items"][number] & OrderLineKind) => ({
+        kind: item.kind ?? "goods",
+        product_name: item.product_name,
+        qty: item.qty,
+        unit_price_cents: item.unit_price_cents,
+        line_total_cents: item.line_total_cents,
+      }),
+    ),
   };
 }
 /**
@@ -372,6 +380,11 @@ export class DocumentRenderService {
         // A document without money never formats a price, so none can reach its HTML.
         items: order.items.map((item) => ({
           productName: item.product_name,
+          itemUnit:
+            frozenDocument?.type === DocumentType.INVOICE &&
+            item.kind === "service"
+              ? documentData?.view.labels.unitService
+              : documentData?.view.itemUnit,
           qty: item.qty,
           unitPrice: hidesPrices ? "" : money(item.unit_price_cents),
           lineTotal: hidesPrices ? "" : money(item.line_total_cents),
@@ -397,7 +410,12 @@ export class DocumentRenderService {
         total_cents: showsMoney ? order.total_cents : undefined,
         items: order.items.map((item) =>
           showsMoney
-            ? item
+            ? {
+                product_name: item.product_name,
+                qty: item.qty,
+                unit_price_cents: item.unit_price_cents,
+                line_total_cents: item.line_total_cents,
+              }
             : { product_name: item.product_name, qty: item.qty },
         ),
       },

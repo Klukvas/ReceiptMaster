@@ -20,6 +20,7 @@ export type DocumentSeller = {
   taxIdKind: TaxIdKind | null;
   iban: string;
   bankName: string;
+  swift?: string;
   legalForm: string;
   vatPayer: boolean | null;
   vatId: string;
@@ -83,6 +84,7 @@ export function buildSeller(
     taxIdKind: resolveKind(taxId, columns.companyTaxIdKind),
     iban: String(normalizeIban(clean(company.companyIban))),
     bankName: clean(columns.companyBankName),
+    swift: clean(company.companySwift),
     legalForm: clean(columns.companyLegalForm),
     vatPayer: columns.companyVatPayer ?? null,
     vatId: clean(columns.companyVatId),

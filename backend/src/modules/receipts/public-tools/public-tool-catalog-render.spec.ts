@@ -79,6 +79,7 @@ it.each([
     invoice: { paymentTermDays: 7 },
     seller: { ...fopBody.seller, bankName: "Bank & Co" },
   });
+  expect(html.match(/PBANUA2X/g)).toHaveLength(1);
   for (const text of [
     "Invoice",
     "Supplier",

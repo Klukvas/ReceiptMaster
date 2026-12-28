@@ -72,6 +72,7 @@ export type DocumentView = {
     recipient: string;
     iban: string;
     bank: string;
+    swift?: string;
     purpose: string;
     /** NBU payment QR as an SVG data URI; absent when the invoice cannot carry one. */
     qr?: string;
@@ -341,6 +342,9 @@ export function buildDocumentRenderData(
               recipient: sellerName,
               iban: seller.iban,
               bank: seller.bankName,
+              ...(isShown("companySwift") && seller.swift?.trim()
+                ? { swift: seller.swift.trim() }
+                : {}),
               purpose,
             },
             order,

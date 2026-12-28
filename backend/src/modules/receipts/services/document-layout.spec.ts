@@ -1,6 +1,7 @@
 import { createHash } from "crypto";
 import * as fs from "fs";
 import * as path from "path";
+import { Order } from "../../orders/entities/order.entity";
 import { legacyConfig } from "../../settings/document-config";
 import { UserSettings } from "../../settings/entities/user-settings.entity";
 import type { DocumentConfig } from "../../settings/document-config";
@@ -11,7 +12,11 @@ import { DocumentType } from "../entities/receipt.entity";
 import type { DocumentContext } from "../frozen-document";
 import { getTemplateCapabilities } from "../templates/metadata";
 import { DOCUMENT_LABELS } from "../templates/translations/document-labels";
-import { DocumentRenderService, FrozenOrder } from "./document-render.service";
+import {
+  captureOrder,
+  DocumentRenderService,
+  FrozenOrder,
+} from "./document-render.service";
 import { ReceiptTemplate, TemplateService } from "./template.service";
 
 type TypedDocument =
@@ -55,29 +60,29 @@ const XSS = '<script>alert("x")</script>';
 // Digests of the rendered HTML; a change here is a visible change to the document.
 const GOLDEN_SHA256: Record<string, string> = {
   "invoice.standard.uk":
-    "f24f4f19f1fa5b4e91084aa86e1d370cb77597071a58b5900490a8090db699a8",
+    "6fd0c21bfeb7c32429b47a7faa6a059a7c55804376e3f706942ca156cfcd9bab",
   "invoice.standard.ru":
-    "a036faf1303f761cadba40f4a3e0f09eb746769fc57f54a32ad9fd99eefe9192",
+    "ec71f142a6e702708569f52530a2272b2ed423c79d51a31c1114746afcbce290",
   "invoice.standard.en":
-    "a0bb3809664c4bb74dbfe15f266a8acb1c4e9241a0aa053e354522d87b9e1afa",
+    "9c250495252e18b95260a5ff40158f61ea5e255e803031a130194c7051efa5b5",
   "invoice.classic.uk":
-    "bcee30cd2f921c186b0c827651755824f95354075cac97c032bd63b47aba9a8a",
+    "1b0256f960d530ddf78184dd721093df4d79a2c4ce97d91ee0ebb97aab9df00e",
   "invoice.classic.ru":
-    "adb038a8b538e34cebee5e771a7ac907c1e238a224fd00ec9ae7c283eb2be197",
+    "bcc709c7fd1ed9237566b6eedd2c4507c508eaf811c78a22d965adb4482f2fe1",
   "invoice.classic.en":
-    "ac0f3c8790b7211cccc4896ebe9c20c368c29e5c30d59394c9abd3ede946665b",
+    "83b3944965caa2e322780da409ca9040a09da4d7b0f5cb9c053928e85f399bad",
   "invoice.minimal.uk":
-    "050c91deee8eba7e36f066f590f0c47c323fa32fc4f26dd85a91b36a4d6b5eac",
+    "44f0bd4fc5186660b7c153dfe6b1dc66c1fba983e52127c8453e22608504dc54",
   "invoice.minimal.ru":
-    "5d9449d2bffa9edff66b27a8ae41b2cc4942663be77c71d38b36e2681790262a",
+    "0d8e97e88d4c99e040b3c9a3dd31730160e3bd464d0837bf6ef761b4899aab58",
   "invoice.minimal.en":
-    "97e133434d7029a43e02774e4c94afba30fe48bc401c3cf2cbbdb6ff891bab99",
+    "6808a680d1028be67584d991ec6a0a7ac2dec22e60daab667f8cb47633cf5e58",
   "invoice.corporate.uk":
-    "80ef610aa849f96cbe3bb8f80c9adfe434afce9ec7d298661d17bae6ed17288e",
+    "8ee1472ac984dea7f6dc672f550c19961a7904e921e6c1e02d44aafb765c194b",
   "invoice.corporate.ru":
-    "c0c324e42b464770f2a67212f63c7bb5b2012e78f985e0e01e26e4e32475077c",
+    "5343748703f567c21cafa4cf90db928e26e433febace8b441e0b1bc13c090240",
   "invoice.corporate.en":
-    "ee287f97131336c4f86b72d65e2312da05c52e3c5f77708c7ea4a8f03d1d62e8",
+    "453021a299ac1e35fd693f082b678e3cbabbab52da6110558908ee7f7a1082bb",
   "act.standard.uk":
     "994e26432c3cd5e1eb50cc2318d9aa4b92135654112d02937e4520c0569f62e3",
   "act.standard.ru":
@@ -924,14 +929,86 @@ describe("invoice and act layout", () => {
       },
     );
 
-    it("prints the seller's SWIFT nowhere, and the IBAN once", async () => {
+    it("prints SWIFT once in payment details and the IBAN once", async () => {
       for (const style of STYLES) {
         const html = await render(DocumentType.INVOICE, style, "uk");
-        expect(html).not.toContain("SWIFTUA2X");
+        expect(html.match(/SWIFTUA2X/g)).toHaveLength(1);
+        expect(html).toMatch(
+          /<div class="doc-payment">[\s\S]*?SWIFT\/BIC:<\/span> SWIFTUA2X<\/div>/,
+        );
         expect(html.split(SELLER_IBAN_PRINTED).length - 1).toBe(1);
         expect(html).not.toContain(SELLER_IBAN);
       }
     });
+
+    it.each([
+      ["hidden", "SWIFTUA2X", false],
+      ["blank", "  ", true],
+      ["escaped", "<bank>&", true],
+      ["legacy", undefined, true],
+    ] as const)("handles %s SWIFT", async (_, swift, visible) => {
+      const config = configFor("standard", "uk");
+      config.visibility.companySwift = visible;
+      if (swift !== undefined) config.company.companySwift = swift;
+      const context = contextFor(DocumentType.INVOICE, config);
+      if (swift === undefined) delete context.seller.swift;
+      const { html } = await renders.prepare(
+        "u1",
+        config,
+        order(),
+        "2026-000007",
+        undefined,
+        context,
+      );
+      expect(html).not.toContain("SWIFTUA2X");
+      expect(html).not.toContain("<bank>");
+      if (visible && swift?.trim()) {
+        expect(html.match(/&lt;bank&gt;&amp;/g)).toHaveLength(1);
+      } else {
+        expect(html).not.toContain("SWIFT/BIC");
+      }
+    });
+
+    it.each(STYLES)(
+      "%s rebuilds localized invoice units from stored line kinds",
+      async (style) => {
+        const source = order();
+        source.items[0].kind = "service";
+        source.items[1].kind = "goods";
+        const captured = captureOrder(Object.assign(new Order(), source));
+        const config = configFor(style, "uk");
+        const { snapshot } = await renders.prepare(
+          "u1",
+          config,
+          captured,
+          "2026-000007",
+          undefined,
+          contextFor(DocumentType.INVOICE, config),
+        );
+        expect(snapshot.document?.seller.swift).toBe("SWIFTUA2X");
+        expect(snapshot.publicProjection.order.items[0]).not.toHaveProperty(
+          "kind",
+        );
+        const stored: FrozenOrder = JSON.parse(JSON.stringify(snapshot.order));
+        expect(stored.items.map((item) => item.kind)).toEqual([
+          "service",
+          "goods",
+        ]);
+        for (const language of LANGUAGES) {
+          const html = await render(
+            DocumentType.INVOICE,
+            style,
+            language,
+            stored,
+          );
+          const labels = DOCUMENT_LABELS[language];
+          expect(html.match(/<td class="doc-unit">[^<]*<\/td>/g)).toEqual([
+            `<td class="doc-unit">${labels.unitService}</td>`,
+            `<td class="doc-unit">${labels.unitPiece}</td>`,
+          ]);
+        }
+      },
+    );
 
     it("escapes hostile text in the buyer, the item and the contract", async () => {
       for (const style of STYLES) {
