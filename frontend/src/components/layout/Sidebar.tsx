@@ -14,8 +14,11 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import { clsx } from "clsx";
+import { useModeSync, useOnboardingStatus } from "../../hooks/useBusinessMode";
 import { useAuth } from "../../hooks/useAuth";
 import { useBodyScrollLock } from "../../hooks/useBodyScrollLock";
+import { useDelayedFlag } from "../../hooks/useDelayedFlag";
+import { Skeleton } from "../ui/Skeleton";
 import { useFocusTrap } from "../../hooks/useFocusTrap";
 import { useIsDesktop } from "../../hooks/useIsDesktop";
 import { useTranslation } from "../../hooks/useTranslation";
@@ -82,6 +85,18 @@ export const Sidebar = ({
   const location = useLocation();
   const { user, logout } = useAuth();
   const { t } = useTranslation();
+  useModeSync();
+  const { mode } = useOnboardingStatus(true);
+  const showPlaceholder = useDelayedFlag(!mode, 200);
+  const labelFor = (item: NavigationItem) => {
+    if (mode === "service") {
+      if (item.href === "/products")
+        return t("navigation.services", "Services");
+      if (item.href === "/recipients")
+        return t("navigation.clients", "Clients");
+    }
+    return t(item.nameKey);
+  };
   const isDesktop = useIsDesktop();
   const plan = usePlan();
   const analyticsLockHint = usePlanLockHint("analytics");
@@ -194,30 +209,48 @@ export const Sidebar = ({
             isCollapsed ? "" : "overflow-y-auto",
           )}
         >
-          {navigationGroups.map((group) => (
-            <SidebarGroup
-              key={group.labelKey}
-              label={t(group.labelKey)}
-              isCollapsed={isCollapsed}
-            >
-              {group.items.map((item) => (
-                <SidebarItem
-                  key={item.href}
-                  href={item.href}
-                  icon={item.icon}
-                  label={t(item.nameKey)}
-                  isActive={location.pathname === item.href}
-                  isCollapsed={isCollapsed}
-                  onClick={onClose}
-                  lockedHint={
-                    item.feature && !plan.allows(item.feature)
-                      ? analyticsLockHint
-                      : undefined
-                  }
-                />
+          {showPlaceholder && (
+            <div role="status" className="px-5 pt-6">
+              <span className="sr-only">{t("common.loading")}</span>
+              {Array.from({ length: 5 }, (_, index) => (
+                <div key={index} className="flex h-10 items-center gap-3">
+                  <Skeleton className="h-5 w-5 shrink-0 motion-reduce:animate-none" />
+                  {!isCollapsed && (
+                    <Skeleton className="h-4 w-2/3 motion-reduce:animate-none" />
+                  )}
+                </div>
               ))}
-            </SidebarGroup>
-          ))}
+            </div>
+          )}
+          {mode &&
+            navigationGroups.map((group) => (
+              <SidebarGroup
+                key={group.labelKey}
+                label={t(group.labelKey)}
+                isCollapsed={isCollapsed}
+              >
+                {group.items
+                  .filter(
+                    (item) => item.href !== "/suppliers" || mode === "goods",
+                  )
+                  .map((item) => (
+                    <SidebarItem
+                      key={item.href}
+                      href={item.href}
+                      icon={item.icon}
+                      label={labelFor(item)}
+                      isActive={location.pathname === item.href}
+                      isCollapsed={isCollapsed}
+                      onClick={onClose}
+                      lockedHint={
+                        item.feature && !plan.allows(item.feature)
+                          ? analyticsLockHint
+                          : undefined
+                      }
+                    />
+                  ))}
+              </SidebarGroup>
+            ))}
         </nav>
 
         {/* Footer */}

@@ -11,6 +11,8 @@ import { LowStockSkeleton } from "./DashboardSkeletons";
 import { QueryErrorState } from "./QueryErrorState";
 import { useTranslation } from "../../hooks/useTranslation";
 
+const GOODS_COUNT = { limit: 1, kind: "goods" } as const;
+
 const stockBadge = (qty: number) => {
   if (qty === 0) return "bg-[var(--color-danger-light)] text-danger-base";
   if (qty < VERY_LOW_STOCK_THRESHOLD) return "bg-[var(--color-warning-light)] text-warning-base";
@@ -28,8 +30,8 @@ export const LowStockWidget = () => {
 
   // "All well-stocked" is only true when there are products; a new account has none.
   const { data: countData, isLoading: countLoading } = useQuery({
-    queryKey: ["products", "count"],
-    queryFn: () => productsApi.getAll({ limit: 1 }),
+    queryKey: ["products", "count", "goods"],
+    queryFn: () => productsApi.getAll(GOODS_COUNT),
   });
 
   if (isLoading || countLoading) return <LowStockSkeleton />;

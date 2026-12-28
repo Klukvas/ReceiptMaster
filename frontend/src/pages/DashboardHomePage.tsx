@@ -17,11 +17,12 @@ import {
   ordersApi,
   receiptsApi,
   dashboardApi,
-  settingsApi,
   formatCurrency,
   formatDateOnly,
 } from "../lib/api";
 import { Card } from "../components/ui/Card";
+import { Skeleton } from "../components/ui/Skeleton";
+import { useDelayedFlag } from "../hooks/useDelayedFlag";
 import { Button } from "../components/ui/Button";
 import {
   EntityStatCardSkeleton,
@@ -42,6 +43,7 @@ import { FirstStepsChecklist } from "../components/dashboard/FirstStepsChecklist
 import { RepeatLastMonthButton } from "../components/orders/RepeatLastMonthButton";
 import { OnboardingModal } from "../components/onboarding/OnboardingModal";
 import { useTranslation } from "../hooks/useTranslation";
+import { announceModeChange, useOnboardingStatus } from "../hooks/useBusinessMode";
 import { useAuth } from "../hooks/useAuth";
 import { usePlan } from "../hooks/usePlan";
 import { PlanLockTile } from "../components/subscription/PlanLock";
@@ -49,8 +51,121 @@ import { PlanLockTile } from "../components/subscription/PlanLock";
 const WIDGET_QUERY_ROOTS = ["lowStockProducts", "orderStatusSummary", "dailyRevenue"] as const;
 
 const UNKNOWN_VALUE = "—";
+const LATEST_GOODS = { limit: 5, kind: "goods" } as const;
 
-export const DashboardHomePage = () => {
+// Dialog cleanup pops its history marker asynchronously. Replacing the marker
+// before that pop lands would take the user straight back to /dashboard.
+function ServiceRedirect({ draftOrderId }: { draftOrderId?: string }) {
+  const navigate = useNavigate();
+  useEffect(() => {
+    const destination = draftOrderId ? "/orders?view=" + draftOrderId : "/orders";
+    const redirect = () => navigate(destination, { replace: true });
+    if (!window.history.state?.backClosesDialog) {
+      redirect();
+      return;
+    }
+    const timer = window.setTimeout(redirect, 500);
+    const afterPop = () => {
+      window.clearTimeout(timer);
+      redirect();
+    };
+    window.addEventListener("popstate", afterPop, { once: true });
+    return () => {
+      window.clearTimeout(timer);
+      window.removeEventListener("popstate", afterPop);
+    };
+  }, [draftOrderId, navigate]);
+  return null;
+}
+
+export function DashboardHomePage() {
+  const { user } = useAuth();
+  const { mode, completed, isFetching, refetch } = useOnboardingStatus(true);
+  const { t } = useTranslation();
+  // A tab may enter the dashboard during a refresh triggered by another tab.
+  // Wait on entry only. Later focus refreshes must leave an open wizard intact.
+  const [entering, setEntering] = useState(isFetching);
+  if (entering && !isFetching) setEntering(false);
+  const [draftId, setDraftId] = useState<string>();
+  const [wizard, setWizard] = useState<"waiting" | "open" | "closed">("waiting");
+  const queryClient = useQueryClient();
+  const navigate = useNavigate();
+
+  // Latch the wizard for this visit. A status refresh can report completion
+  // while issuance, retries or the result screen still need the same instance.
+  const shouldOpen = !entering && wizard === "waiting" && completed === false;
+  if (shouldOpen) setWizard("open");
+
+  useEffect(() => {
+    if (wizard !== "open") return;
+    // Escape, Back, X and failed Skip dismiss the portal privately, without
+    // calling onComplete. Watch actual removal, never an attempted close.
+    const selector = 'body > div > [role="dialog"][aria-modal="true"]';
+    if (!document.querySelector(selector)) return;
+    const observer = new MutationObserver(() => {
+      if (!document.querySelector(selector)) setWizard("closed");
+    });
+    observer.observe(document.body, { childList: true });
+    return () => observer.disconnect();
+  }, [wizard]);
+
+  const handleOnboardingComplete = ({ draftOrderId }: { draftOrderId?: string }) => {
+    setWizard("closed");
+    if (user) announceModeChange(user.id);
+    for (const queryKey of [
+      ["onboarding-status"],
+      ["companyInfo"],
+      ["products"],
+      ["recipients"],
+      ["subscription", "status"],
+      ["settings"],
+    ]) {
+      void queryClient.invalidateQueries({ queryKey });
+    }
+    if (draftOrderId) {
+      void invalidateOrderDependentQueries(queryClient);
+      if (mode === "service") setDraftId(draftOrderId);
+      else navigate("/orders?view=" + draftOrderId);
+    }
+  };
+
+  const showWizard = wizard === "open" || shouldOpen;
+  const missingCompletion =
+    mode === "service" && typeof completed !== "boolean" && !showWizard;
+  const waiting = entering || !mode || (missingCompletion && isFetching);
+  const showPlaceholder = useDelayedFlag(waiting, 200);
+  if (waiting) {
+    if (!showPlaceholder) return null;
+    return (
+      <Card role="status" className="space-y-4">
+        <p className="text-sm text-content-secondary">{t("common.loading")}</p>
+        <Skeleton className="h-8 w-40 motion-reduce:animate-none" />
+        <Skeleton className="h-32 w-full motion-reduce:animate-none" />
+      </Card>
+    );
+  }
+  if (missingCompletion) {
+    return (
+      <div role="alert" className="flex items-center gap-3">
+        {t("common.loadError")}
+        <Button variant="outline" onClick={() => void refetch()}>
+          {t("common.retry")}
+        </Button>
+      </div>
+    );
+  }
+  if (mode === "service" && !showWizard)
+    return <ServiceRedirect draftOrderId={draftId} />;
+
+  return (
+    <>
+      {mode === "goods" && <ShopDashboard />}
+      <OnboardingModal open={showWizard} onComplete={handleOnboardingComplete} />
+    </>
+  );
+}
+
+const ShopDashboard = () => {
   const { t } = useTranslation();
   const { user } = useAuth();
   const queryClient = useQueryClient();
@@ -61,51 +176,9 @@ export const DashboardHomePage = () => {
   const hasProfit = hasAnalytics && plan.allows("profit");
   const hasStockInsights = hasAnalytics && plan.allows("stockInsights");
 
-  // Onboarding
-  const { data: onboardingStatus } = useQuery({
-    queryKey: ["onboarding-status"],
-    queryFn: () => settingsApi.getOnboardingStatus(),
-  });
-
-  const [showOnboarding, setShowOnboarding] = useState(false);
-
-  useEffect(() => {
-    const payload = onboardingStatus?.data;
-    const normalized =
-      payload && typeof payload === "object" && "data" in payload
-        ? (payload as Record<string, unknown>).data
-        : payload;
-    const completed = (normalized as { completed?: boolean } | undefined)
-      ?.completed;
-    if (completed === false) {
-      setShowOnboarding(true);
-    }
-  }, [onboardingStatus]);
-
-  const navigate = useNavigate();
-  const handleOnboardingComplete = ({ draftOrderId }: { draftOrderId?: string }) => {
-    setShowOnboarding(false);
-    // The wizard created data behind the dashboard's back; without this the cards
-    // keep showing the zeros fetched before it ran until a full reload.
-    for (const queryKey of [
-      ["onboarding-status"],
-      ["companyInfo"],
-      ["products"],
-      ["recipients"],
-      ["subscription", "status"],
-      ["settings"],
-    ]) {
-      queryClient.invalidateQueries({ queryKey });
-    }
-    if (draftOrderId) {
-      void invalidateOrderDependentQueries(queryClient);
-      navigate("/orders?view=" + draftOrderId);
-    }
-  };
-
   const { data: productsData, isLoading: productsLoading, isError: productsDataFailed, refetch: refetchProducts } = useQuery({
-    queryKey: ["products"],
-    queryFn: () => productsApi.getAll({ limit: 5 }),
+    queryKey: ["products", "dashboard", "goods"],
+    queryFn: () => productsApi.getAll(LATEST_GOODS),
   });
 
   const { data: recipientsData, isLoading: recipientsLoading, isError: recipientsDataFailed, refetch: refetchRecipients } = useQuery({
@@ -460,11 +533,6 @@ export const DashboardHomePage = () => {
           />
         </div>
       </Card>
-
-      <OnboardingModal
-        open={showOnboarding}
-        onComplete={handleOnboardingComplete}
-      />
     </div>
   );
 };
