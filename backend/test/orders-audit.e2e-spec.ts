@@ -9,7 +9,7 @@ import { SettingsService } from "../src/modules/settings/services/settings.servi
 import { Order } from "../src/modules/orders/entities/order.entity";
 import { OrderItem } from "../src/modules/orders/entities/order-item.entity";
 import { IdempotencyKey } from "../src/modules/orders/entities/idempotency-key.entity";
-import { Product } from "../src/modules/products/entities/product.entity";
+import { Currency, Product } from "../src/modules/products/entities/product.entity";
 import { Recipient } from "../src/modules/recipients/entities/recipient.entity";
 import { User } from "../src/modules/users/entities/user.entity";
 import { SubscriptionService } from "../src/modules/subscription/subscription.service";
@@ -57,13 +57,6 @@ describeIsolatedPostgres(
         extra: { max: 12, options: "-c statement_timeout=10000" },
       });
       await db.initialize();
-      // Enable currency fixtures only in this suite-owned database.
-      await db.query(
-        `ALTER TYPE products_currency_enum ADD VALUE IF NOT EXISTS 'USD'`,
-      );
-      await db.query(
-        `ALTER TYPE products_currency_enum ADD VALUE IF NOT EXISTS 'EUR'`,
-      );
       const subscription = new SubscriptionService(
         db.getRepository(UserSubscription),
         db.getRepository(Product),
@@ -120,15 +113,16 @@ describeIsolatedPostgres(
         .save({ name: "Audit recipient", user_id: user.id });
     });
 
-    async function product(currency = "UAH", quantity = 10): Promise<Product> {
+    async function product(): Promise<Product> {
       return db.getRepository(Product).save(
         db.getRepository(Product).create({
           name: randomUUID(),
           user_id: user.id,
           purchase_price_cents: 100,
           sale_price_cents: 500,
-          quantity,
-          currency: currency as Product["currency"],
+          quantity: 10,
+          kind: "goods",
+          currency: Currency.UAH,
         }),
       );
     }
@@ -225,62 +219,45 @@ describeIsolatedPostgres(
       },
     );
 
-    it.each(["create", "update"])(
-      "12: %s rejects mixed USD/EUR with no stock or order changes",
-      async (method) => {
-        const a = await product("USD");
-        const b = await product("EUR");
-        const order = await create(a);
-        const items = [
-          { productId: a.id, qty: 1 },
-          { productId: b.id, qty: 1 },
-        ];
-        const request =
-          method === "create"
-            ? service.create({ recipientId: recipient.id, items }, user)
-            : service.update(order.id, { items }, user);
-        await expect(request).rejects.toMatchObject({
-          statusCode: 400,
-          errorCode: "VALIDATION_ERROR",
-        });
-        expect(await stock(a)).toBe(8);
-        expect(await stock(b)).toBe(10);
-        expect((await service.findOne(order.id, user)).total_cents).toBe(1000);
-      },
-    );
+    it("12: PostgreSQL rejects foreign currency for stocked goods", async () => {
+      const item = await product();
+      for (const currency of ["USD", "EUR"]) {
+        await expect(
+          db.query("UPDATE products SET currency = $1 WHERE id = $2", [currency, item.id]),
+        ).rejects.toMatchObject({ code: "22P02" });
+      }
+      expect(await stock(item)).toBe(10);
+    });
 
-    it.each(["USD", "EUR"])(
-      "12/5: preserves explicit zero prices and consistent %s subtotal on create/update",
-      async (currency) => {
-        const a = await product(currency);
-        const b = await product(currency);
-        const items = [
-          { productId: a.id, qty: 2, unitPriceCents: 0 },
-          { productId: b.id, qty: 3, unitPriceCents: 700 },
-        ];
-        const response = await service.create(
-          { recipientId: recipient.id, items },
-          user,
-        );
-        expect(response.data).toMatchObject({
-          currency,
-          subtotal_cents: 2100,
-          total_cents: 2100,
-        });
-        const updated = await service.update(
-          response.data.id,
-          { items: [{ productId: a.id, qty: 1, unitPriceCents: 0 }] },
-          user,
-        );
-        expect(updated).toMatchObject({
-          currency,
-          subtotal_cents: 0,
-          total_cents: 0,
-        });
-        expect(updated.items[0].unit_price_cents).toBe(0);
-        expect(await stock(b)).toBe(10);
-      },
-    );
+    it("12/5: preserves zero prices and consistent UAH subtotals on create/update", async () => {
+      const a = await product();
+      const b = await product();
+      const items = [
+        { productId: a.id, qty: 2, unitPriceCents: 0 },
+        { productId: b.id, qty: 3, unitPriceCents: 700 },
+      ];
+      const response = await service.create(
+        { recipientId: recipient.id, items },
+        user,
+      );
+      expect(response.data).toMatchObject({
+        currency: Currency.UAH,
+        subtotal_cents: 2100,
+        total_cents: 2100,
+      });
+      const updated = await service.update(
+        response.data.id,
+        { items: [{ productId: a.id, qty: 1, unitPriceCents: 0 }] },
+        user,
+      );
+      expect(updated).toMatchObject({
+        currency: Currency.UAH,
+        subtotal_cents: 0,
+        total_cents: 0,
+      });
+      expect(updated.items[0].unit_price_cents).toBe(0);
+      expect(await stock(b)).toBe(10);
+    });
 
     it("7: overlapping single deletes restore stock once and have one winner", async () => {
       const p = await product();

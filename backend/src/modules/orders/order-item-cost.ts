@@ -7,8 +7,9 @@ import { OrderItem } from "./entities/order-item.entity";
  * rather than guessed, so profit never treats it as a real number.
  */
 export function snapshotCost(
-  product: Pick<Product, "purchase_price_cents">,
+  product: Pick<Product, "kind" | "purchase_price_cents">,
 ): number | null {
+  if (product.kind === "service") return null;
   const cost = product.purchase_price_cents;
   return Number.isInteger(cost) && cost >= 0 ? cost : null;
 }
@@ -22,8 +23,9 @@ export function snapshotCost(
 export function draftLineCost(
   previous: Pick<OrderItem, "qty" | "unit_cost_cents"> | undefined,
   qty: number,
-  product: Pick<Product, "purchase_price_cents">,
+  product: Pick<Product, "kind" | "purchase_price_cents">,
 ): number | null {
+  if (product.kind === "service") return null;
   return previous && previous.qty === qty
     ? previous.unit_cost_cents
     : snapshotCost(product);

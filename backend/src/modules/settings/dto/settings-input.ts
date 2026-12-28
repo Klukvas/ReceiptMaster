@@ -47,7 +47,18 @@ const vatId = z
   )
   .optional();
 
+const businessMode = z.enum(["goods", "service"]);
+
+export const onboardingStatus = z.object({
+  completed: z.boolean(),
+  businessMode,
+});
+
 export const settingsInput = {
+  businessMode: z.object({ businessMode }).strict(),
+  onboardingComplete: z
+    .object({ businessMode: businessMode.optional() })
+    .strict(),
   template: z.object({
     templateId: z
       .string()

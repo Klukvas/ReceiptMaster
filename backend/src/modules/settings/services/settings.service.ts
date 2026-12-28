@@ -3,7 +3,7 @@ import { DocumentConfigService } from "./document-config.service";
 import { Injectable } from "@nestjs/common";
 import { InjectRepository } from "@nestjs/typeorm";
 import { Repository } from "typeorm";
-import { UserSettings } from "../entities/user-settings.entity";
+import { BusinessMode, UserSettings } from "../entities/user-settings.entity";
 import { CacheService } from "../../../common/services/cache.service";
 import { assertPlanFeature } from "../../subscription/plan-access";
 import {
@@ -17,6 +17,7 @@ const SETTINGS_CACHE_TTL = 3600; // 1 hour
 // so they bypass the legacy document-config patch path.
 const NON_DOCUMENT_KEYS: ReadonlySet<string> = new Set([
   "onboardingCompleted",
+  "businessMode",
   "autoGenerateReceipt",
 ]);
 
@@ -71,20 +72,6 @@ export class SettingsService {
     return settings;
   }
 
-  /**
-   * Get existing settings for a user, or create a new empty record.
-   * Always fetches from DB to avoid mutating cached objects.
-   */
-  private async getOrCreateSettings(userId: string): Promise<UserSettings> {
-    const existing = await this.userSettingsRepository.findOne({
-      where: { userId },
-    });
-    if (existing) return existing;
-
-    const created = this.userSettingsRepository.create({ userId });
-    return this.userSettingsRepository.save(created);
-  }
-
   // PostgreSQL ON CONFLICT updates only the supplied columns. Independent settings
   // saves cannot write an older SELECT snapshot over another setting.
   // `requisites` ride along with a document patch inside its transaction and lock, but
@@ -99,6 +86,22 @@ export class SettingsService {
       !Object.keys(updates).every((key) => NON_DOCUMENT_KEYS.has(key))
     ) {
       await this.documents.patchLegacy(userId, updates, requisites);
+    } else if (
+      updates.businessMode !== undefined ||
+      updates.onboardingCompleted !== undefined
+    ) {
+      // Share DocumentConfigService.lock's transaction lock so a first mode
+      // save cannot insert between its settings lookup and company save.
+      await this.userSettingsRepository.manager.transaction(async (manager) => {
+        await manager.query(
+          "SELECT pg_advisory_xact_lock(hashtextextended($1, 1))",
+          [userId],
+        );
+        await manager.getRepository(UserSettings).upsert(
+          { ...updates, ...requisites, userId },
+          ["userId"],
+        );
+      });
     } else {
       await this.userSettingsRepository.upsert(
         { ...updates, ...requisites, userId },
@@ -136,17 +139,7 @@ export class SettingsService {
     userId: string,
     updates: Partial<UserSettings>,
   ): Promise<UserSettings> {
-    if (
-      this.documents &&
-      !Object.keys(updates).every((key) => NON_DOCUMENT_KEYS.has(key))
-    ) {
-      await this.documents.patchLegacy(userId, updates);
-    } else {
-      await this.userSettingsRepository.upsert({ ...updates, userId }, [
-        "userId",
-      ]);
-    }
-    await this.invalidateCache(userId);
+    await this.patchSettings(userId, updates);
     return this.userSettingsRepository.findOneOrFail({ where: { userId } });
   }
 
@@ -259,15 +252,34 @@ export class SettingsService {
     await this.patchSettings(userId, companyFields, requisites);
   }
 
-  async getOnboardingStatus(userId: string): Promise<{ completed: boolean }> {
-    const settings = await this.getOrCreateSettings(userId);
-    return { completed: settings.onboardingCompleted };
+  async getOnboardingStatus(
+    userId: string,
+  ): Promise<{ completed: boolean; businessMode: BusinessMode }> {
+    const settings = await this.userSettingsRepository.findOne({
+      where: { userId },
+      select: { onboardingCompleted: true, businessMode: true },
+    });
+    return {
+      completed: settings?.onboardingCompleted ?? false,
+      businessMode: settings?.businessMode ?? "goods",
+    };
   }
 
-  async completeOnboarding(userId: string): Promise<void> {
+  async completeOnboarding(
+    userId: string,
+    businessMode?: BusinessMode,
+  ): Promise<void> {
     await this.patchSettings(userId, {
       onboardingCompleted: true,
+      ...(businessMode !== undefined && { businessMode }),
     });
+  }
+
+  async setBusinessMode(
+    userId: string,
+    businessMode: BusinessMode,
+  ): Promise<void> {
+    await this.patchSettings(userId, { businessMode });
   }
 
   async getAutoGenerateReceipt(userId: string): Promise<boolean> {

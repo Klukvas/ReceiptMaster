@@ -418,6 +418,7 @@ describe("TelegramService", () => {
                   id: "p1",
                   name: "Widget",
                   sale_price_cents: 1000,
+                  kind: "goods",
                   purchase_price_cents: 400,
                   quantity: 10,
                   currency: "UAH",
@@ -464,6 +465,7 @@ describe("TelegramService", () => {
       expect(createdItems).toEqual([
         expect.objectContaining({
           unit_price_cents: 1000,
+          kind: "goods",
           unit_cost_cents: 400,
         }),
       ]);
@@ -500,7 +502,7 @@ describe("TelegramService", () => {
       ).rejects.toThrow();
     });
 
-    it("should throw if products have mixed currencies", async () => {
+    it("rejects a checkout with inconsistent currency data", async () => {
       dataSource.transaction.mockImplementation(async (cb: any) => {
         const mockRepo = (entity: any) => {
           if (entity.name === "Recipient" || entity === "Recipient") {
@@ -519,7 +521,7 @@ describe("TelegramService", () => {
                 },
                 {
                   id: "p2",
-                  currency: "USD",
+                  currency: undefined, // Simulate a malformed row outside the UAH enum.
                   sale_price_cents: 200,
                   quantity: 10,
                 },
@@ -638,6 +640,20 @@ describe("TelegramService", () => {
       );
     });
 
+    it("restricts the locked checkout lookup to the owner's goods", async () => {
+      const { repos } = runInTransaction({ id: "rec-1" });
+      repos.Product.find.mockResolvedValue([]);
+      await expect(service.createOrderFromTelegram(dto)).rejects.toMatchObject({
+        errorCode: "PRODUCT_NOT_FOUND",
+      });
+      expect(repos.Product.find).toHaveBeenCalledWith({
+        where: { id: expect.anything(), user_id: ownerId, kind: "goods" },
+        lock: { mode: "pessimistic_write" },
+      });
+      expect(repos.Product.save).not.toHaveBeenCalled();
+      expect(repos.Order.save).not.toHaveBeenCalled();
+    });
+
     it("creates neither a recipient nor an order once the monthly quota is used up", async () => {
       const { repos } = runInTransaction(null);
       subscriptionService.assertCanCreateOrderInTx.mockRejectedValue(
@@ -719,6 +735,11 @@ describe("TelegramService", () => {
             data: "confirm_order",
           },
         } as any);
+        expect(productsRepo.find).toHaveBeenCalledWith(
+          expect.objectContaining({
+            where: expect.objectContaining({ kind: "goods" }),
+          }),
+        );
 
         const sentTexts = mockHttpPost.mock.calls
           .filter(([path]) => path === "/sendMessage")
@@ -777,6 +798,11 @@ describe("TelegramService", () => {
           from: { id: 1, is_bot: false },
         },
       } as any);
+      expect(productsRepo.find).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: expect.objectContaining({ kind: "goods" }),
+        }),
+      );
 
       expect(httpMock.post).toHaveBeenCalled();
     });
@@ -992,6 +1018,11 @@ describe("TelegramService", () => {
           data: "add_product_p1",
         },
       } as any);
+      expect(productsRepo.findOne).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: expect.objectContaining({ kind: "goods" }),
+        }),
+      );
 
       expect(httpMock.post).toHaveBeenCalled();
     });
@@ -1237,6 +1268,11 @@ describe("TelegramService", () => {
           from: { id: 1, is_bot: false },
         },
       } as any);
+      expect(productsRepo.findOne).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: expect.objectContaining({ kind: "goods" }),
+        }),
+      );
 
       expect(httpMock.post).toHaveBeenCalled();
       expect(cacheService.set).toHaveBeenCalled();
@@ -1373,6 +1409,11 @@ describe("TelegramService", () => {
           from: { id: 1, is_bot: false },
         },
       } as any);
+      expect(productsRepo.find).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: expect.objectContaining({ kind: "goods" }),
+        }),
+      );
 
       expect(httpMock.post).toHaveBeenCalled();
       expect(cacheService.set).toHaveBeenCalled();

@@ -24,7 +24,7 @@ import {
 import { ProductsService } from "./products.service";
 import { CreateProductDto } from "./dto/create-product.dto";
 import { UpdateProductDto } from "./dto/update-product.dto";
-import { PaginationDto } from "../../common/dto/pagination.dto";
+import { ProductListDto } from "./dto/product-list.dto";
 import { PaginatedProductResponse } from "../../common/dto/paginated-response.dto";
 import { JwtAuthGuard } from "../../modules/users/guards/jwt-auth.guard";
 import { User } from "../users/entities/user.entity";
@@ -45,7 +45,11 @@ export class ProductsController {
   constructor(private readonly productsService: ProductsService) {}
 
   @Post()
-  @ApiOperation({ summary: "Создать товар" })
+  @ApiOperation({
+    summary: "Create goods or a service",
+    description:
+      "Defaults to goods, which require quantity and purchase_price_cents. Services use UAH, ignore both stock fields and reject supplier_id.",
+  })
   @ApiResponse({
     status: 201,
     description:
@@ -85,7 +89,7 @@ export class ProductsController {
     description: "Список товаров получен",
     type: PaginatedProductResponse,
   })
-  findAll(@Query() pagination: PaginationDto, @Request() req: { user: User }) {
+  findAll(@Query() pagination: ProductListDto, @Request() req: { user: User }) {
     return this.productsService.findAll(pagination, req.user);
   }
 
@@ -160,7 +164,7 @@ export class ProductsController {
   })
   @ApiFailureResponses({
     402: "supplier_id changed to another supplier on a plan without suppliers (PLAN_FEATURE_RESTRICTED, `feature: suppliers`); the unchanged id and null are accepted",
-    400: "quantity sent without expectedQuantity or vice versa (VALIDATION_ERROR), or an invalid body",
+    400: "Immutable kind, stock/cost/supplier fields on a service, missing quantity precondition or invalid body",
     404: "Товар не найден (PRODUCT_NOT_FOUND), or supplier_id is not one of the user's suppliers (SUPPLIER_NOT_FOUND); supplier_id null unlinks",
     409: "Stock no longer equals expectedQuantity; nothing was saved (PRODUCT_QUANTITY_CONFLICT), or another live product already has the new name (PRODUCT_ALREADY_EXISTS)",
   })

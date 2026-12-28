@@ -361,7 +361,11 @@ export class TelegramService {
       // Only load products belonging to the bot owner
       const productIds = dto.items.map((i) => i.productId);
       const products = await manager.getRepository(Product).find({
-        where: { id: In(productIds), user_id: this.botOwnerUserId },
+        where: {
+          id: In(productIds),
+          user_id: this.botOwnerUserId,
+          kind: "goods",
+        },
         lock: { mode: "pessimistic_write" },
       });
       if (products.length !== productIds.length) {
@@ -414,6 +418,7 @@ export class TelegramService {
           order_id: savedOrder.id,
           product_id: p.id,
           product_name: p.name,
+          kind: p.kind,
           unit_price_cents: p.sale_price_cents,
           unit_cost_cents: snapshotCost(p),
           qty: it.qty,
@@ -624,7 +629,11 @@ export class TelegramService {
     // Batch load all products at once instead of N+1 queries
     const productIds = session.cart.items.map((item) => item.productId);
     const products = await this.productsRepo.find({
-      where: { id: In(productIds), user_id: this.botOwnerUserId },
+      where: {
+        id: In(productIds),
+        user_id: this.botOwnerUserId,
+        kind: "goods",
+      },
     });
     const productMap = new Map(products.map((p) => [p.id, p]));
 
@@ -726,7 +735,11 @@ export class TelegramService {
 
       // Get product information (only from bot owner's products)
       const product = await this.productsRepo.findOne({
-        where: { id: productId, user_id: this.botOwnerUserId },
+        where: {
+          id: productId,
+          user_id: this.botOwnerUserId,
+          kind: "goods",
+        },
       });
 
       if (!product) {
@@ -814,7 +827,11 @@ export class TelegramService {
     try {
       // Get product information (only from bot owner's products)
       const product = await this.productsRepo.findOne({
-        where: { id: session.pendingProductId, user_id: this.botOwnerUserId },
+        where: {
+          id: session.pendingProductId,
+          user_id: this.botOwnerUserId,
+          kind: "goods",
+        },
       });
 
       if (!product) {
@@ -953,7 +970,11 @@ export class TelegramService {
       // Batch load all products at once to check availability
       const confirmProductIds = session.cart.items.map((i) => i.productId);
       const confirmProducts = await this.productsRepo.find({
-        where: { id: In(confirmProductIds), user_id: this.botOwnerUserId },
+        where: {
+          id: In(confirmProductIds),
+          user_id: this.botOwnerUserId,
+          kind: "goods",
+        },
       });
       const confirmProductMap = new Map(confirmProducts.map((p) => [p.id, p]));
 
@@ -1064,7 +1085,11 @@ export class TelegramService {
       // Get products belonging to the bot owner
       const products = await this.productsRepo.find({
         order: { name: "ASC" },
-        where: { quantity: MoreThan(0), user_id: this.botOwnerUserId },
+        where: {
+          quantity: MoreThan(0),
+          user_id: this.botOwnerUserId,
+          kind: "goods",
+        },
       });
 
       if (products.length === 0) {

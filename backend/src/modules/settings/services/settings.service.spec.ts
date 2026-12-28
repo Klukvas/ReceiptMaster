@@ -7,6 +7,7 @@ import { CacheService } from "../../../common/services/cache.service";
 describe("SettingsService", () => {
   let service: SettingsService;
   let settingsRepo: any;
+  let settingsTx: { query: jest.Mock; upsert: jest.Mock };
   // The subscription row the plan check reads; null is an account without one (free).
   let subscription: { plan: string } | null;
 
@@ -31,8 +32,20 @@ describe("SettingsService", () => {
 
   beforeEach(async () => {
     subscription = { plan: "business" };
+    settingsTx = { query: jest.fn(), upsert: jest.fn() };
     settingsRepo = {
-      manager: { findOne: jest.fn(() => Promise.resolve(subscription)) },
+      manager: {
+        findOne: jest.fn(() => Promise.resolve(subscription)),
+        transaction: jest.fn((work) =>
+          work({
+            query: settingsTx.query,
+            getRepository: (entity) => {
+              expect(entity).toBe(UserSettings);
+              return settingsTx;
+            },
+          }),
+        ),
+      },
       findOne: jest.fn(),
       findOneOrFail: jest.fn().mockResolvedValue(mockSettings),
       upsert: jest.fn().mockResolvedValue({}),
@@ -406,11 +419,12 @@ describe("SettingsService", () => {
       settingsRepo.findOne.mockResolvedValue({
         ...mockSettings,
         onboardingCompleted: true,
+        businessMode: "service",
       });
 
       const result = await service.getOnboardingStatus("user-1");
 
-      expect(result).toEqual({ completed: true });
+      expect(result).toEqual({ completed: true, businessMode: "service" });
     });
 
     it("should return completed: false when onboarding is not done", async () => {
@@ -421,17 +435,62 @@ describe("SettingsService", () => {
 
       const result = await service.getOnboardingStatus("user-1");
 
-      expect(result).toEqual({ completed: false });
+      expect(result).toEqual({ completed: false, businessMode: "goods" });
     });
   });
 
+  it("switches mode without touching onboarding or document settings", async () => {
+    const documents = { patchLegacy: jest.fn() };
+    const cache = { del: jest.fn() };
+    const account = new SettingsService(settingsRepo, cache as any, documents as any);
+    await account.setBusinessMode("user-1", "service");
+    expect(settingsTx.upsert).toHaveBeenCalledWith(
+      { userId: "user-1", businessMode: "service" },
+      ["userId"],
+    );
+    expect(documents.patchLegacy).not.toHaveBeenCalled();
+    expect(cache.del).toHaveBeenCalledWith("settings:user-1");
+  });
+
+  it("locks the tenant before every mode upsert on the transaction connection", async () => {
+    await service.setBusinessMode("user-1", "service");
+    await service.completeOnboarding("user-2", "goods");
+    await service.updateUserSettings("user-3", { businessMode: "service" });
+
+    expect(settingsRepo.upsert).not.toHaveBeenCalled();
+    expect(settingsRepo.manager.transaction).toHaveBeenCalledTimes(3);
+    expect(settingsTx.upsert).toHaveBeenCalledTimes(3);
+    for (const [index, userId] of ["user-1", "user-2", "user-3"].entries()) {
+      expect(settingsTx.query).toHaveBeenNthCalledWith(
+        index + 1,
+        "SELECT pg_advisory_xact_lock(hashtextextended($1, 1))",
+        [userId],
+      );
+      expect(settingsTx.query.mock.invocationCallOrder[index]).toBeLessThan(
+        settingsTx.upsert.mock.invocationCallOrder[index],
+      );
+    }
+  });
+
   describe("completeOnboarding", () => {
+    it("writes the preference with completion and omits it on legacy retries", async () => {
+      await service.completeOnboarding("user-1", "service");
+      await service.completeOnboarding("user-1");
+      expect(settingsTx.upsert.mock.calls).toEqual([
+        [
+          { userId: "user-1", onboardingCompleted: true, businessMode: "service" },
+          ["userId"],
+        ],
+        [{ userId: "user-1", onboardingCompleted: true }, ["userId"]],
+      ]);
+    });
+
     it("should save onboardingCompleted as true", async () => {
       settingsRepo.findOne.mockResolvedValue({ ...mockSettings });
 
       await service.completeOnboarding("user-1");
 
-      expect(settingsRepo.upsert).toHaveBeenCalledWith(
+      expect(settingsTx.upsert).toHaveBeenCalledWith(
         expect.objectContaining({ onboardingCompleted: true }),
         ["userId"],
       );

@@ -1,10 +1,18 @@
 import { Optional } from "@nestjs/common";
 import { DocumentConfigService } from "./services/document-config.service";
 import { DocumentAssetsService } from "./services/document-assets.service";
-import { parseSettingsInput, settingsInput } from "./dto/settings-input";
+import {
+  onboardingStatus,
+  parseSettingsInput,
+  settingsInput,
+} from "./dto/settings-input";
+import { zodToOpenApi } from "../../openapi/zod-openapi";
+import { Throttle } from "@nestjs/throttler";
+import { UserThrottlerGuard } from "../../common/guards/user-throttler.guard";
 import {
   Controller,
   Post,
+  Put,
   UseInterceptors,
   UploadedFile,
   Get,
@@ -15,6 +23,7 @@ import {
   Logger,
 } from "@nestjs/common";
 import {
+  ApiBody,
   ApiTags,
   ApiBearerAuth,
   ApiOperation,
@@ -202,15 +211,56 @@ export class SettingsController {
   }
 
   @Get("onboarding-status")
+  @ApiResponse({
+    status: 200,
+    schema: {
+      type: "object",
+      required: ["data"],
+      properties: { data: zodToOpenApi(onboardingStatus) },
+    },
+  })
   async getOnboardingStatus(@Request() req: { user: User }) {
     const status = await this.settingsService.getOnboardingStatus(req.user.id);
     return { data: status };
   }
 
   @Post("onboarding-complete")
-  async completeOnboarding(@Request() req: { user: User }) {
-    await this.settingsService.completeOnboarding(req.user.id);
+  @UseGuards(UserThrottlerGuard)
+  @Throttle({ default: { ttl: 60_000, limit: 10 } })
+  @ApiBody({
+    required: false,
+    schema: zodToOpenApi(settingsInput.onboardingComplete),
+  })
+  @ApiFailureResponses({ 400: "Invalid business mode", 429: "Rate limited" })
+  async completeOnboarding(
+    @Request() req: { user: User },
+    @Body() body: unknown = {},
+  ) {
+    const input = parseSettingsInput(settingsInput.onboardingComplete, body);
+    await this.settingsService.completeOnboarding(
+      req.user.id,
+      input.businessMode,
+    );
     return { data: { completed: true } };
+  }
+
+  @Put("business-mode")
+  @UseGuards(UserThrottlerGuard)
+  @Throttle({ default: { ttl: 60_000, limit: 10 } })
+  @ApiOperation({ summary: "Change the catalog and navigation preference" })
+  @ApiBody({ schema: zodToOpenApi(settingsInput.businessMode) })
+  @ApiResponse({
+    status: 200,
+    schema: zodToOpenApi(settingsInput.businessMode),
+  })
+  @ApiFailureResponses({ 400: "Invalid business mode", 429: "Rate limited" })
+  async updateBusinessMode(
+    @Request() req: { user: User },
+    @Body() body: unknown,
+  ) {
+    const input = parseSettingsInput(settingsInput.businessMode, body);
+    await this.settingsService.setBusinessMode(req.user.id, input.businessMode);
+    return input;
   }
 
   @Get("auto-receipt")
