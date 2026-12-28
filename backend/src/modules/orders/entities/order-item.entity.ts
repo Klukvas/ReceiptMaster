@@ -7,12 +7,14 @@ import {
   Index,
   Check,
 } from "typeorm";
+import { PRODUCT_KINDS, ProductKind } from "../../products/product-kind";
 import { ApiHideProperty, ApiProperty } from "@nestjs/swagger";
 import { Order } from "./order.entity";
 import { Product } from "../../products/entities/product.entity";
 import { User } from "../../users/entities/user.entity";
 
 @Entity("order_items")
+@Check("CHK_order_items_kind", `"kind" IN ('goods', 'service')`)
 @Check(
   "CHK_order_items_unit_cost_non_negative",
   `"unit_cost_cents" IS NULL OR "unit_cost_cents" >= 0`,
@@ -27,6 +29,10 @@ export class OrderItem {
   @ApiProperty()
   @PrimaryGeneratedColumn("uuid")
   id: string;
+
+  @ApiProperty({ enum: [...PRODUCT_KINDS] })
+  @Column({ type: "text", default: "goods", update: false })
+  kind: ProductKind;
 
   @ApiProperty()
   @Column({ type: "uuid" })

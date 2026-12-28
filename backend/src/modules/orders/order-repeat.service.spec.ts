@@ -22,8 +22,8 @@ describe("OrderRepeatService", () => {
     recipient_id: "rec-1",
     status: OrderStatus.CANCELLED,
     items: [
-      { product_id: "p-1", qty: 3, unit_price_cents: 700 },
-      { product_id: "p-2", qty: 1, unit_price_cents: 100 },
+      { kind: "goods", product_id: "p-1", qty: 3, unit_price_cents: 700 },
+      { kind: "goods", product_id: "p-2", qty: 1, unit_price_cents: 100 },
     ],
   };
   const created = { id: "new-1", status: OrderStatus.CONFIRMED };
@@ -54,8 +54,8 @@ describe("OrderRepeatService", () => {
       find: jest.fn(async () => {
         calls.push("lock products");
         return [
-          { id: "p-1", quantity: 1 },
-          { id: "p-2", quantity: 4 },
+          { id: "p-1", kind: "goods", quantity: 1 },
+          { id: "p-2", kind: "goods", quantity: 4 },
         ];
       }),
       increment: jest.fn(),
@@ -180,7 +180,7 @@ describe("OrderRepeatService", () => {
     expect(manager.increment).toHaveBeenCalledTimes(1);
     expect(manager.increment).toHaveBeenCalledWith(
       Product,
-      { id: "p-1", user_id: "user-1" },
+      { id: "p-1", user_id: "user-1", kind: "goods" },
       "quantity",
       2,
     );
@@ -197,6 +197,26 @@ describe("OrderRepeatService", () => {
         sourceOrderId: "src-1",
       },
     });
+  });
+
+  it("skips the stock lock, top-up and audit for service-only repeats", async () => {
+    manager.findOne.mockImplementation(async (entity: unknown) =>
+      entity === Order
+        ? {
+            ...source,
+            items: source.items.map((item) => ({ ...item, kind: "service" })),
+          }
+        : null,
+    );
+    await service.repeat(
+      "src-1",
+      { confirm: true, topUpShortfall: true },
+      user,
+      KEY,
+    );
+    expect(calls).toEqual(["create", "confirm"]);
+    expect(manager.increment).not.toHaveBeenCalled();
+    expect(manager.insert).not.toHaveBeenCalledWith(AuditLog, expect.anything());
   });
 
   it("answers 404 for an order the tenant does not own, creating nothing", async () => {
@@ -225,7 +245,9 @@ describe("OrderRepeatService", () => {
       topUpShortfall: true,
     };
     manager.findOne.mockImplementation(async (entity: unknown) =>
-      entity === IdempotencyKey ? storedKey(payload, created) : null,
+      entity === IdempotencyKey
+        ? storedKey(payload, { ...created, items: [{ product_id: "p-1" }] })
+        : null,
     );
 
     const outcome = await service.repeat(
@@ -236,7 +258,10 @@ describe("OrderRepeatService", () => {
     );
 
     expect(outcome.replayed).toBe(true);
-    expect(outcome.response.order).toEqual(created);
+    expect(outcome.response.order).toEqual({
+      ...created,
+      items: [{ product_id: "p-1", kind: "goods" }],
+    });
     expect(ordersService.createInTransaction).not.toHaveBeenCalled();
     expect(manager.increment).not.toHaveBeenCalled();
     expect(cache.delByPattern).not.toHaveBeenCalled();

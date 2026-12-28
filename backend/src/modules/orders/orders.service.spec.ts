@@ -68,7 +68,11 @@ describe("OrdersService", () => {
       createQueryBuilder: jest.fn().mockReturnValue(mockQueryBuilder),
     };
 
-    orderItemsRepo = {};
+    orderItemsRepo = {
+      find: jest.fn().mockResolvedValue(
+        ["order-1", "o1", "o2"].map((order_id) => ({ order_id })),
+      ),
+    };
     idempotencyKeyRepo = {};
     productsRepo = {};
     recipientsRepo = {};
@@ -373,6 +377,27 @@ describe("OrdersService", () => {
       expect(receiptsService.generateReceipt).not.toHaveBeenCalled();
     });
 
+    it("queues only orders containing goods in an uppercase UUID batch", async () => {
+      const serviceOnly = "af52a342-94ba-4f34-9517-4e424f296760";
+      const mixed = "bd108ed6-5ce1-4032-8b09-75c70267c973";
+      settingsService.getAutoGenerateReceipt.mockResolvedValue(true);
+      orderItemsRepo.find.mockResolvedValue([{ order_id: mixed }]);
+      approveDrafts([serviceOnly, mixed]);
+
+      await service.approveBatch(
+        [serviceOnly.toUpperCase(), mixed.toUpperCase()],
+        mockUser,
+      );
+
+      expect(orderItemsRepo.find).toHaveBeenCalledWith({
+        select: { order_id: true },
+        where: { user_id: mockUser.id, kind: "goods", order_id: expect.anything() },
+      });
+      expect(receiptsService.generateReceipt.mock.calls).toEqual([
+        [mixed, mockUser],
+      ]);
+    });
+
     it("queues a receipt for every approved order and survives one failure", async () => {
       settingsService.getAutoGenerateReceipt.mockResolvedValue(true);
       receiptsService.generateReceipt
@@ -380,7 +405,7 @@ describe("OrdersService", () => {
         .mockResolvedValueOnce({});
       approveDrafts(["o1", "o2"]);
 
-      const result = await service.approveBatch(["o1", "o2", "o1"], mockUser);
+      const result = await service.approveBatch(["o1", "o2", "O1"], mockUser);
 
       expect(result.approved).toBe(2);
       expect(receiptsService.generateReceipt.mock.calls).toEqual([
@@ -527,6 +552,7 @@ describe("OrdersService", () => {
             {
               id: "prod-1",
               user_id: "user-1",
+              kind: "goods",
               sale_price_cents: 1000,
               quantity: 50,
               currency: "UAH",
@@ -572,6 +598,7 @@ describe("OrdersService", () => {
       const manager = createManager({
         id: "prod-1",
         user_id: "user-1",
+        kind: "goods",
         sale_price_cents: 2_000_000_000,
         quantity: 50,
         currency: "UAH",
@@ -595,6 +622,7 @@ describe("OrdersService", () => {
       const manager = createManager({
         id: "prod-1",
         user_id: "user-1",
+        kind: "goods",
         sale_price_cents: 100,
         quantity: 5,
         currency: "UAH",
@@ -632,11 +660,48 @@ describe("OrdersService", () => {
     const widget = {
       id: "prod-1",
       user_id: "user-1",
+      kind: "goods",
       sale_price_cents: 1000,
       quantity: 3,
       currency: "UAH",
       name: "Widget",
     };
+
+    it("freezes service kind without saving the product", async () => {
+      const manager = repeatManager({ ...widget, kind: "service", quantity: 0 });
+      await service.createInTransaction(
+        manager as any,
+        { recipientId: "rec-1", items: [{ productId: widget.id, qty: 3 }] },
+        mockUser,
+      );
+      expect(manager.save).toHaveBeenCalledWith(
+        OrderItem,
+        expect.objectContaining({ kind: "service", unit_cost_cents: null, qty: 3 }),
+      );
+      expect(manager.save).not.toHaveBeenCalledWith(Product, expect.anything());
+    });
+
+    it("rejects inconsistent currencies before reserving any goods", async () => {
+      const manager = repeatManager(widget);
+      manager.find.mockResolvedValue([
+        widget,
+        { ...widget, id: "prod-2", currency: "invalid" },
+      ]);
+      await expect(
+        service.createInTransaction(
+          manager as any,
+          {
+            recipientId: "rec-1",
+            items: [
+              { productId: widget.id, qty: 1 },
+              { productId: "prod-2", qty: 1 },
+            ],
+          },
+          mockUser,
+        ),
+      ).rejects.toMatchObject({ errorCode: "VALIDATION_ERROR" });
+      expect(manager.save).not.toHaveBeenCalled();
+    });
 
     it("createInTransaction writes through the caller's manager, keeping the given line price", async () => {
       const manager = repeatManager(widget);
@@ -778,6 +843,48 @@ describe("OrdersService", () => {
   });
 
   describe("update", () => {
+    it("scopes draft replacement to the tenant and saves only restored goods", async () => {
+      const manager = {
+        findOne: jest.fn().mockResolvedValue({ ...mockOrder }),
+        find: jest.fn()
+          .mockResolvedValueOnce([
+            { kind: "goods", product_id: "g", qty: 2 },
+            { kind: "service", product_id: "s", qty: 2 },
+          ])
+          .mockResolvedValueOnce([
+            { kind: "goods", id: "g", quantity: 5, user_id: mockUser.id },
+            {
+              kind: "service",
+              id: "s",
+              quantity: 0,
+              user_id: mockUser.id,
+              currency: "UAH",
+              sale_price_cents: 100,
+            },
+          ]),
+        delete: jest.fn(),
+        create: jest.fn((_, fields) => fields),
+        save: jest.fn(),
+      };
+      dataSource.transaction.mockImplementation((cb: any) => cb(manager));
+      await service.update(
+        "order-1",
+        { items: [{ productId: "s", qty: 4 }] },
+        mockUser,
+      );
+      expect(manager.delete).toHaveBeenCalledWith(OrderItem, {
+        order_id: "order-1",
+        user_id: mockUser.id,
+      });
+      expect(manager.save).toHaveBeenCalledWith(Product, [
+        expect.objectContaining({ id: "g", quantity: 7 }),
+      ]);
+      expect(manager.save).toHaveBeenCalledWith(
+        OrderItem,
+        expect.objectContaining({ kind: "service", unit_cost_cents: null }),
+      );
+    });
+
     it("should update order with new items", async () => {
       dataSource.transaction.mockImplementation(async (cb: any) => {
         const manager = {
@@ -795,13 +902,14 @@ describe("OrdersService", () => {
             }),
           find: jest
             .fn()
-            .mockResolvedValueOnce([{ product_id: "prod-1", qty: 2 }]) // existing items
+            .mockResolvedValueOnce([{ kind: "goods", product_id: "prod-1", qty: 2 }]) // existing items
             .mockResolvedValueOnce([
               {
                 id: "prod-1",
                 user_id: "user-1",
                 name: "Old Product",
                 quantity: 5,
+                kind: "goods",
                 sale_price_cents: 1000,
                 currency: "UAH",
               },
@@ -810,6 +918,7 @@ describe("OrdersService", () => {
                 user_id: "user-1",
                 name: "New Product",
                 quantity: 10,
+                kind: "goods",
                 sale_price_cents: 2000,
                 currency: "UAH",
               },
@@ -938,6 +1047,7 @@ describe("OrdersService", () => {
                 user_id: "other-user",
                 name: "Product",
                 quantity: 10,
+                kind: "goods",
                 sale_price_cents: 1000,
                 currency: "UAH",
               },
@@ -975,6 +1085,7 @@ describe("OrdersService", () => {
               user_id: "user-1",
               name: "Product",
               quantity: 10,
+              kind: "goods",
               sale_price_cents: 1000,
               currency: "UAH",
             },
@@ -1019,6 +1130,7 @@ describe("OrdersService", () => {
                 user_id: "user-1",
                 name: "Product",
                 quantity: 1,
+                kind: "goods",
                 sale_price_cents: 1000,
                 currency: "UAH",
               },
@@ -1038,20 +1150,24 @@ describe("OrdersService", () => {
   });
 
   describe("remove", () => {
-    it("should soft delete order and restore quantities", async () => {
-      dataSource.transaction.mockImplementation(async (cb: any) => {
-        const manager = {
-          find: jest.fn().mockResolvedValue([{ product_id: "prod-1", qty: 2 }]),
-          findOne: jest.fn().mockResolvedValue({ ...mockOrder }),
-          save: jest.fn(),
-          softDelete: jest.fn(),
-          increment: jest.fn().mockResolvedValue({ affected: 1 }),
-        };
-        return cb(manager);
-      });
+    it("restores only the goods of a mixed order", async () => {
+      const manager = {
+        find: jest.fn().mockResolvedValue([
+          { kind: "goods", product_id: "prod-1", qty: 2 },
+          { kind: "service", product_id: "prod-2", qty: 4 },
+        ]),
+        findOne: jest.fn().mockResolvedValue({ ...mockOrder }),
+        softDelete: jest.fn(),
+        increment: jest.fn().mockResolvedValue({ affected: 1 }),
+      };
+      dataSource.transaction.mockImplementation((cb: any) => cb(manager));
 
       await service.remove("order-1", mockUser);
-      expect(dataSource.transaction).toHaveBeenCalled();
+
+      expect(manager.increment.mock.calls).toEqual([
+        [Product, { id: "prod-1", user_id: mockUser.id, kind: "goods" }, "quantity", 2],
+      ]);
+      expect(manager.softDelete).toHaveBeenCalled();
     });
 
     it("revokes the public links of the order's documents in the same transaction", async () => {
@@ -1078,7 +1194,7 @@ describe("OrdersService", () => {
     it("should handle product not found during removal", async () => {
       dataSource.transaction.mockImplementation(async (cb: any) => {
         const manager = {
-          find: jest.fn().mockResolvedValue([{ product_id: "prod-1", qty: 2 }]),
+          find: jest.fn().mockResolvedValue([{ kind: "goods", product_id: "prod-1", qty: 2 }]),
           findOne: jest.fn().mockResolvedValue({ ...mockOrder }),
           save: jest.fn(),
           softDelete: jest.fn(),
@@ -1117,27 +1233,26 @@ describe("OrdersService", () => {
     });
 
     it("should delete batch and restore quantities", async () => {
-      dataSource.transaction.mockImplementation(async (cb: any) => {
-        const manager = {
-          query: jest.fn(),
-          find: jest
-            .fn()
-            .mockResolvedValueOnce([{ id: "o1" }, { id: "o2" }]) // orders
-            .mockResolvedValueOnce([{ product_id: "p1", qty: 1 }]) // items for o1
-            .mockResolvedValueOnce([{ product_id: "p2", qty: 2 }]), // items for o2
-          findOne: jest.fn().mockResolvedValue({
-            id: "p1",
-            quantity: 5,
-          }),
-          save: jest.fn(),
-          softDelete: jest.fn(),
-          increment: jest.fn(),
-        };
-        return cb(manager);
-      });
+      const manager = {
+        query: jest.fn(),
+        find: jest
+          .fn()
+          .mockResolvedValueOnce([{ id: "o1" }, { id: "o2" }])
+          .mockResolvedValueOnce([
+            { kind: "goods", product_id: "p1", qty: 1 },
+            { kind: "service", product_id: "p2", qty: 2 },
+            { kind: "goods", product_id: "p1", qty: 3 },
+          ]),
+        softDelete: jest.fn(),
+        increment: jest.fn(),
+      };
+      dataSource.transaction.mockImplementation((cb: any) => cb(manager));
 
       const result = await service.deleteBatch(["o1", "o2"], mockUser);
 
+      expect(manager.increment.mock.calls).toEqual([
+        [Product, { id: "p1", user_id: mockUser.id, kind: "goods" }, "quantity", 4],
+      ]);
       expect(result.deleted).toBe(2);
       expect(cacheService.delByPattern).toHaveBeenCalled();
       expect(receiptsService.revokePublicLinksForOrders).toHaveBeenCalledWith(
@@ -1204,6 +1319,7 @@ describe("OrdersService", () => {
             {
               id: "p1",
               user_id: "user-1",
+              kind: "goods",
               sale_price_cents: 1000,
               quantity: 50,
               currency: "UAH",
@@ -1239,6 +1355,7 @@ describe("OrdersService", () => {
             {
               id: "p1",
               user_id: "user-1",
+              kind: "goods",
               sale_price_cents: 1000,
               quantity: 0, // no stock
               currency: "UAH",
@@ -1307,6 +1424,7 @@ describe("OrdersService", () => {
             {
               id: "p1",
               user_id: "user-1",
+              kind: "goods",
               sale_price_cents: 1000,
               quantity: 50,
               currency: "UAH",
