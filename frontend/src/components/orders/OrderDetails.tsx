@@ -1,3 +1,5 @@
+import { useCatalogMode } from "../products/useCatalogMode";
+import { isServiceOrder } from "../products/item-kind";
 import { useState } from"react";
 import {
  Copy,
@@ -57,6 +59,7 @@ export const OrderDetails = ({
 }: OrderDetailsProps) => {
  const { t } = useTranslation();
  const [idCopied, setIdCopied] = useState(false);
+ const canRepeat = useCatalogMode() === "goods" || isServiceOrder(order);
  const [isRepeating, setIsRepeating] = useState(false);
 
  const copyOrderId = async () => {
@@ -66,7 +69,7 @@ export const OrderDetails = ({
  };
 
  // A voided waybill is final in the backend, so only "none" or "failed" may be generated.
- const canGenerateWaybill = canCreate(order,"waybill");
+ const canGenerateWaybill = !isServiceOrder(order) && canCreate(order,"waybill");
 
  // Initials for avatar
  const initials = order.recipient?.name
@@ -341,11 +344,10 @@ export const OrderDetails = ({
  </Button>
  )}
 
- {/* Any order can be copied for this month */}
- <Button size="sm" variant="outline" onClick={() => setIsRepeating(true)}>
+ {canRepeat && <Button size="sm" variant="outline" onClick={() => setIsRepeating(true)}>
  <Repeat className="w-3.5 h-3.5 mr-1.5" />
  {t("repeatOrder.menuItem")}
- </Button>
+ </Button>}
 
  {/* Always show close */}
  <Button size="sm" variant="secondary" onClick={onClose}>

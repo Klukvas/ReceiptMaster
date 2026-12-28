@@ -5,14 +5,16 @@
 //  - a stock shortfall offers a pre-checked "add M and repeat" (sent as topUpShortfall); unticked,
 //    the repeat is blocked;
 //  - on a plan without acts, the act row is locked and no act is requested; its link promises the
-//    trial only when the status says one is available, otherwise it offers the upgrade to Start;
+//    trial only when the status says one is available, otherwise it offers Start only with checkout;
 //  - a refused act (422) still lands on the new order and says what failed;
 //  - "Repeat last month" picks the newest order that is not cancelled;
 //  - node-only: the previous-month period and the shortfall sums of `repeat-order.ts`.
 
+import { QueryClient, QueryObserver } from "@tanstack/react-query";
+import { documentHandlers, listedDocument } from "./support/document-mocks.mjs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { BASE_URL, createState, installApiMocks, withPage } from "./support/harness.mjs";
+import { BASE_URL, createState, enableBilling, installApiMocks, withPage } from "./support/harness.mjs";
 import { Results, waitFor } from "./support/runner.mjs";
 import { PRODUCTS, makeOrder, subscriptionStatusFor } from "./support/fixtures.mjs";
 import { loadTsModule } from "./support/transpile.mjs";
@@ -55,11 +57,13 @@ const setup = async (
     stock = STOCKED.quantity,
     plan = "business",
     trial = null,
+    billing = false,
     failAct = false,
     orders = [sourceOrder],
   } = {},
 ) => {
   const seen = { repeats: [], documents: [] };
+  if (billing) await enableBilling(page);
   const state = createState(orders);
   state.handlers.push(async (route, request, json) => {
     const answer = async (body, status = 200) => {
@@ -67,6 +71,8 @@ const setup = async (
       return true;
     };
     const { path, method } = request;
+    if (path === "/settings/onboarding-status") return answer({ completed: true, businessMode: "goods" });
+    if (path === "/billing/config") return answer({ billingEnabled: billing });
     if (path === "/subscription/status") return answer({ ...subscriptionStatusFor(plan), trial });
     if (path === `/products/${STOCKED.id}` && method === "GET")
       return answer({ ...STOCKED, quantity: stock });
@@ -86,6 +92,7 @@ const setup = async (
     }
     return false;
   });
+  state.handlers.push(...documentHandlers({ designId: "thermal" }));
   await installApiMocks(page, state);
   return { seen, state };
 };
@@ -98,7 +105,222 @@ const openRepeatFromRow = async (page) => {
   return dialog;
 };
 
-const checkHelpers = (results) => {
+// Observe the same subscription cache as the dashboard, including background
+// failures where React Query retains old data. No browser timing assumptions.
+async function checkPlanRefresh(results, load) {
+  const key = ["subscription", "status"];
+  const cache = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: 300000 } } });
+  let observer, unsubscribe, rejectRefresh;
+  let getStatus = () => new Promise((_, reject) => { rejectRefresh = reject; });
+  const { useIssuePlan } = load("components/orders/useIssuePlan", {
+    "@tanstack/react-query": {
+      useQueryClient: () => cache,
+      useQuery: options => {
+        if (options.queryKey[0] !== "subscription") return { data: cache.getQueryData(options.queryKey) };
+        if (!observer) {
+          observer = new QueryObserver(cache, options);
+          unsubscribe = observer.subscribe(() => {});
+        } else observer.setOptions(options);
+        return observer.getCurrentResult();
+      },
+    },
+    "../../lib/api-errors": { httpStatusOf: error => error.status },
+    "../../hooks/useSubscriptionRefresh": { SUBSCRIPTION_STATUS_KEY: key },
+    "../../lib/subscriptionApi": { subscriptionApi: { getStatus: () => getStatus() }, isDocumentTypeAllowed: () => true },
+  });
+  const review = () => useIssuePlan({ refresh: true });
+  const blocked = plan => !plan.allowed.invoice && !plan.allowed.act;
+  try {
+    results.check("absent status cannot authorize issuance", blocked(useIssuePlan({ enabled: false })));
+    cache.setQueryData(key, { plan: "free" });
+    const waiting = review();
+    results.check("cached Free cannot select invoice-only during an upgrade refresh",
+      blocked(waiting) && waiting.isLoading);
+    const sent = [];
+    const submit = (plan, type) => plan.runWithPlan(type, async status => sent.push(status.plan + ":" + type));
+    const pending = submit(waiting, "invoice");
+    rejectRefresh(new Error("offline"));
+    await pending;
+    results.check("failure while awaiting a refresh never falls back to cached data", !sent.length);
+    await waitFor(() => observer.getCurrentResult().isError);
+    const failed = review();
+    results.check("a failed refresh blocks cached entitlements and offers retry",
+      blocked(failed) && !failed.isLoading && failed.status.plan === "free");
+    getStatus = async () => ({ plan: "pro", paidPlan: "free" });
+    failed.retry();
+    await waitFor(() => observer.getCurrentResult().isSuccess);
+    const trial = review();
+    results.check("retry uses the trial's effective plan", trial.allowed.act && trial.isCurrent());
+    getStatus = async () => ({ plan: "free" });
+    const refresh = cache.refetchQueries({ queryKey: key });
+    results.check("a refresh blocks a stale submit handler before the next render",
+      !trial.isCurrent() && blocked(review()));
+    const invoice = submit(trial, "invoice");
+    const act = submit(trial, "act");
+    results.check("neither request starts while the refresh is pending", !sent.length);
+    await Promise.all([refresh, invoice, act]);
+    results.check("the old handler resumes with only the refreshed permissions", sent.join() === "free:invoice");
+    const free = review();
+    results.check("resolved Free locks only the act", free.allowed.invoice && !free.allowed.act);
+
+    await checkIssuanceRefresh(results, load, review, cache, key, get => { getStatus = get; });
+  } finally {
+    unsubscribe?.();
+    cache.clear();
+  }
+}
+
+function issuanceModule(load) {
+  const types = load("lib/document-types", { "lucide-react": {} });
+  const details = load("lib/document-details", { "./document-types": types, "./document-clock": {} });
+  return load("components/orders/issue-documents", {
+    "../../lib/subscriptionApi": { isTemplateAllowed: () => true },
+    "../../lib/document-types": types,
+    "../../lib/document-details": details,
+  });
+}
+
+async function checkIssuanceRefresh(results, load, review, cache, key, setStatusReader) {
+  const { issueDocuments } = issuanceModule(load);
+  const act = { from: "", to: "", contractRef: "", completionText: "" };
+  const order = { ...sourceOrder, receipts: [] };
+  for (const stage of ["draft", "repeat", "invoice", "retry", "failure", "402"]) {
+    cache.setQueryData(key, { plan: "business" });
+    const { runWithPlan } = review();
+    const writes = [];
+    let release, fail;
+    setStatusReader(() => new Promise((resolve, reject) => { release = resolve; fail = reject; }));
+    const refresh = () => void cache.refetchQueries({ queryKey: key });
+    const source = stage === "repeat" ? {
+      repeat: async () => {
+        writes.push("repeat");
+        refresh(); // useRepeatOrder invalidates the plan as soon as the copy exists.
+        return { order, act };
+      },
+    } : {
+      readDraft: async () => {
+        if (stage === "retry") {
+          refresh();
+          return { ...order, receipts: [listedDocument("a", "act", "failed", { id: order.id })] };
+        }
+        if (stage === "draft" || stage === "failure") refresh();
+        return { ...order, status: "draft" };
+      },
+      confirm: async () => { writes.push("confirm"); return order; },
+      act,
+    };
+    const issuing = issueDocuments({
+      source, runWithPlan,
+      read: async () => order,
+      documents: stage === "retry" ? ["act"] : ["invoice", "act"],
+      templates: { invoice: "standard", act: "standard" },
+      create: async (_, { type }) => {
+        writes.push(type);
+        if (stage === "invoice" && type === "invoice") refresh();
+        if (stage === "402" && type === "act") throw Object.assign(new Error(), { status: 402 });
+        return {};
+      },
+    });
+    if (stage === "402") {
+      const result = await issuing;
+      results.check("402 locks the act even when the cached plan still permits it",
+        result.blocked === "act" && !result.failure && !review().allowed.act && review().allowed.invoice);
+      continue;
+    }
+    // Let all continuations run, leaving only the status request unresolved.
+    await new Promise(resolve => setImmediate(resolve));
+    const before = { repeat: "repeat", invoice: "confirm,invoice" }[stage] ?? "";
+    results.check(stage + " waits for the in-flight status request", writes.join() === before);
+    if (stage === "failure") fail(new Error("offline"));
+    else release({ plan: "free" });
+    const result = await issuing;
+    const expected = { repeat: "repeat,invoice", retry: "", failure: "" }[stage] ?? "confirm,invoice";
+    results.check(stage + " respects the refresh without duplicate writes",
+      writes.join() === expected && (stage === "failure" ? !result && blockedPlan() : result.blocked === "act"));
+  }
+  function blockedPlan() {
+    const plan = review();
+    return !plan.resolved && !plan.isLoading;
+  }
+}
+
+async function checkIssuance(results, load) {
+  const id = SOURCE_ID;
+  const confirmed = { ...sourceOrder, receipts: [] };
+  const draft = { ...confirmed, status: "draft" };
+  const { issueDocuments, confirmDraft } = issuanceModule(load);
+  let confirms = 0;
+  const lost = async () => {
+    confirms++;
+    throw new Error("already confirmed");
+  };
+  const read = async () => confirmed;
+  const reconciled = await confirmDraft(draft, lost, read);
+  await confirmDraft(reconciled, lost, read);
+  results.check("an ambiguous confirmation is settled once", confirms === 1 && reconciled === confirmed);
+  const requests = [];
+  const issue = () =>
+    issueDocuments({
+      runWithPlan: (_, send) => send({ plan: "business" }),
+      source: {
+        readDraft: read,
+        confirm: lost,
+        act: { from: "", to: "", contractRef: "C1", completionText: "" },
+      },
+      read,
+      documents: ["invoice", "act"],
+      templates: { invoice: "standard", act: "classic" },
+      create: async (_, body) => {
+        requests.push(body);
+        if (body.type === "invoice") {
+          confirmed.receipts.push(listedDocument("i", "invoice", "processing", { id }));
+          throw new Error("dropped");
+        }
+        if (requests.length === 2) throw new Error("refused");
+        return {};
+      },
+    });
+  const result = await issue();
+  results.check(
+    "a dropped invoice is reconciled before the refused act",
+    result.failure?.type === "act" &&
+      requests[1]?.details.contractRef === "C1" &&
+      requests[1]?.overrides.templateId === "classic",
+  );
+  await issue();
+  confirmed.receipts.push(listedDocument("a", "act", "failed", { id }));
+  await issue();
+  results.check(
+    "only missing or failed documents are retried, frozen details for a failed row",
+    requests.map(({ type }) => type).join() === "invoice,act,act,act" &&
+      JSON.stringify(requests.at(-1)) === '{"type":"act","details":{}}',
+  );
+}
+
+export const checkHelpers = async (results) => {
+  const load = (name, stubs) => loadTsModule(new URL("../src/" + name + ".ts", import.meta.url), stubs);
+  const types = load("lib/document-types", { "lucide-react": {} });
+  const kind = load("components/products/item-kind");
+  const confirmed = { ...sourceOrder, items: sourceOrder.items.map(item => ({ ...item, kind: "service" })) };
+  const { orderTargets } = load("components/orders/order-targets", {
+    "../../lib/document-types": types,
+    "../products/item-kind": kind,
+  });
+  const targets = orderTargets(confirmed);
+  results.check(
+    "service orders do not suggest waybills or goods returns",
+    targets.includes("invoice") && !targets.includes("waybill") && !targets.includes("return_note"),
+  );
+  const mixed = { ...confirmed, items: [...confirmed.items, ...sourceOrder.items] };
+  results.check(
+    "mixed orders keep goods targets",
+    !kind.isServiceOrder(mixed) &&
+      orderTargets(mixed).includes("waybill") &&
+      orderTargets(mixed).includes("return_note"),
+  );
+  await checkPlanRefresh(results, load);
+  await checkIssuance(results, load);
+
   results.check(
     "the previous month of a January day is December of the year before",
     JSON.stringify(helpers.previousMonthOf("2027-01-15")) ===
@@ -108,6 +330,8 @@ const checkHelpers = (results) => {
     "a leap February ends on the 29th",
     helpers.previousMonthOf("2028-03-01").to === "2028-02-29",
   );
+  results.check("a zero-stock service never needs a top-up",
+    helpers.stockShortfalls([{ kind: "service", product_id: "s", qty: 5 }], new Map([["s", 0]])).length === 0);
   const shortfalls = helpers.stockShortfalls(
     [
       { product_id: "p1", product_name: "Hosting", qty: 2 },
@@ -129,7 +353,7 @@ const checkHelpers = (results) => {
 
 export const run = async () => {
   const results = new Results("order repeat");
-  checkHelpers(results);
+  await checkHelpers(results);
 
   await withPage(VIEWPORT, async (page) => {
     page.setDefaultTimeout(6000);
@@ -163,6 +387,7 @@ export const run = async () => {
     results.check(
       "the invoice is issued first, then the act with the contract and the period",
       isInvoice(seen.documents[0]) &&
+        seen.documents.every((body) => body.includes('"templateId":"standard"')) &&
         isAct(seen.documents[1]) &&
         seen.documents[1].includes("Contract 12") &&
         seen.documents[1].includes(from) &&
@@ -234,7 +459,7 @@ export const run = async () => {
   ]) {
     await withPage(VIEWPORT, async (page) => {
       page.setDefaultTimeout(6000);
-      await setup(page, { plan: "free", trial });
+      await setup(page, { plan: "free", trial, billing: true });
       if ((subscriptionStatusFor("free").limits.allowedDocumentTypes ?? []).includes("act")) return;
       const dialog = await openRepeatFromRow(page);
       const locked = dialog.getByTestId("repeat-locked-act");
@@ -258,7 +483,7 @@ export const run = async () => {
     await page.getByText("The order was created, but the").first().waitFor();
     await waitFor(() => state.requests.includes(`GET /orders/${NEW_ID}`), { label: "new order opened" });
     results.check(
-      "a refused act still lands on the new order, where its card offers Retry",
+      "a refused act still lands on the new order, where it can be created",
       seen.documents.length === 2 && isAct(seen.documents[1]),
       seen.documents.join(" | "),
     );

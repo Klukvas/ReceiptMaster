@@ -1,3 +1,9 @@
+import { createItem } from "../products/create-item";
+import { ServiceWizard } from "./ServiceWizard";
+import { readSession, saveSession, completeSetup } from "./setup-session";
+import { StaleCreateNotice } from "./StaleCreateNotice";
+import { findDraftOrder } from "./find-draft-order";
+import type { ItemKind } from "../products/item-kind";
 import { useRef, useState } from "react";
 import { Building2, Palette, Package, Users } from "lucide-react";
 import toast from "react-hot-toast";
@@ -27,6 +33,8 @@ import {
   EMPTY_STEP,
   hasChanges,
   companyStepUpdate,
+  sentRequisitesFor,
+  type SentRequisites,
   ensureDraftOrder,
   orderCreateBody,
   type DraftOrderAttempt,
@@ -38,9 +46,11 @@ import {
   recipientCreateBody,
   recipientUpdate,
   saveEntityStep,
+  StaleCreate,
   type EntityStep,
   type ProductCreateBody,
   type RecipientCreateBody,
+  type StaleTarget,
   type StepStore,
 } from "./onboarding-entities";
 
@@ -60,9 +70,12 @@ type Entities = {
   readonly recipient: EntityStep<Recipient, RecipientCreateBody>;
 };
 
+type Completion = { draftOrderId?: string };
+
 type Notice =
   | { readonly kind: "error"; readonly message: string }
   | { readonly kind: "unconfirmed" }
+  | { readonly kind: "stale"; readonly target: StaleTarget }
   | { readonly kind: "finishFailed" };
 
 /** Stock moved since the step saved the product; nothing in the PATCH applied. */
@@ -86,53 +99,103 @@ export const OnboardingModal = ({ open, onComplete }: OnboardingModalProps) => {
   const { t } = useTranslation();
   const { user } = useAuth();
   const orderSession = user?.id ? "rm.onboarding.order." + user.id : null;
-  const sentRequisites = useRef({ taxId: false, iban: false });
+  const serviceSession = user?.id ? "rm.onboarding.service." + user.id : null;
+  const goodsSession = user?.id ? "rm.onboarding.goods." + user.id : null;
+  const [resume] = useState(() =>
+    readSession<{
+      entities: Entities;
+      productData: ProductData;
+      recipientData: RecipientData;
+      companyData: CompanyData;
+      sentRequisites?: SentRequisites;
+      templateData: TemplateData;
+      currentStep: number;
+      completion?: Completion;
+    }>(goodsSession),
+  );
+  const [path, choosePath] = useState<ItemKind | null>(() =>
+    readSession(serviceSession)
+      ? "service"
+      : resume || readSession(orderSession)
+        ? "goods"
+        : null,
+  );
+  const sentRequisites = useRef(
+    resume?.sentRequisites ?? sentRequisitesFor(resume?.companyData),
+  );
   const orderAttempt = useRef<DraftOrderAttempt | null>(null);
-  const [currentStep, setCurrentStep] = useState(0);
+  const [currentStep, setCurrentStep] = useState(resume?.currentStep ?? 0);
   const [saving, setSaving] = useState(false);
-  const [notice, setNotice] = useState<Notice | null>(null);
+  const completion = useRef(resume?.completion);
+  const [notice, setNotice] = useState<Notice | null>(
+    resume?.completion ? { kind: "finishFailed" } : null,
+  );
   // Hidden for this visit without completing (failed skip, or X / Escape / backdrop / Back);
   // offered again on the next visit.
   const [isDismissed, setIsDismissed] = useState(false);
   // Single flight: every action that talks to the server, and closing, waits for it.
   const inFlight = useRef(false);
   // A ref, not state: a click right after a save must see the saved id.
-  const entities = useRef<Entities>({
-    product: EMPTY_STEP,
-    recipient: EMPTY_STEP,
-  });
+  const entities = useRef<Entities>(
+    resume?.entities ?? {
+      product: EMPTY_STEP,
+      recipient: EMPTY_STEP,
+    },
+  );
 
-  const [companyData, setCompanyData] = useState<CompanyData>({
-    companyName: "",
-    companyEmail: "",
-    companyPhone: "",
-    companyAddress: "",
-    companyTaxId: "",
-    companyIban: "",
-  });
+  const [companyData, setCompanyData] = useState<CompanyData>(
+    resume?.companyData ?? {
+      companyName: "",
+      companyEmail: "",
+      companyPhone: "",
+      companyAddress: "",
+      companyTaxId: "",
+      companyIban: "",
+    },
+  );
 
-  const [templateData, setTemplateData] = useState<TemplateData>({
-    templateId: "standard",
-    templateLanguage: "en",
-  });
+  const [templateData, setTemplateData] = useState<TemplateData>(
+    resume?.templateData ?? {
+      templateId: "standard",
+      templateLanguage: "en",
+    },
+  );
 
-  const [productData, setProductData] = useState<ProductData>({
-    name: "",
-    purchase_price: "",
-    sale_price: "",
-    quantity: "",
-  });
+  const [productData, setProductData] = useState<ProductData>(
+    resume?.productData ?? {
+      name: "",
+      purchase_price: "",
+      sale_price: "",
+      quantity: "",
+    },
+  );
 
-  const [recipientData, setRecipientData] = useState<RecipientData>({
-    name: "",
-    email: "",
-    phone: "",
-  });
+  const [recipientData, setRecipientData] = useState<RecipientData>(
+    resume?.recipientData ?? {
+      name: "",
+      email: "",
+      phone: "",
+    },
+  );
+
+  const remember = (step = currentStep) => {
+    saveSession(goodsSession, {
+      entities: entities.current,
+      productData,
+      recipientData,
+      companyData,
+      sentRequisites: sentRequisites.current,
+      templateData,
+      currentStep: step,
+      completion: completion.current,
+    });
+  };
 
   const productStore: StepStore<Product, ProductCreateBody> = {
     get: () => entities.current.product,
     set: (product) => {
       entities.current = { ...entities.current, product };
+      remember();
     },
   };
 
@@ -140,6 +203,7 @@ export const OnboardingModal = ({ open, onComplete }: OnboardingModalProps) => {
     get: () => entities.current.recipient,
     set: (recipient) => {
       entities.current = { ...entities.current, recipient };
+      remember();
     },
   };
 
@@ -167,7 +231,7 @@ export const OnboardingModal = ({ open, onComplete }: OnboardingModalProps) => {
       }
       // The server's stock becomes the baseline; saving again overwrites it knowingly.
       const { data: fresh } = await productsApi.getById(id);
-      productStore.set({ ...productStore.get(), saved: fresh });
+      productStore.set({ id, saved: fresh, status: "saved" });
       if (!hasChanges(productUpdate(fresh, productData))) return fresh;
       throw new StockConflict(
         fresh.quantity,
@@ -181,8 +245,8 @@ export const OnboardingModal = ({ open, onComplete }: OnboardingModalProps) => {
       const update = companyStepUpdate(companyData, sentRequisites.current);
       if (!hasChanges(update)) return;
       // Remember even an unanswered write: the server may have applied it.
-      if (update.companyTaxId) sentRequisites.current.taxId = true;
-      if (update.companyIban) sentRequisites.current.iban = true;
+      sentRequisites.current = sentRequisitesFor(update, sentRequisites.current);
+      if (sentRequisites.current.taxId || sentRequisites.current.iban) remember();
       await settingsApi.updateCompanyInfo(update);
     }
 
@@ -193,20 +257,21 @@ export const OnboardingModal = ({ open, onComplete }: OnboardingModalProps) => {
 
     if (step === 2) {
       await saveEntityStep(productStore, {
+        target: "product",
         isSkipped: isBlank(productData.name),
         body: () => productCreateBody(productData),
-        update: (saved) => productUpdate(saved, productData),
-        sendCreate: async ({ body, key }) =>
-          (await productsApi.create(body, { idempotencyKey: key })).data,
+        update: (saved, fields) => productUpdate(saved, productData, fields),
+        sendCreate: async ({ body, key }) => (await createItem(body, key)).data,
         sendUpdate: sendProductUpdate,
       });
     }
 
     if (step === 3) {
       await saveEntityStep(recipientStore, {
+        target: "recipient",
         isSkipped: isBlank(recipientData.name),
         body: () => recipientCreateBody(recipientData),
-        update: (saved) => recipientUpdate(saved, recipientData),
+        update: (saved, fields) => recipientUpdate(saved, recipientData, fields),
         sendCreate: async ({ body, key }) =>
           (await recipientsApi.create(body, { idempotencyKey: key })).data,
         sendUpdate: async (id, update) =>
@@ -225,13 +290,29 @@ export const OnboardingModal = ({ open, onComplete }: OnboardingModalProps) => {
         }),
       };
     }
+    if (error instanceof StaleCreate)
+      return { kind: "stale", target: error.target };
     if (isUnconfirmedFailure(error)) return { kind: "unconfirmed" };
     return { kind: "error", message: parseApiError(error).message };
+  };
+
+  const finishGoods = async (result: Completion) => {
+    try {
+      await completeSetup("goods");
+    } catch (error) {
+      console.warn("Completing onboarding failed", error);
+      setNotice({ kind: "finishFailed" });
+      return;
+    }
+    saveSession(goodsSession, null);
+    if (orderSession) storeDraftOrderAttempt(orderSession, null);
+    onComplete(result);
   };
 
   const handleNext = () =>
     runExclusive(async () => {
       setNotice(null);
+      if (completion.current) return finishGoods(completion.current);
       try {
         await saveStep(currentStep);
       } catch (error) {
@@ -241,6 +322,12 @@ export const OnboardingModal = ({ open, onComplete }: OnboardingModalProps) => {
       }
 
       if (currentStep < TOTAL_STEPS - 1) {
+        if (
+          entities.current.product.id ||
+          sentRequisites.current.taxId ||
+          sentRequisites.current.iban
+        )
+          remember(currentStep + 1);
         setCurrentStep(currentStep + 1);
         return;
       }
@@ -250,28 +337,45 @@ export const OnboardingModal = ({ open, onComplete }: OnboardingModalProps) => {
         recipientData.name.trim() ? recipientStore.get().saved : undefined,
       );
       const attempt = await ensureDraftOrder(
-        orderSession, orderAttempt.current, body,
-        async ({ body, key }) => (await ordersApi.create(body, { idempotencyKey: key })).data.id,
+        orderSession,
+        orderAttempt.current,
+        body,
+        async ({ body, key }) =>
+          (await ordersApi.create(body, { idempotencyKey: key })).data.id,
         () => toast.error(t("onboarding.draftOrderFailed")),
+        undefined,
+        undefined,
+        findDraftOrder,
       );
       orderAttempt.current = attempt;
+      if (attempt?.stale) {
+        setNotice({ kind: "stale", target: "order" });
+        return;
+      }
       if (attempt && !attempt.id && !attempt.refused) {
         setNotice({ kind: "unconfirmed" });
         return;
       }
-      try {
-        await settingsApi.completeOnboarding();
-      } catch (error) {
-        console.warn("Completing onboarding failed", error);
-        setNotice({ kind: "finishFailed" });
-        return;
-      }
-      if (orderSession) storeDraftOrderAttempt(orderSession, null);
-      onComplete({ draftOrderId: attempt?.id });
+      completion.current = { draftOrderId: attempt?.id };
+      remember();
+      await finishGoods(completion.current);
     });
+
+  // Only after the person checked: the next save sends a new create with a new key.
+  const startNew = (target: StaleTarget) => {
+    if (inFlight.current) return;
+    if (target === "product") productStore.set(EMPTY_STEP);
+    if (target === "recipient") recipientStore.set(EMPTY_STEP);
+    if (target === "order") {
+      orderAttempt.current = null;
+      if (orderSession) storeDraftOrderAttempt(orderSession, null);
+    }
+    setNotice(null);
+  };
 
   const handleBack = () => {
     if (inFlight.current || currentStep === 0) return;
+    completion.current = undefined;
     setNotice(null);
     setCurrentStep(currentStep - 1);
   };
@@ -279,13 +383,14 @@ export const OnboardingModal = ({ open, onComplete }: OnboardingModalProps) => {
   const handleSkip = () =>
     runExclusive(async () => {
       try {
-        await settingsApi.completeOnboarding();
+        await completeSetup("goods");
       } catch (error) {
         console.warn("Skipping onboarding failed", error);
         setIsDismissed(true);
         toast.error(t("onboarding.skipFailed"));
         return;
       }
+      saveSession(goodsSession, null);
       if (orderSession) storeDraftOrderAttempt(orderSession, null);
       onComplete({});
     });
@@ -312,7 +417,10 @@ export const OnboardingModal = ({ open, onComplete }: OnboardingModalProps) => {
         return (
           <FirstRecipientStep
             data={recipientData}
-            onChange={setRecipientData}
+            onChange={(next) => {
+              completion.current = undefined;
+              setRecipientData(next);
+            }}
           />
         );
       default:
@@ -325,6 +433,7 @@ export const OnboardingModal = ({ open, onComplete }: OnboardingModalProps) => {
       case "error":
         return current.message;
       case "unconfirmed":
+      case "stale":
         return t("onboarding.saveUnconfirmed");
       case "finishFailed":
         return t("onboarding.finishFailed");
@@ -332,7 +441,43 @@ export const OnboardingModal = ({ open, onComplete }: OnboardingModalProps) => {
   };
 
   const isVisible = open && !isDismissed;
-  const stepRef = useFocusFirstField<HTMLDivElement>(isVisible, currentStep);
+  const stepRef = useFocusFirstField<HTMLDivElement>(
+    isVisible && path === "goods",
+    currentStep,
+  );
+  if (path === "service")
+    return isVisible ? (
+      <ServiceWizard
+        session={serviceSession}
+        onDismiss={handleDismiss}
+        onChoose={() => {
+          saveSession(serviceSession, null);
+          choosePath(null);
+        }}
+        onComplete={onComplete}
+      />
+    ) : null;
+  if (!path)
+    return (
+      <Modal
+        isOpen={isVisible}
+        onClose={handleDismiss}
+        title={t("services.choose", { defaultValue: "What do you sell?" })}
+      >
+        <div className="grid gap-3 sm:grid-cols-2">
+          <Button className="min-h-11" onClick={() => choosePath("service")}>
+            {t("services.title", { defaultValue: "Services" })}
+          </Button>
+          <Button
+            className="min-h-11"
+            variant="outline"
+            onClick={() => choosePath("goods")}
+          >
+            {t("services.goods", { defaultValue: "Goods" })}
+          </Button>
+        </div>
+      </Modal>
+    );
   const stepTitle = t(`${STEP_TITLE_KEYS[currentStep]}.title`);
   const stepSubtitle = t(`${STEP_TITLE_KEYS[currentStep]}.subtitle`);
 
@@ -386,7 +531,15 @@ export const OnboardingModal = ({ open, onComplete }: OnboardingModalProps) => {
         {renderStep()}
       </div>
 
-      {notice && (
+      {notice?.kind === "stale" && (
+        <StaleCreateNotice
+          target={notice.target}
+          disabled={saving}
+          onStartNew={() => startNew(notice.target)}
+        />
+      )}
+
+      {notice && notice.kind !== "stale" && (
         <div
           role="alert"
           data-testid="onboarding-notice"

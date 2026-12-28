@@ -32,6 +32,7 @@ const installOnboardingBackend = async (page) => {
 
 const openWizard = async (page) => {
   await page.goto(`${BASE_URL}/dashboard`);
+  await page.getByRole("button", { name: "Goods", exact: true }).click();
   const dialog = page.getByRole("dialog");
   await dialog.waitFor();
   return dialog;

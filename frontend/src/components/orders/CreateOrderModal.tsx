@@ -1,3 +1,5 @@
+import { isService } from "../products/item-kind";
+import { useCatalogMode } from "../products/useCatalogMode";
 import { useState, useEffect, useCallback, useRef } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { X, AlertCircle, Plus, Package, User } from "lucide-react";
@@ -49,6 +51,7 @@ export const CreateOrderModal = ({
   // A 402 is explained in the form itself, so the order typed so far is not lost.
   const [planRefusal, setPlanRefusal] = useState<PlanRefusal | null>(null);
   const queryClient = useQueryClient();
+  const services = useCatalogMode() === "service";
   const { t } = useTranslation();
 
   // The error renders at the top of the scrolling body while Submit sits in the footer.
@@ -145,13 +148,13 @@ export const CreateOrderModal = ({
 
     const hasValidItems = items.some((item) => item.productId && item.qty > 0);
     if (!hasValidItems) {
-      newErrors.items = t("orders.addAtLeastOneProduct");
+      newErrors.items = services ? t("services.add", { defaultValue: "Add service" }) : t("orders.addAtLeastOneProduct");
     }
 
     items.forEach((item, index) => {
       if (!item.productId || item.qty <= 0) return;
       const product = getProduct(item.productId);
-      if (product && item.qty > product.quantity) {
+      if (product && !isService(product) && item.qty > product.quantity) {
         newErrors[`item-${index}-qty`] = t("orders.insufficientQuantity", {
           available: product.quantity,
         });
@@ -279,7 +282,7 @@ export const CreateOrderModal = ({
               <div className="flex items-center gap-2 mb-3">
                 <Package className="w-4 h-4 text-content-tertiary" />
                 <label className="text-sm font-medium text-content-secondary">
-                  {t("orders.products")}
+                  {services ? t("services.title", { defaultValue: "Services" }) : t("orders.products")}
                 </label>
               </div>
 
@@ -288,7 +291,7 @@ export const CreateOrderModal = ({
                 <div className="flex flex-col items-center justify-center py-8 rounded-xl border-2 border-dashed border-[var(--color-border)] bg-surface-alt">
                   <Package className="w-8 h-8 text-content-tertiary mb-2" />
                   <p className="text-sm text-content-tertiary text-center max-w-[220px]">
-                    {t("orders.emptyProducts")}
+                    {services ? t("services.add", { defaultValue: "Add service" }) : t("orders.emptyProducts")}
                   </p>
                 </div>
               ) : (
@@ -317,7 +320,7 @@ export const CreateOrderModal = ({
                 className="mt-3 w-full flex items-center justify-center gap-2 py-2.5 rounded-xl border border-dashed border-[var(--color-border)] text-sm font-medium text-content-tertiary hover:text-accent-base hover:border-accent-base hover:bg-[var(--color-accent-light)] transition-colors"
               >
                 <Plus className="w-4 h-4" />
-                {t("orders.addProduct")}
+                {services ? t("services.add", { defaultValue: "Add service" }) : t("orders.addProduct")}
               </button>
 
               {errors.items && (
