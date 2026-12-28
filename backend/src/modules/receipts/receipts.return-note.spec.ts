@@ -40,7 +40,12 @@ const REMAINING = /"qty" - "returned_qty" AS remaining/;
 
 /** In-memory stand-in for the order_items ledger; UPDATEs answer in the driver's `[rows, count]` shape. */
 class FakeLedger {
-  constructor(readonly lines: Map<string, { qty: number; returned: number }>) {}
+  constructor(
+    readonly lines: Map<
+      string,
+      { qty: number; returned: number; kind?: "goods" | "service" }
+    >,
+  ) {}
   readonly statements: string[] = [];
 
   query = jest.fn(async (sql: string, params: unknown[]) => {
@@ -48,7 +53,8 @@ class FakeLedger {
     if (RESERVE.test(sql)) {
       const [id, , , qty] = params as [string, string, string, number];
       const line = this.lines.get(id);
-      if (!line || line.returned + qty > line.qty) return [[], 0];
+      if (!line || line.kind === "service" || line.returned + qty > line.qty)
+        return [[], 0];
       line.returned += qty;
       return [[{ id }], 1];
     }
@@ -62,7 +68,9 @@ class FakeLedger {
     if (REMAINING.test(sql)) {
       const ids = (params as [string, string, string[]])[2];
       return ids
-        .filter((id) => this.lines.has(id))
+        .filter(
+          (id) => this.lines.has(id) && this.lines.get(id).kind !== "service",
+        )
         .map((id) => ({
           id,
           remaining: this.lines.get(id).qty - this.lines.get(id).returned,
@@ -287,6 +295,21 @@ describe("ReceiptsService goods return notes", () => {
       expect(saved).toHaveLength(1);
       expect(nextNumber).toBe(1);
       expect(outbox.dispatch).toHaveBeenCalledTimes(1);
+    });
+
+    it("reserves nothing for a service even if preflight passed", async () => {
+      ledger.lines.set("item-a", { qty: 3, returned: 0, kind: "service" });
+      wireTransaction();
+      await expect(
+        issue([{ orderItemId: "item-a", qty: 1 }]),
+      ).rejects.toMatchObject({ errorCode: "RETURN_QUANTITY_EXCEEDED" });
+      for (const query of [RESERVE, REMAINING]) {
+        expect(ledger.statements.find((sql) => query.test(sql))).toContain(
+          "COALESCE(to_jsonb(order_items)->>'kind', 'goods') = 'goods'",
+        );
+      }
+      expect(ledger.returned("item-a")).toBe(0);
+      expect(saved).toHaveLength(0);
     });
 
     it("walks lines in id order so concurrent notes cannot deadlock", async () => {

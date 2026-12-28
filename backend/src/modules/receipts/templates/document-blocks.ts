@@ -108,6 +108,9 @@ const documentPayment = `{{#if document.payment}}
   {{#if document.payment.bank}}
   <div><span class="doc-label">{{document.labels.bank}}:</span> {{document.payment.bank}}</div>
   {{/if}}
+  {{#if document.payment.swift}}
+  <div><span class="doc-label">SWIFT/BIC:</span> {{document.payment.swift}}</div>
+  {{/if}}
   <div><span class="doc-label">{{document.labels.purpose}}:</span> {{document.payment.purpose}}</div>
 </div>
 {{#if document.payment.qr}}

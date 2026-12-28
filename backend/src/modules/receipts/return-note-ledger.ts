@@ -10,9 +10,13 @@ import {
 import { issueDateIn } from "./frozen-document";
 import type { ReturnLine, ReturnSource } from "./return-note";
 
+// Reading the row as JSON also works before the kind column exists.
+const GOODS_LINE = `COALESCE(to_jsonb(order_items)->>'kind', 'goods') = 'goods'`;
+
 const RESERVE_LINE = `
   UPDATE "order_items" SET "returned_qty" = "returned_qty" + $4
   WHERE "id" = $1 AND "order_id" = $2 AND "user_id" = $3
+    AND ${GOODS_LINE}
     AND "returned_qty"::bigint + $4::bigint <= "qty"
   RETURNING "id"`;
 
@@ -84,7 +88,8 @@ async function remainingByItem(
 ): Promise<Map<string, number>> {
   const rows: Array<{ id: string; remaining: number }> = await manager.query(
     `SELECT "id", "qty" - "returned_qty" AS remaining FROM "order_items"
-     WHERE "order_id" = $1 AND "user_id" = $2 AND "id" = ANY($3::uuid[])`,
+     WHERE "order_id" = $1 AND "user_id" = $2 AND "id" = ANY($3::uuid[])
+       AND ${GOODS_LINE}`,
     [orderId, userId, itemIds],
   );
   return new Map(rows.map((row) => [row.id, Number(row.remaining)]));

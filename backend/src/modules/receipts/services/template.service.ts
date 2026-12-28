@@ -55,6 +55,7 @@ export interface TemplateData {
   // Items
   items: Array<{
     productName: string;
+    itemUnit?: string;
     qty: number;
     unitPrice: string;
     lineTotal: string;

@@ -298,6 +298,12 @@ export async function run() {
             html.includes(`href="${itFop}"`) === path.endsWith("/invoice-fop"),
           );
         if (path === itFop) {
+          results.check(
+            itFop + ": document details claim with billing " + enabled,
+            html.includes(
+              "Збережіть реквізити ФОП один раз. IBAN, банк і SWIFT можна додати до рахунку, а дані підписанта — до акта.",
+            ),
+          );
           const title = html.match(/<title[^>]*>(.*?)<\/title>/)?.[1];
           results.check(
             itFop + ": Ukrainian, self-canonical, no hreflang, own title and h1",
