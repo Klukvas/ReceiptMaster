@@ -6,6 +6,7 @@ import {
   type PaginatedResponse,
   type PaginationParams,
 } from "../lib/api";
+import { useBusinessMode } from "./useBusinessMode";
 
 const PAGE_SIZE = 25;
 
@@ -19,7 +20,9 @@ function useEntityOptions<T extends { id: string }>(
     getById: (id: string) => Promise<{ data: T }>;
   },
   selectedIds: string[],
+  kind?: "goods" | "service",
 ) {
+  const waitingForMode = entity === "products" && !kind;
   const [search, setSearch] = useState("");
   const [debouncedSearch, setDebouncedSearch] = useState("");
   useEffect(() => {
@@ -28,10 +31,12 @@ function useEntityOptions<T extends { id: string }>(
   }, [search]);
 
   const list = useInfiniteQuery({
-    queryKey: [entity, "order-options", debouncedSearch],
+    queryKey: [entity, "order-options", kind, debouncedSearch],
+    enabled: !waitingForMode,
     initialPageParam: 0,
     queryFn: ({ pageParam }) =>
       api.getAll({
+        ...(kind && { kind }),
         limit: PAGE_SIZE,
         offset: pageParam,
         search: debouncedSearch || undefined,
@@ -49,6 +54,7 @@ function useEntityOptions<T extends { id: string }>(
   const pageItems = list.data?.pages.flatMap((page) => page.data.data) ?? [];
   const selected = useQueries({
     queries: [...new Set(selectedIds.filter(Boolean))].map((id) => ({
+      // Hydrate saved lines by ID even when their kind differs from the list.
       queryKey: [entity, "order-option", id],
       queryFn: () => api.getById(id),
       // A visible page already carries the complete record.
@@ -66,7 +72,8 @@ function useEntityOptions<T extends { id: string }>(
       [...pageItems, ...selectedItems].map((item) => [item.id, item]),
     ).values(),
   ];
-  const isSearching = search.trim() !== debouncedSearch || list.isFetching;
+  const isSearching =
+    waitingForMode || search.trim() !== debouncedSearch || list.isFetching;
   return {
     records,
     options: isSearching ? [] : pageItems,
@@ -78,11 +85,13 @@ function useEntityOptions<T extends { id: string }>(
       if (!isSearching) void list.fetchNextPage();
     },
     error: list.error ?? selected.find((result) => result.error)?.error,
-    isHydrating: selected.some((result) => result.isPending),
+    isHydrating: waitingForMode || selected.some((result) => result.isPending),
   };
 }
 
-export const useOrderProducts = (selectedIds: string[] = []) =>
-  useEntityOptions("products", productsApi, selectedIds);
+export const useOrderProducts = (selectedIds: string[] = []) => {
+  const { mode } = useBusinessMode();
+  return useEntityOptions("products", productsApi, selectedIds, mode);
+};
 export const useOrderRecipients = (selectedIds: string[] = []) =>
   useEntityOptions("recipients", recipientsApi, selectedIds);

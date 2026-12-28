@@ -9,6 +9,7 @@ import {
   Loader2,
   AlertTriangle,
 } from "lucide-react";
+import { BusinessModeSetting } from "../components/settings/BusinessModeSetting";
 import { AutoReceiptSetting } from "../components/settings/AutoReceiptSetting";
 import { DocumentsTab } from "../components/settings/DocumentsTab";
 import { tabAfterKey } from "../lib/tab-keys";
@@ -493,7 +494,12 @@ export const SettingsPage = () => {
           <SubscriptionTab isLandingTab={isLandedOnSubscription} />
         )}
 
-        {activeTab === "advanced" && <AutoReceiptSetting />}
+        {activeTab === "advanced" && (
+          <>
+            <BusinessModeSetting />
+            <AutoReceiptSetting />
+          </>
+        )}
       </div>
     </div>
   );
