@@ -1,3 +1,5 @@
+import { isService } from "../products/item-kind";
+import { useCatalogMode } from "../products/useCatalogMode";
 import { useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { X, Trash2, AlertCircle } from "lucide-react";
@@ -41,11 +43,14 @@ export const OrderForm = ({ onClose }: OrderFormProps) => {
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [backendError, setBackendError] = useState<string>("");
   const queryClient = useQueryClient();
+  const mode = useCatalogMode();
+  const services = mode === "service";
   const { t } = useTranslation();
 
   const { data: productsData } = useQuery({
-    queryKey: ["products"],
-    queryFn: () => productsApi.getAll({ limit: 100 }),
+    queryKey: ["products", "order-form", mode],
+    enabled: !!mode,
+    queryFn: () => productsApi.getAll({ limit: 100, ...(services && { kind: "service" }) }),
   });
 
   const { data: recipientsData } = useQuery({
@@ -96,13 +101,13 @@ export const OrderForm = ({ onClose }: OrderFormProps) => {
     // Products validation
     const validItems = items.filter((item) => item.productId && item.qty > 0);
     if (validItems.length === 0) {
-      newErrors.items = t("orders.addAtLeastOneProduct");
+      newErrors.items = services ? t("services.add", { defaultValue: "Add service" }) : t("orders.addAtLeastOneProduct");
     }
 
     // Quantity validation for each product
     validItems.forEach((item, index) => {
       const product = getProduct(item.productId);
-      if (product && item.qty > product.quantity) {
+      if (product && !isService(product) && item.qty > product.quantity) {
         newErrors[`item-${index}-qty`] = t("orders.insufficientQuantity", {
           available: product.quantity,
         });
@@ -203,7 +208,7 @@ export const OrderForm = ({ onClose }: OrderFormProps) => {
           <div>
             <div className="flex items-center justify-between mb-2">
               <label className="block text-sm font-medium text-content-secondary">
-                {t("orders.products")}
+                {services ? t("services.title", { defaultValue: "Services" }) : t("orders.products")}
               </label>
               <Button type="button" size="sm" onClick={addItem}>
                 {t("common.add")}
@@ -214,7 +219,7 @@ export const OrderForm = ({ onClose }: OrderFormProps) => {
               {items.map((item, index) => {
                 const product = getProduct(item.productId);
                 const availableQty = product?.quantity || 0;
-                const isOutOfStock = product && item.qty > availableQty;
+                const isOutOfStock = product && !isService(product) && item.qty > availableQty;
 
                 return (
                   <div
@@ -228,7 +233,7 @@ export const OrderForm = ({ onClose }: OrderFormProps) => {
                             options={
                               productsData?.data?.data?.map((product) => ({
                                 value: product.id,
-                                label: `${product.name} - ${formatCurrency(product.sale_price_cents, product.currency)} (${product.quantity} шт.)`,
+                                label: `${product.name} - ${formatCurrency(product.sale_price_cents, product.currency)}${isService(product) ? "" : ` (${product.quantity} шт.)`}`,
                                 searchText: `${product.name}`.trim(),
                               })) || []
                             }
@@ -242,8 +247,8 @@ export const OrderForm = ({ onClose }: OrderFormProps) => {
                                 });
                               }
                             }}
-                            placeholder={t("orders.selectProduct")}
-                            searchPlaceholder={t("orders.searchProduct")}
+                            placeholder={services ? t("services.name", { defaultValue: "Service name" }) : t("orders.selectProduct")}
+                            searchPlaceholder={services ? t("services.search", { defaultValue: "Search services" }) : t("orders.searchProduct")}
                             required
                           />
                         </div>
@@ -263,7 +268,7 @@ export const OrderForm = ({ onClose }: OrderFormProps) => {
                           <Input
                             type="number"
                             min="1"
-                            max={availableQty}
+                            max={product && isService(product) ? undefined : availableQty}
                             value={item.qty}
                             onChange={(e) => {
                               updateItem(
@@ -383,7 +388,7 @@ export const OrderForm = ({ onClose }: OrderFormProps) => {
                         </div>
                       </div>
                     </div>
-                    {product && (
+                    {product && !isService(product) && (
                       <div className="mt-2 text-xs text-content-tertiary">
                         {t("orders.available")}: {availableQty}
                         {""}

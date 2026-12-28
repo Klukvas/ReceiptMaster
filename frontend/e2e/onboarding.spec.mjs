@@ -13,6 +13,7 @@ import {
 } from "./support/harness.mjs";
 import { makeOrder, paginated } from "./support/fixtures.mjs";
 import { Results, waitFor } from "./support/runner.mjs";
+import { loadTsModule } from "./support/transpile.mjs";
 
 const LOCALES_DIR = resolve(
   dirname(fileURLToPath(import.meta.url)),
@@ -79,7 +80,7 @@ const installBackend = async (page, plan = {}) => {
 
     if (path === "/settings/onboarding-status") return send({ completed });
     if (path === "/settings/onboarding-complete" && method === "POST") {
-      log.push({ method, path });
+      log.push({ method, path, body: request.postDataJSON() });
       const status = queues.complete.shift() ?? 200;
       completed = completed || status === 200;
       return status === 200
@@ -89,6 +90,8 @@ const installBackend = async (page, plan = {}) => {
 
     if (path === "/settings/company-info" && method === "POST") {
       log.push({ method, path, body: request.postDataJSON() });
+      const response = await plan.company?.shift();
+      if (response === "refuse") return send({}, 422);
       return send({});
     }
     if (path === "/orders" && method === "POST") {
@@ -182,6 +185,7 @@ const button = (page, name) => page.getByRole("button", { name, exact: true });
 
 const openAtProductStep = async (page) => {
   await page.goto(`${BASE_URL}/dashboard`);
+  await button(page, "Goods").click();
   await heading(page, 0).waitFor();
   await button(page, "Continue").click();
   await heading(page, 1).waitFor();
@@ -285,11 +289,12 @@ const revisitReusesEntities = async (results) => {
       .then(() => true)
       .catch(() => false);
     results.check(
-      "finish: Retry completes without creating the recipient again",
+      "finish: Retry completes in goods mode without creating the recipient again",
       closed &&
         backend.calls("POST", "/recipients").length === 1 &&
         backend.calls("PATCH", "/recipients").length === 0 &&
-        backend.calls("POST", "/settings/onboarding-complete").length === 2,
+        backend.calls("POST", "/settings/onboarding-complete").length === 2 &&
+        backend.calls("POST", "/settings/onboarding-complete").every(({ body }) => body.businessMode === "goods"),
       JSON.stringify(backend.log),
     );
     results.check(
@@ -494,6 +499,7 @@ const failedSkipIsNotSuccess = async (results) => {
     page.setDefaultTimeout(5000);
     const backend = await installBackend(page, { complete: [500] });
     await page.goto(`${BASE_URL}/dashboard`);
+    await button(page, "Goods").click();
     await heading(page, 0).waitFor();
     await button(page, "Skip for now").click();
     const toastShown = await page
@@ -548,6 +554,7 @@ const footerStaysVisible = async (results) => {
       page.setDefaultTimeout(5000);
       await installBackend(page);
       await page.goto(`${BASE_URL}/dashboard`);
+      await button(page, "Goods").click();
       await heading(page, 0).waitFor();
       const box = await button(page, "Continue").boundingBox();
       results.check(
@@ -580,11 +587,117 @@ const focusIsNotStolen = async (results) => {
   });
 };
 
+// A legacy session can have two snapshots: the wizard still holds a refusal,
+// while the dedicated order slot already holds its replacement.
+export async function checkRecovery(results) {
+  const load = (name, stubs) => loadTsModule(new URL("../src/" + name + ".ts", import.meta.url), stubs);
+  const entities = load("components/onboarding/onboarding-entities", {
+    axios: { default: { isAxiosError: error => !!error.response } },
+    "../../lib/idempotency-key": { newIdempotencyKey: () => "unexpected-new-key" },
+    "../../lib/ua-requisites": load("lib/ua-requisites"),
+    "../products/product-update": {},
+  });
+  const body = { recipientId: "before", items: [{ productId: "p", qty: 1 }] };
+  const { sentRequisitesFor, companyStepUpdate } = entities;
+  const blank = { companyName: "Studio", companyTaxId: "", companyIban: "" };
+  for (const [taxId, iban] of [[true, true], [true, false], [false, true], [false, false]]) {
+    const company = { ...blank, companyTaxId: taxId ? "12345678" : "", companyIban: iban ? "UA213223130000026007233566001" : "" };
+    const sent = sentRequisitesFor(companyStepUpdate(company, sentRequisitesFor()));
+    const cleared = companyStepUpdate(blank, JSON.parse(JSON.stringify(sent)));
+    const retry = companyStepUpdate(blank, sentRequisitesFor(cleared, sent));
+    results.check("only sent requisites clear after reload and refused clear " + JSON.stringify(sent),
+      JSON.stringify(sent) === JSON.stringify(sentRequisitesFor(company)) &&
+      [cleared, retry].every(patch =>
+        (taxId ? patch.companyTaxId === "" && patch.companyTaxIdKind === null : !("companyTaxId" in patch)) &&
+        (iban ? patch.companyIban === "" : !("companyIban" in patch))));
+  }
+  const old = { key: "old", body, refused: true };
+  const edited = { ...body, recipientId: "after" };
+  const original = Object.getOwnPropertyDescriptor(globalThis, "sessionStorage");
+  const store = new Map();
+  Object.defineProperty(globalThis, "sessionStorage", {
+    configurable: true,
+    value: { getItem: key => store.get(key), setItem: (key, value) => store.set(key, value) },
+  });
+  try {
+    const snapshots = [];
+    const send = async attempt => {
+      results.check("before POST, both persisted copies hold the new key and edited body",
+        attempt.key !== old.key && !attempt.refused && attempt.body.recipientId === "after" &&
+        snapshots.at(-1)?.key === attempt.key && JSON.parse(store.get("draft")).key === attempt.key);
+      throw Object.assign(new Error("lost"), { response: { status: 500 } });
+    };
+    const pending = await entities.ensureDraftOrder("draft", old, edited, send, undefined, undefined,
+      attempt => snapshots.push(structuredClone(attempt)));
+    results.check("5xx keeps the replacement pending", !pending.refused && snapshots.at(-1).key === pending.key);
+    for (const id of [undefined, "committed"]) {
+      entities.storeDraftOrderAttempt("draft", { key: "replacement", body, id, at: Date.now() });
+      const log = [];
+      const restored = await entities.ensureDraftOrder("draft", old, edited, async attempt => {
+        log.push([attempt.key, attempt.body.recipientId]);
+        return "committed";
+      }, () => {}, async (id, patch) => log.push([id, patch.recipientId]));
+      const expected = [...(id ? [] : [["replacement", "before"]]), ["committed", "after"]];
+      results.check("refusal cannot mask a " + (id ? "committed" : "pending") + " replacement",
+        restored.key === "replacement" && JSON.stringify(log) === JSON.stringify(expected), JSON.stringify(log));
+    }
+  } finally {
+    if (original) Object.defineProperty(globalThis, "sessionStorage", original);
+    else delete globalThis.sessionStorage;
+  }
+}
+
+const restoredRequisites = async results => {
+  for (const inFlight of [false, true]) {
+    await withPage({ viewport: VIEWPORT }, async page => {
+      page.setDefaultTimeout(5000);
+      const gate = deferred();
+      const backend = await installBackend(page, { company: [inFlight ? gate.promise : 200, "refuse", 200] });
+      const posts = () => backend.calls("POST", "/settings/company-info");
+      const next = () => button(page, "Continue").click();
+      const field = name => page.getByLabel(name, { exact: true });
+      await page.goto(BASE_URL + "/dashboard");
+      await button(page, "Goods").click();
+      await field("Company Name").fill("Acme");
+      await field("EDRPOU / RNOKPP").fill("12345678");
+      if (!inFlight) await field("IBAN").fill("UA213223130000026007233566001");
+      await next();
+      await waitFor(() => posts().length === 1);
+      if (!inFlight) {
+        await heading(page, 1).waitFor();
+        await next();
+        await fillProduct(page, "Coffee");
+        await next();
+        await heading(page, 3).waitFor();
+      }
+      await page.reload();
+      gate.release();
+      if (!inFlight) {
+        await heading(page, 3).waitFor();
+        for (let i = 0; i < 3; i++) await button(page, "Back").click();
+      }
+      await field("EDRPOU / RNOKPP").fill("");
+      await field("IBAN").fill("");
+      await next();
+      await page.getByTestId("onboarding-notice").waitFor();
+      await page.reload();
+      await heading(page, 0).waitFor();
+      await next();
+      await heading(page, 1).waitFor();
+      results.check("clears survive a refused retry and reload " + (inFlight ? "during company save" : "after product save"),
+        posts().length === 3 && posts().slice(1).every(({ body }) =>
+          body.companyTaxId === "" && body.companyTaxIdKind === null &&
+          (inFlight ? !("companyIban" in body) : body.companyIban === "")));
+    });
+  }
+};
+
 const activation = async results => {
   for (const mode of ["success", "lose", "refuse", "skip", "zero"]) {
     await withPage({ viewport: VIEWPORT }, async page => {
       const backend = await installBackend(page, { order: mode });
       await page.goto(BASE_URL + "/dashboard");
+      await button(page, "Goods").click();
       await page.getByLabel("Company Name", { exact: true }).fill("Acme");
       await page.getByLabel("EDRPOU / RNOKPP", { exact: true }).fill("12345678");
       await page.getByLabel("IBAN", { exact: true }).fill("ua21 3223130000026007233566001");
@@ -652,6 +765,8 @@ const draftOrderStockConflict = async results => {
 
 export const run = async () => {
   const results = new Results("onboarding");
+  await checkRecovery(results);
+  await scenario(results, "restored requisites", restoredRequisites);
   await scenario(results, "activation", activation);
   await scenario(results, "sample order stock conflict", draftOrderStockConflict);
   await focusIsNotStolen(results);

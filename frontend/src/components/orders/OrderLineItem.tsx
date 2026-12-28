@@ -1,3 +1,5 @@
+import { isService } from "../products/item-kind";
+import { useCatalogMode } from "../products/useCatalogMode";
 import {
   useState,
   useRef,
@@ -18,6 +20,7 @@ interface Product {
   name: string;
   sale_price_cents: number;
   quantity: number;
+  kind?: "goods" | "service";
   currency: string;
 }
 
@@ -94,6 +97,7 @@ const ProductSearchCard = ({
   onSelect,
   onRemove,
 }: ProductSearchCardProps) => {
+  const services = useCatalogMode() === "service";
   const { t } = useTranslation();
   const [searchTerm, setSearchTerm] = useState("");
   const [isOpen, setIsOpen] = useState(false);
@@ -240,9 +244,18 @@ const ProductSearchCard = ({
           ref={inputRef}
           type="text"
           role="combobox"
+          aria-label={
+            services
+              ? t("services.search", { defaultValue: "Search services" })
+              : t("orders.searchProduct")
+          }
           aria-expanded={isOpen}
           className="flex-1 min-w-0 bg-transparent border-none outline-none text-sm text-content placeholder-content-tertiary"
-          placeholder={t("orders.searchProduct")}
+          placeholder={
+            services
+              ? t("services.search", { defaultValue: "Search services" })
+              : t("orders.searchProduct")
+          }
           value={searchTerm}
           onChange={(e) => {
             setSearchTerm(e.target.value);
@@ -330,8 +343,12 @@ const ProductSearchCard = ({
                     </span>
                     <span className="block text-xs text-content-tertiary mt-0.5">
                       {formatCurrency(p.sale_price_cents, p.currency)}
-                      <span className="mx-1.5">·</span>
-                      {p.quantity} {t("orders.stock")}
+                      {!isService(p) && (
+                        <>
+                          <span className="mx-1.5">·</span>
+                          {p.quantity} {t("orders.stock")}
+                        </>
+                      )}
                     </span>
                   </li>
                 ))
@@ -395,7 +412,7 @@ const SelectedProductCard = ({
   }, []);
 
   const availableQty = product.quantity;
-  const isOutOfStock = item.qty > availableQty;
+  const isOutOfStock = !isService(product) && item.qty > availableQty;
   const unitPrice = item.unitPriceCents ?? product.sale_price_cents;
   const lineTotal = unitPrice * item.qty;
 
@@ -425,14 +442,18 @@ const SelectedProductCard = ({
             <span className="tabular-nums">
               {formatCurrency(product.sale_price_cents, product.currency)}
             </span>
-            <span>·</span>
-            <span
-              className={isOutOfStock ? "text-danger-base font-medium" : ""}
-            >
-              {isOutOfStock
-                ? t("orders.insufficientStock")
-                : `${availableQty} ${t("orders.stock")}`}
-            </span>
+            {!isService(product) && (
+              <>
+                <span>·</span>
+                <span
+                  className={isOutOfStock ? "text-danger-base font-medium" : ""}
+                >
+                  {isOutOfStock
+                    ? t("orders.insufficientStock")
+                    : `${availableQty} ${t("orders.stock")}`}
+                </span>
+              </>
+            )}
           </div>
         </div>
 

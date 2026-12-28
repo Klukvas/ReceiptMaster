@@ -2,7 +2,10 @@ import { Link } from "react-router-dom";
 import { CheckCircle, Lock } from "lucide-react";
 import type { DetailsErrors } from "../../lib/document-details";
 import type { RetentionFinding } from "../../lib/document-retention";
+import { canSellPlan } from "../../lib/subscriptionApi";
+import { useBilling } from "../../providers/BillingProvider";
 import { useSubscription } from "../../hooks/useSubscription";
+import { navigateOutOfDialogs } from "../../hooks/useBackClosesDialog";
 import { useTranslation } from "../../hooks/useTranslation";
 import { planDisplayName } from "../../lib/plan-catalog";
 import type { ActPeriod } from "../../services/OrderService";
@@ -17,14 +20,19 @@ type RepeatDocumentRowsProps = {
   onPeriodChange: (period: ActPeriod) => void;
 };
 
-/**
- * The trial is promised only when the status says one can be started; a used trial, an
- * earlier payment, a refused start or a status still loading get the plain upgrade.
- */
-function LockedRow({ type }: { type: RepeatDocument }) {
+/** Keep the lock visible even when neither a trial nor checkout is available. */
+export function LockedRow({
+  type,
+  resumeSetup = false,
+}: {
+  type: RepeatDocument;
+  resumeSetup?: boolean;
+}) {
   const { t } = useTranslation();
   const { status } = useSubscription();
+  const { billingEnabled, isLoading } = useBilling();
   const isTrialAvailable = status?.trial?.status === "available";
+  const showAction = isTrialAvailable || canSellPlan(status, billingEnabled && !isLoading);
   return (
     <li
       data-testid={`repeat-locked-${type}`}
@@ -34,11 +42,25 @@ function LockedRow({ type }: { type: RepeatDocument }) {
         <Lock aria-hidden className="h-3.5 w-3.5 shrink-0 text-warning-base" />
         {t("repeatOrder.documentLocked", { type: t(`documentTypes.${type}`) })}
       </span>
-      <Link to={SUBSCRIPTION_TAB_PATH} className="text-sm font-medium text-accent-base hover:underline">
-        {isTrialAvailable
-          ? t("repeatOrder.startTrial")
-          : t("repeatOrder.upgradePlan", { plan: planDisplayName(t, UPGRADE_PLAN) })}
-      </Link>
+      {showAction && (
+        <Link
+          to={SUBSCRIPTION_TAB_PATH}
+          className="inline-flex min-h-11 items-center text-sm font-medium text-accent-base hover:underline"
+          onClick={(event) => {
+            if (
+              !resumeSetup || event.defaultPrevented || event.button !== 0 ||
+              event.metaKey || event.ctrlKey || event.shiftKey || event.altKey
+            ) return;
+            // Replace the dialog marker so Back restores the saved setup on the dashboard.
+            event.preventDefault();
+            navigateOutOfDialogs(SUBSCRIPTION_TAB_PATH);
+          }}
+        >
+          {isTrialAvailable
+            ? t("repeatOrder.startTrial")
+            : t("repeatOrder.upgradePlan", { plan: planDisplayName(t, UPGRADE_PLAN) })}
+        </Link>
+      )}
     </li>
   );
 }

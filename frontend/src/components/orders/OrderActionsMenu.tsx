@@ -1,3 +1,6 @@
+import { useCatalogMode } from "../products/useCatalogMode";
+import { isServiceOrder } from "../products/item-kind";
+import { orderTargets } from "./order-targets";
 import { CustomizeDocumentModal } from "./CustomizeDocumentModal";
 import { CreateDocumentModal } from "./CreateDocumentModal";
 import { RepeatOrderDialog } from "./RepeatOrderDialog";
@@ -16,7 +19,7 @@ import {
   Lock,
   Repeat,
 } from "lucide-react";
-import { useSubscription } from "../../hooks/useSubscription";
+import { needsIssuePlan, useIssuePlan } from "./useIssuePlan";
 import { isDocumentTypeAllowed } from "../../lib/subscriptionApi";
 import { usePlanLockHint, useUpgradePrompt } from "../../hooks/usePlanLock";
 import type { Order } from "../../lib/api";
@@ -25,7 +28,6 @@ import { useMenuPosition } from "../../hooks/useMenuPosition";
 import {
   activeDocument,
   canCreate,
-  createTargets,
   metaFor,
   type CreateTarget,
   waybillOf,
@@ -145,8 +147,9 @@ export const OrderActionsMenu: React.FC<OrderActionsMenuProps> = ({
   const [isOpen, setIsOpen] = useState(false);
   const [customizing, setCustomizing] = useState(false);
   const [creating, setCreating] = useState<CreateTarget | null>(null);
+  const canRepeat = useCatalogMode() === "goods" || isServiceOrder(order);
   const [isRepeating, setIsRepeating] = useState(false);
-  const { status: subscriptionStatus } = useSubscription();
+  const plan = useIssuePlan();
   const documentTypeLockHint = usePlanLockHint("documentTypes");
   const upgradePrompt = useUpgradePrompt();
   const { open: openUpgradePrompt } = upgradePrompt;
@@ -218,19 +221,20 @@ export const OrderActionsMenu: React.FC<OrderActionsMenuProps> = ({
       className: baseItem,
     });
 
-    // Any order can be copied, a cancelled one too: its lines still say what was sold.
-    items.push({
+    if (canRepeat) items.push({
       icon: Repeat,
       label: t("repeatOrder.menuItem"),
       onClick: (e) => handleAction(() => setIsRepeating(true), e),
       className: baseItem,
     });
 
-    const creatableTypes = createTargets(order);
+    const service = isServiceOrder(order);
+    const targets = orderTargets(order);
+    const creatableTypes = targets.filter((type) => plan.resolved || !needsIssuePlan(service, type));
     const createItems: MenuItem[] = creatableTypes.map((type, position) => {
       const meta = metaFor(type);
       // A type outside the plan stays listed; choosing it explains which plan has it.
-      const isAllowed = isDocumentTypeAllowed(subscriptionStatus, type);
+      const isAllowed = needsIssuePlan(service, type) ? plan.permits(type) : isDocumentTypeAllowed(plan.status, type);
       const menuLabel = t("documents.menuItem", { type: t(meta.labelKey) });
       return {
         icon: isAllowed ? meta.icon : Lock,
@@ -246,6 +250,16 @@ export const OrderActionsMenu: React.FC<OrderActionsMenuProps> = ({
         isDividerBefore: position === 0,
       };
     });
+    if (creatableTypes.length < targets.length && !plan.isLoading) {
+      createItems.push({
+        icon: Repeat,
+        label: t("common.retry"),
+        group: t("subscription.loadFailed"),
+        onClick: (event) => handleAction(plan.retry, event),
+        className: `${baseItem} min-h-11`,
+        isDividerBefore: true,
+      });
+    }
 
     // Status-dependent actions
     if (order.status === "draft" && !order.is_locked) {
@@ -289,6 +303,7 @@ export const OrderActionsMenu: React.FC<OrderActionsMenuProps> = ({
         });
 
       if (
+        !isServiceOrder(order) &&
         !isReplacing &&
         waybill?.status !== "processing" &&
         waybill?.status !== "void"
@@ -329,7 +344,7 @@ export const OrderActionsMenu: React.FC<OrderActionsMenuProps> = ({
           disabled: true,
           isDividerBefore: true,
         });
-      } else if (canCreate(order, "waybill")) {
+      } else if (!isServiceOrder(order) && canCreate(order, "waybill")) {
         items.push({
           icon: FileText,
           label: t("orders.generateReceipt"),
@@ -359,7 +374,8 @@ export const OrderActionsMenu: React.FC<OrderActionsMenuProps> = ({
 
     return items;
   }, [
-    subscriptionStatus,
+    canRepeat,
+    plan,
     documentTypeLockHint,
     openUpgradePrompt,
     order,

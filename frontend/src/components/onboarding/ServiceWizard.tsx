@@ -1,0 +1,403 @@
+import { useLayoutEffect, useRef, useState } from "react";
+import { useQueryClient } from "@tanstack/react-query";
+import { useCreateDocument } from "../../hooks/useCreateDocument";
+import { useFocusFirstField } from "../../hooks/useFocusFirstField";
+import { useIssuePlan } from "../orders/useIssuePlan";
+import { useTranslation } from "../../hooks/useTranslation";
+import { ordersApi, settingsApi } from "../../lib/api";
+import { parseApiError } from "../../lib/api-errors";
+import { buildActDetails } from "../../lib/document-details";
+import {
+  inferTaxIdKind,
+  isValidUaIban,
+  normalizeIban,
+  isValidVatId,
+} from "../../lib/ua-requisites";
+import { issueDocuments } from "../orders/issue-documents";
+import { useIssueTemplates } from "../orders/useIssueTemplates";
+import type { RepeatDocument } from "../orders/useRepeatPreview";
+import { Button } from "../ui/Button";
+import { Modal } from "../ui/Modal";
+import {
+  EMPTY_STEP,
+  isUnconfirmedFailure,
+  StaleCreate,
+  storeDraftOrderAttempt,
+  type StaleTarget,
+} from "./onboarding-entities";
+import { StaleCreateNotice } from "./StaleCreateNotice";
+import { ServiceFields, ReviewFields } from "./ServiceFields";
+import { ServiceDocuments } from "./ServiceDocuments";
+import {
+  initialService,
+  readOrder,
+  saveClient,
+  saveSeller,
+  saveService,
+  SetupConflict,
+  verifyDraft,
+  type ServiceSetup,
+  type UpdateSetup,
+} from "./service-setup";
+import { completeSetup, readSession, saveSession } from "./setup-session";
+
+type Props = {
+  session: string | null;
+  onDismiss: () => void;
+  onChoose: () => void;
+  onComplete: (result: { draftOrderId?: string }) => void;
+};
+
+function invalidField(data: ServiceSetup, withAct: boolean) {
+  const { seller, step, client, signatory } = data;
+  if (step === 0) {
+    if (!seller.companyName.trim() || !seller.companyBankName.trim())
+      return "errors.requiredFieldMissing";
+    if (!inferTaxIdKind(seller.companyTaxId.trim()))
+      return "settings.requisites.taxIdNote";
+    if (!isValidUaIban(normalizeIban(seller.companyIban)))
+      return "settings.requisites.ibanNote";
+    if (seller.companyVatPayer && !isValidVatId(seller.companyVatId.trim()))
+      return "settings.requisites.errors.vatId";
+  }
+  if ((step === 1 && !client.name.trim()) || (step === 2 && !data.name.trim()))
+    return "errors.requiredFieldMissing";
+  if (step === 3 && withAct) {
+    if (
+      !signatory.companySignatoryName.trim() ||
+      !signatory.companySignatoryPosition.trim()
+    )
+      return "errors.requiredFieldMissing";
+    const built = buildActDetails(data.act);
+    if (!built.ok) return Object.values(built.errors)[0];
+  }
+}
+
+export function ServiceWizard({
+  session,
+  onDismiss,
+  onChoose,
+  onComplete,
+}: Props) {
+  const { t } = useTranslation();
+  const [data, render] = useState(
+    () => readSession<ServiceSetup>(session) ?? initialService,
+  );
+  const current = useRef(data);
+  const set: UpdateSetup = (patch) => {
+    current.current = { ...current.current, ...patch };
+    saveSession(session, current.current);
+    render(current.current);
+  };
+  const draftSession = session && session + ".order";
+  const [error, setError] = useState("");
+  const [stale, setStale] = useState<StaleTarget | null>(null);
+  const [busy, setBusy] = useState(false);
+  const lock = useRef(false);
+  const cache = useQueryClient();
+  const create = useCreateDocument();
+  const plan = useIssuePlan({
+    enabled: data.step === 3 && !data.finishing,
+    refresh: true,
+  });
+  const { templates, loading } = useIssueTemplates(true);
+  const { invoice: invoiceAllowed, act: actAllowed } = plan.allowed;
+  const withAct = data.issuing?.withAct ?? actAllowed;
+  const documents: RepeatDocument[] = withAct
+    ? ["invoice", "act"]
+    : ["invoice"];
+  const { step, issuing, finishing } = data;
+  const review = step === 3;
+  const fields = useFocusFirstField<HTMLDivElement>(
+    !issuing && (!review || invoiceAllowed),
+    step,
+  );
+  const titles = [
+    t("onboarding.step1.title"),
+    t("services.addClient", { defaultValue: "Add client" }),
+    t("services.add", { defaultValue: "Add service" }),
+    t("services.review", { defaultValue: "Review documents" }),
+  ];
+  const title = issuing ? t("documents.sectionTitle") : titles[step];
+  const reviewRegion = useRef<HTMLDivElement>(null);
+  const submit = useRef<HTMLButtonElement>(null);
+  const notice = useRef<HTMLParagraphElement>(null);
+  const freeReview = review && !issuing && !withAct && invoiceAllowed && !loading;
+
+  // The form disappears during issuance. Keep focus on a named region that
+  // survives polling, including when a retry temporarily removes its button.
+  useLayoutEffect(() => {
+    if (error && !busy) notice.current?.focus();
+    else if (freeReview && !busy) submit.current?.focus();
+    else if (review) reviewRegion.current?.focus();
+  }, [review, freeReview, issuing, busy, error]);
+
+  const run = async (work: () => Promise<void>) => {
+    if (lock.current) return;
+    lock.current = true;
+    setBusy(true);
+    setError("");
+    setStale(null);
+    try {
+      await work();
+    } catch (error) {
+      if (error instanceof StaleCreate) {
+        setStale(error.target);
+        return;
+      }
+      if (error instanceof SetupConflict) {
+        setError(t(error.message, { defaultValue: error.fallback }));
+        return;
+      }
+      const message = parseApiError(error).message;
+      setError(
+        isUnconfirmedFailure(error)
+          ? t("onboarding.saveUnconfirmed")
+          : message.startsWith("errors.")
+            ? t(message)
+            : message,
+      );
+    } finally {
+      lock.current = false;
+      setBusy(false);
+    }
+  };
+
+  const issue = async (types: readonly RepeatDocument[]) => {
+    const id = data.attempt?.id;
+    if (
+      !id ||
+      !invoiceAllowed ||
+      !plan.isCurrent() ||
+      loading ||
+      (types.includes("act") && !actAllowed)
+    )
+      return;
+    if (!issuing) {
+      if (withAct) {
+        await settingsApi.updateCompanyInfo({
+          companySignatoryName: data.signatory.companySignatoryName.trim(),
+          companySignatoryPosition:
+            data.signatory.companySignatoryPosition.trim(),
+        });
+        void cache.invalidateQueries({
+          queryKey: ["settings", "document-config"],
+        });
+      }
+      set({ issuing: { withAct } });
+    }
+    const result = await issueDocuments({
+      runWithPlan: plan.runWithPlan,
+      source: {
+        // Throws after showing the server's values when something changed outside setup.
+        readDraft: () => verifyDraft(id, () => current.current, set),
+        confirm: async (id) => (await ordersApi.confirm(id)).data,
+        act: data.act,
+      },
+      read: readOrder,
+      create: (orderId, body) => create.mutateAsync({ orderId, body }),
+      documents: types,
+      templates,
+    });
+    if (result?.failure) {
+      setError(parseApiError(result.failure.error).message);
+      plan.retry();
+    }
+    await cache.invalidateQueries({ queryKey: ["onboarding-documents", id] });
+  };
+
+  const next = () =>
+    run(async () => {
+      const problem = invalidField(data, withAct);
+      if (problem) {
+        setError(t(problem));
+        return;
+      }
+      if (review) return issue(documents);
+      if (step === 0) {
+        await saveSeller(data);
+        void cache.invalidateQueries({
+          queryKey: ["settings", "document-config"],
+        });
+      }
+      if (step === 1) await saveClient(() => current.current, set);
+      if (step === 2) {
+        const draft = await saveService(
+          () => current.current,
+          set,
+          draftSession,
+        );
+        if (draft?.stale) {
+          setStale("order");
+          return;
+        }
+        if (!draft?.id) {
+          setError(
+            draft?.refused
+              ? t("orders.failedToCreateOrder")
+              : t("onboarding.saveUnconfirmed"),
+          );
+          return;
+        }
+      }
+      set({ step: step + 1 });
+    });
+
+  const finish = () =>
+    run(async () => {
+      set({ finishing: true });
+      try {
+        await completeSetup("service");
+      } catch {
+        setError(t("onboarding.finishFailed"));
+        return;
+      }
+      saveSession(session, null);
+      if (draftSession) storeDraftOrderAttempt(draftSession, null);
+      onComplete({ draftOrderId: data.attempt?.id });
+    });
+
+  // Only after the person checked the list page: the next save sends a new create and key.
+  const startNew = (target: StaleTarget) => {
+    if (lock.current) return;
+    setStale(null);
+    setError("");
+    if (target === "recipient") set({ recipient: EMPTY_STEP });
+    if (target === "product") set({ product: EMPTY_STEP });
+    if (target === "order") {
+      set({ attempt: null, draftSeen: null });
+      if (draftSession) storeDraftOrderAttempt(draftSession, null);
+    }
+  };
+
+  const back = () => {
+    if (lock.current || issuing) return;
+    setError("");
+    setStale(null);
+    if (step) set({ step: step - 1 });
+    else onChoose();
+  };
+  const canChoose =
+    !data.product.id &&
+    !data.product.pending &&
+    !data.recipient.pending &&
+    !data.recipient.id;
+  const label = withAct
+    ? t("services.issueBoth", {
+        defaultValue: "Confirm and create invoice and act",
+      })
+    : t("services.issueInvoice", {
+        defaultValue: "Confirm and create invoice",
+      });
+
+  return (
+    <Modal
+      isOpen
+      title={title}
+      size="lg"
+      onClose={() => {
+        if (!lock.current) onDismiss();
+      }}
+    >
+      <div
+        ref={reviewRegion}
+        role={review ? "region" : undefined}
+        aria-label={review ? title : undefined}
+        tabIndex={review ? -1 : undefined}
+        className="space-y-4 [&_input:not([type=checkbox])]:min-h-11 [&_button]:min-h-11"
+      >
+        {!issuing && (
+          <p className="text-sm text-content-tertiary">
+            {t("onboarding.stepOf", {
+              current: step + 1,
+              total: titles.length,
+            })}
+          </p>
+        )}
+        {error && (
+          <p
+            ref={notice}
+            tabIndex={-1}
+            role="alert"
+            data-testid="onboarding-notice"
+            className="text-sm text-danger-base"
+          >
+            {error}
+          </p>
+        )}
+        {stale && (
+          <StaleCreateNotice
+            target={stale}
+            disabled={busy}
+            onStartNew={() => startNew(stale)}
+          />
+        )}
+        {finishing ? (
+          <Button onClick={finish} loading={busy}>
+            {t("common.retry")}
+          </Button>
+        ) : review && !invoiceAllowed ? (
+          plan.isLoading ? (
+            <p role="status">{t("common.loading")}</p>
+          ) : (
+            <div role="alert">
+              {t("subscription.loadFailed")}
+              <Button onClick={plan.retry}>{t("common.retry")}</Button>
+            </div>
+          )
+        ) : issuing && data.attempt?.id ? (
+          <ServiceDocuments
+            id={data.attempt.id}
+            busy={busy || loading}
+            documents={documents}
+            actAllowed={actAllowed}
+            issue={(types) => void run(() => issue(types))}
+            finish={finish}
+            review={() => {
+              setError("");
+              set({ issuing: null });
+            }}
+          />
+        ) : (
+          <form
+            onSubmit={(event) => {
+              event.preventDefault();
+              void next();
+            }}
+          >
+            <fieldset disabled={busy} inert={busy}>
+              <div ref={fields}>
+                {review ? (
+                  <ReviewFields data={data} set={set} withAct={withAct} />
+                ) : (
+                  <ServiceFields data={data} set={set} />
+                )}
+              </div>
+            </fieldset>
+            <div className="sticky bottom-0 -mx-6 -mb-4 mt-5 flex flex-wrap items-center justify-end gap-2 border-t border-[var(--color-border)] bg-elevated px-6 pt-3 pb-[max(1rem,env(safe-area-inset-bottom))]">
+              {(step > 0 || canChoose) && (
+                <Button
+                  type="button"
+                  variant="outline"
+                  disabled={busy}
+                  onClick={back}
+                >
+                  {t("onboarding.back")}
+                </Button>
+              )}
+              <Button
+                ref={submit}
+                type="submit"
+                className="h-auto whitespace-normal"
+                loading={busy}
+                disabled={review && (loading || !invoiceAllowed)}
+              >
+                {review ? label : t("onboarding.next")}
+              </Button>
+            </div>
+          </form>
+        )}
+      </div>
+    </Modal>
+  );
+}

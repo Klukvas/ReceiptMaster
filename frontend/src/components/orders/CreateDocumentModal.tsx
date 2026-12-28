@@ -1,3 +1,4 @@
+import { isService, isServiceOrder } from "../products/item-kind";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { templateDisplayName } from "../../lib/template-name";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -48,7 +49,8 @@ import { selectClass } from "../settings/document-ui";
 import { Button } from "../ui/Button";
 import { RetentionConfirmModal } from "../documents/RetentionConfirmModal";
 import { PlanLockButton } from "../subscription/PlanLock";
-import { useSubscription } from "../../hooks/useSubscription";
+import { needsIssuePlan, useIssuePlan } from "./useIssuePlan";
+import { LockedRow } from "./RepeatDocumentRows";
 import { PLAN_ORDER, easiestTemplateToUnlock } from "../../lib/plan-catalog";
 import { Modal } from "../ui/Modal";
 import { ActDetailsFields, InvoiceDetailsFields, QuoteDetailsFields } from "./DocumentDetailsFields";
@@ -105,11 +107,13 @@ export function CreateDocumentModal({
   const queryClient = useQueryClient();
   const meta = metaFor(type);
   const design = useTemplateChoice(meta.styleType);
-  const { status: planStatus } = useSubscription();
+  const plan = useIssuePlan();
+  const checkPlan = needsIssuePlan(isServiceOrder(order), type);
+  const canIssue = !checkPlan || plan.permits(type);
   // One lock stands for every locked design; it names the plan that opens the first of them.
   const lockedDesignId = easiestTemplateToUnlock(
     design.lockedOptions.map((option) => option.id),
-    planStatus?.plan ?? PLAN_ORDER[0],
+    plan.status?.plan ?? PLAN_ORDER[0],
   );
   const signoff = useSignoff();
   const willPrintSignoff =
@@ -208,10 +212,12 @@ export function CreateDocumentModal({
   const isSubmittingRef = useRef(false);
   const send = async (body: DocumentRequestBody) => {
     // A quick double click on a confirm button fires before the modal re-renders.
-    if (isSendingRef.current) return;
+    if (!canIssue || isSendingRef.current) return;
     isSendingRef.current = true;
     try {
-      await createDocument.mutateAsync({ orderId: order.id, body });
+      const create = () => createDocument.mutateAsync({ orderId: order.id, body });
+      const created = checkPlan ? await plan.runWithPlan(type, create) : await create();
+      if (!created) return;
       toast.success(t("documents.created", { type: label }));
       onClose();
     } catch (error) {
@@ -257,7 +263,7 @@ export function CreateDocumentModal({
   const submit = async () => {
     // Two quick submits both see the same idle render, so the state flag alone is not enough
     // for a document that may legitimately be issued many times.
-    if (isBusy || isSubmittingRef.current) return;
+    if (!canIssue || isBusy || isSubmittingRef.current) return;
     isSubmittingRef.current = true;
     try {
       await submitForm();
@@ -280,7 +286,7 @@ export function CreateDocumentModal({
         act: actForm,
         quote: quoteFormFor(clock),
         returnNote: returnForm,
-        items: order.items,
+        items: order.items.filter((item) => !isService(item)),
       },
       clock,
       (design.selectedId || undefined) as DocumentConfig["templateId"] | undefined,
@@ -342,7 +348,7 @@ export function CreateDocumentModal({
         )}
         {details === "return_note" && (
           <ReturnNoteFields
-            items={order.items}
+            items={order.items.filter((item) => !isService(item))}
             form={returnForm}
             errors={fieldErrors}
             onChange={setReturnForm}
@@ -422,6 +428,15 @@ export function CreateDocumentModal({
         {submitError && (
           <p role="alert" className="text-sm text-danger-base">{submitError}</p>
         )}
+        {type === "act" && plan.resolved && !canIssue && (
+          <ul aria-live="polite"><LockedRow type="act" /></ul>
+        )}
+        {checkPlan && !plan.resolved && !plan.isLoading && (
+          <div role="alert">
+            {t("subscription.loadFailed")}
+            <Button type="button" className="min-h-11" onClick={plan.retry}>{t("common.retry")}</Button>
+          </div>
+        )}
 
         <div className="flex justify-end gap-3 pt-2">
           <Button type="button" variant="secondary" onClick={close} disabled={isBusy} softDisabled>
@@ -430,7 +445,7 @@ export function CreateDocumentModal({
           <Button
             type="submit"
             softDisabled
-            disabled={isBusy || (design.hasLoaded && design.options.length === 0)}
+            disabled={!canIssue || isBusy || (design.hasLoaded && design.options.length === 0)}
           >
             {isBusy ? t("common.saving") : t("documents.create")}
           </Button>

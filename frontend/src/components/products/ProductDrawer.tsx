@@ -1,3 +1,4 @@
+import { isService } from "./item-kind";
 import { useState, useEffect } from "react";
 import {
   marginPercent,
@@ -63,7 +64,7 @@ export const ProductDrawer = ({
   const { data: supplierData, isError: isSupplierError } = useQuery({
     queryKey: ["supplier", product?.supplier_id],
     queryFn: () => suppliersApi.getById(product!.supplier_id!),
-    enabled: open && !!product?.supplier_id,
+    enabled: open && !!product?.supplier_id && !isService(product),
   });
 
   const {
@@ -119,13 +120,15 @@ export const ProductDrawer = ({
                 <h2 className="text-lg font-semibold text-content truncate leading-tight">
                   {product.name}
                 </h2>
-                <div className="mt-1.5 flex flex-wrap items-center gap-2">
-                  <ProductStockBadge quantity={product.quantity} />
-                  <ProductMarginBadge
-                    purchasePriceCents={product.purchase_price_cents}
-                    salePriceCents={product.sale_price_cents}
-                  />
-                </div>
+                {!isService(product) && (
+                  <div className="mt-1.5 flex flex-wrap items-center gap-2">
+                    <ProductStockBadge quantity={product.quantity} />
+                    <ProductMarginBadge
+                      purchasePriceCents={product.purchase_price_cents}
+                      salePriceCents={product.sale_price_cents}
+                    />
+                  </div>
+                )}
               </div>
             </div>
 
@@ -180,18 +183,23 @@ export const ProductDrawer = ({
           <h3 className="text-[11px] font-semibold text-content-tertiary uppercase tracking-wider mb-2.5">
             {t("products.pricing", "Pricing")}
           </h3>
-          <div className="grid grid-cols-2 gap-3">
-            <div className="bg-surface-alt rounded-xl px-3.5 py-3">
-              <div className="flex items-center gap-2 mb-1">
-                <DollarSign className="h-3.5 w-3.5 text-content-tertiary" />
-                <span className="text-xs text-content-tertiary">
-                  {t("products.purchasePrice")}
-                </span>
+          <div className={isService(product) ? "" : "grid grid-cols-2 gap-3"}>
+            {!isService(product) && (
+              <div className="bg-surface-alt rounded-xl px-3.5 py-3">
+                <div className="flex items-center gap-2 mb-1">
+                  <DollarSign className="h-3.5 w-3.5 text-content-tertiary" />
+                  <span className="text-xs text-content-tertiary">
+                    {t("products.purchasePrice")}
+                  </span>
+                </div>
+                <p className="text-sm font-semibold text-content tabular-nums">
+                  {formatCurrency(
+                    product.purchase_price_cents,
+                    product.currency,
+                  )}
+                </p>
               </div>
-              <p className="text-sm font-semibold text-content tabular-nums">
-                {formatCurrency(product.purchase_price_cents, product.currency)}
-              </p>
-            </div>
+            )}
             <div className="bg-surface-alt rounded-xl px-3.5 py-3">
               <div className="flex items-center gap-2 mb-1">
                 <TrendingUp className="h-3.5 w-3.5 text-content-tertiary" />
@@ -204,35 +212,39 @@ export const ProductDrawer = ({
               </p>
             </div>
           </div>
-          <div className="mt-3 bg-surface-alt rounded-xl px-3.5 py-3 flex items-center justify-between">
-            <span className="text-xs text-content-tertiary">
-              {t("products.margin", "Margin %")}
-            </span>
-            <span
-              className={`text-sm font-semibold tabular-nums ${MARGIN_TEXT_CLASS[marginTone(margin)]}`}
-            >
-              {margin.toFixed(1)}%
-            </span>
-          </div>
+          {!isService(product) && (
+            <div className="mt-3 bg-surface-alt rounded-xl px-3.5 py-3 flex items-center justify-between">
+              <span className="text-xs text-content-tertiary">
+                {t("products.margin", "Margin %")}
+              </span>
+              <span
+                className={`text-sm font-semibold tabular-nums ${MARGIN_TEXT_CLASS[marginTone(margin)]}`}
+              >
+                {margin.toFixed(1)}%
+              </span>
+            </div>
+          )}
         </div>
 
         {/* Stock */}
-        <div className="pt-4">
-          <h3 className="text-[11px] font-semibold text-content-tertiary uppercase tracking-wider mb-2.5">
-            {t("products.stock", "Stock")}
-          </h3>
-          <div className="bg-surface-alt rounded-xl px-3.5 py-3 flex items-center justify-between">
-            <span className="text-sm text-content-secondary">
-              {t("products.quantity")}
-            </span>
-            <span className="text-sm font-semibold text-content tabular-nums">
-              {product.quantity} {t("products.pcs", "pcs")}
-            </span>
+        {!isService(product) && (
+          <div className="pt-4">
+            <h3 className="text-[11px] font-semibold text-content-tertiary uppercase tracking-wider mb-2.5">
+              {t("products.stock", "Stock")}
+            </h3>
+            <div className="bg-surface-alt rounded-xl px-3.5 py-3 flex items-center justify-between">
+              <span className="text-sm text-content-secondary">
+                {t("products.quantity")}
+              </span>
+              <span className="text-sm font-semibold text-content tabular-nums">
+                {product.quantity} {t("products.pcs", "pcs")}
+              </span>
+            </div>
           </div>
-        </div>
+        )}
 
         {/* Supplier */}
-        {product.supplier_id && (
+        {!isService(product) && product.supplier_id && (
           <div className="pt-4">
             <h3 className="text-[11px] font-semibold text-content-tertiary uppercase tracking-wider mb-2.5">
               {t("products.supplier", "Supplier")}

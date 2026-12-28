@@ -1,3 +1,4 @@
+import { isService } from "./item-kind";
 import { formatCurrency, type Product } from "../../lib/api";
 import { ProductActionsMenu } from "./ProductActionsMenu";
 import { ProductStockBadge } from "./ProductStockBadge";
@@ -37,7 +38,10 @@ export const ProductCard = ({
         onClick={() => onOpen(product)}
         className="min-w-0 flex-1 text-left pointer-coarse:min-h-11"
       >
-        <p className="text-sm font-medium text-content truncate" title={product.name}>
+        <p
+          className="text-sm font-medium text-content truncate"
+          title={product.name}
+        >
           {product.name}
         </p>
         <p className="mt-0.5 text-sm font-semibold text-content tabular-nums">
@@ -51,8 +55,10 @@ export const ProductCard = ({
         isDeleting={isDeleting}
       />
     </div>
-    <div className="mt-3 flex items-center gap-3 border-t border-[var(--color-border-light)] pt-3">
-      <ProductStockBadge quantity={product.quantity} />
-    </div>
+    {!isService(product) && (
+      <div className="mt-3 flex items-center gap-3 border-t border-[var(--color-border-light)] pt-3">
+        <ProductStockBadge quantity={product.quantity} />
+      </div>
+    )}
   </div>
 );

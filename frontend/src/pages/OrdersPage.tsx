@@ -1,3 +1,7 @@
+import { allServiceDrafts, useServiceConfirmation } from "../components/orders/useServiceConfirmation";
+import { OrderConfirmation } from "../components/orders/OrderConfirmation";
+import { isServiceOrder } from "../components/products/item-kind";
+import { useCatalogMode } from "../components/products/useCatalogMode";
 import { useState, useMemo, useCallback, useEffect, useRef } from "react";
 import toast from "react-hot-toast";
 import { parseApiError } from "../lib/api-errors";
@@ -37,16 +41,6 @@ import { formatOrderNumber } from "../lib/order-number";
 import { useUpgradePrompt } from "../hooks/usePlanLock";
 
 const ORDER_STATUSES = ["draft", "confirmed", "cancelled"] as const;
-
-/** The order's "More actions" button that is on screen (the table row's or the phone card's). */
-const orderActionsTrigger = (orderId: string | undefined) =>
-  orderId === undefined
-    ? null
-    : (Array.from(
-        document.querySelectorAll<HTMLElement>(
-          `[data-order-actions="${CSS.escape(orderId)}"]`,
-        ),
-      ).find((element) => element.getClientRects().length > 0) ?? null);
 
 export const OrdersPage = () => {
   const { t } = useTranslation();
@@ -96,6 +90,8 @@ export const OrdersPage = () => {
   const [minAmount, setMinAmount] = useState("");
   const [maxAmount, setMaxAmount] = useState("");
 
+  const mode = useCatalogMode();
+  const actions = useOrders();
   const {
     showForm,
     setShowForm,
@@ -103,12 +99,6 @@ export const OrdersPage = () => {
     setEditingOrder,
     selectedOrder: viewedOrder,
     setSelectedOrder,
-    confirmAction,
-    actionError,
-    handleConfirmAction,
-    handleCloseConfirm,
-    handleConfirm,
-    isConfirming,
     handleCancel,
     handleDeleteOrder,
     handleGenerateReceipt,
@@ -118,15 +108,12 @@ export const OrdersPage = () => {
     handleDownloadReceipt,
     handlePrintReceipt,
     isDeleting,
-    isCancelling,
     selectedKeys,
     setSelectedKeys,
-    handleBatchApprove,
     handleBulkDeleteConfirm,
     clearSelection,
-    isBatchApproving,
     isBatchDeleting,
-  } = useOrders();
+  } = actions;
 
   const [prefillRecipientId, setPrefillRecipientId] = useState<string>();
   const openCreateOrder = (recipientId?: string) => {
@@ -300,6 +287,7 @@ export const OrdersPage = () => {
   const [allMatching, setAllMatching] = useState<{
     ids: string[];
     total: number;
+    serviceOnly: boolean;
   } | null>(null);
   const [isSelectingAll, setIsSelectingAll] = useState(false);
   const currentScopeRef = useRef(selectionScope);
@@ -324,7 +312,7 @@ export const OrdersPage = () => {
     setSelectedKeys(new Set());
     setAllMatching(null);
     setSelectedScope(selectionScope);
-    handleCloseConfirm();
+    actions.handleCloseConfirm();
     // handleCloseConfirm is an inline hook callback; only scope changes should close the modal.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selectionScope, setSelectedKeys]);
@@ -335,19 +323,29 @@ export const OrdersPage = () => {
     }
   }, [pagination.isFetching, setSelectedKeys]);
   const bulkIds = allMatching ? allMatching.ids : [...validSelectedKeys];
+  const serviceBatch = allMatching?.serviceOnly ?? (
+    validSelectedKeys.size > 0 &&
+    pagination.items.filter((item) => validSelectedKeys.has(item.id)).every(isServiceOrder)
+  );
+  const confirmation = useServiceConfirmation(actions, pagination.items, serviceBatch);
+  const { handleConfirm, isConfirming, isBatchApproving, handleBatchApprove } = confirmation;
   const bulkCount = bulkIds.length;
   const selectAllMatching = async () => {
     const scopeAtClick = selectionScope;
     setIsSelectingAll(true);
     try {
-      const { data } = await ordersApi.getMatchingIds({
+      const filters = {
         ...listFilterParams(),
         ...(pagination.searchQuery.trim()
           ? { search: pagination.searchQuery.trim() }
           : {}),
-      });
-      // The view changed while the ids were loading: they no longer match what is on screen.
-      if (currentScopeRef.current === scopeAtClick) setAllMatching(data);
+      };
+      const { data } = await ordersApi.getMatchingIds(filters);
+      if (currentScopeRef.current !== scopeAtClick) return;
+      const serviceOnly = statusFilter === "draft" &&
+        await allServiceDrafts(data.ids, pagination.items, filters);
+      // The view may have changed while the selection was loading.
+      if (currentScopeRef.current === scopeAtClick) setAllMatching({ ...data, serviceOnly });
     } catch (error) {
       toast.error(parseApiError(error).message);
     } finally {
@@ -364,9 +362,6 @@ export const OrdersPage = () => {
       ),
     );
   };
-  // A confirmed order gets the warning that its document is voided and stock stays out.
-  const cancelTargetIsDraft =
-    confirmAction.type === "cancel" && confirmAction.order?.status === "draft";
   // Ids chosen through "select all" carry no status, so only a drafts-only filter proves they can be approved.
   const allSelectedAreDraft = allMatching
     ? statusFilter === "draft"
@@ -632,20 +627,22 @@ export const OrdersPage = () => {
           ) : (
             <div className="flex flex-col items-center gap-3">
               <p className="max-w-xs text-xs text-content-tertiary">
-                {t("orders.emptyPrerequisites")}
+                {mode === "service"
+                  ? t("services.firstOrder", { defaultValue: "Add a client and a service to create your first order." })
+                  : t("orders.emptyPrerequisites")}
               </p>
               <div className="flex gap-3 text-sm">
                 <Link
-                  className="text-accent-base hover:underline"
+                  className="inline-flex min-h-11 items-center text-accent-base hover:underline"
                   to="/products?create=1"
                 >
-                  {t("home.addProduct")}
+                  {mode === "service" ? t("services.add", { defaultValue: "Add service" }) : t("home.addProduct")}
                 </Link>
                 <Link
-                  className="text-accent-base hover:underline"
+                  className="inline-flex min-h-11 items-center text-accent-base hover:underline"
                   to="/recipients?create=1"
                 >
-                  {t("home.addRecipient")}
+                  {mode === "service" ? t("services.addClient", { defaultValue: "Add client" }) : t("home.addRecipient")}
                 </Link>
               </div>
               <Button onClick={() => openCreateOrder()}>
@@ -752,79 +749,10 @@ export const OrdersPage = () => {
       )}
 
       {/* Confirm action modal (cancel / delete / bulk delete) */}
-      <ConfirmModal
-        isOpen={
-          confirmAction.isOpen &&
-          ((confirmAction.type !== "bulkDelete" &&
-            confirmAction.type !== "bulkApprove") ||
-            bulkCount > 0)
-        }
-        onClose={handleCloseConfirm}
-        onConfirm={() => handleConfirmAction(bulkIds)}
-        errorMessage={actionError}
-        // Opened from the order details, whose button is gone by then: back to the row's menu.
-        returnFocus={() => orderActionsTrigger(confirmAction.order?.id)}
-        title={
-          confirmAction.type === "cancel"
-            ? t("orders.cancelOrder", "Cancel Order")
-            : confirmAction.type === "bulkDelete"
-              ? t("orders.batchDeleteTitle")
-              : confirmAction.type === "bulkApprove"
-                ? t("orders.batchApproveTitle")
-                : t("orders.deleteOrder")
-        }
-        message={
-          confirmAction.type === "cancel"
-            ? cancelTargetIsDraft
-              ? t(
-                  "orders.cancelOrderMessage",
-                  "Are you sure you want to cancel this order?",
-                )
-              : `${t(
-                  "orders.cancelOrderMessage",
-                  "Are you sure you want to cancel this order?",
-                )} ${t(
-                  "orders.cancelConfirmedWarning",
-                  "This order is confirmed: cancelling voids its receipt and revokes any public share link. Stock is not returned — delete the order to return it.",
-                )}`
-            : confirmAction.type === "bulkDelete"
-              ? t("orders.batchDeleteMessage", { count: bulkCount })
-              : confirmAction.type === "bulkApprove"
-                ? t("orders.batchApproveMessage", { count: bulkCount })
-                : t("orders.deleteOrderMessage")
-        }
-        confirmLabel={
-          confirmAction.type === "cancel"
-            ? t("orders.cancelOrder", "Cancel Order")
-            : confirmAction.type === "bulkApprove"
-              ? t("orders.batchApprove")
-              : t("common.delete")
-        }
-        dismissLabel={
-          confirmAction.type === "cancel"
-            ? t("orders.keepOrder", "Keep order")
-            : undefined
-        }
-        itemName={
-          confirmAction.order
-            ? `${formatOrderNumber(confirmAction.order)} · ${confirmAction.order.recipient?.name ?? t("orders.unknownRecipient", "Unknown recipient")} · ${formatCurrency(confirmAction.order.total_cents, confirmAction.order.currency)}`
-            : undefined
-        }
-        variant={
-          confirmAction.type === "cancel" ||
-          confirmAction.type === "bulkApprove"
-            ? "warning"
-            : "danger"
-        }
-        isLoading={
-          confirmAction.type === "cancel"
-            ? isCancelling
-            : confirmAction.type === "bulkDelete"
-              ? isBatchDeleting
-              : confirmAction.type === "bulkApprove"
-                ? isBatchApproving
-                : isDeleting
-        }
+      <OrderConfirmation
+        actions={confirmation}
+        bulkIds={bulkIds}
+        serviceBatch={serviceBatch}
       />
 
       {/* Share receipt modal */}
