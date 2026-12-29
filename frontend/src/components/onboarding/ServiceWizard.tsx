@@ -4,9 +4,11 @@ import { useCreateDocument } from "../../hooks/useCreateDocument";
 import { useFocusFirstField } from "../../hooks/useFocusFirstField";
 import { useIssuePlan } from "../orders/useIssuePlan";
 import { useTranslation } from "../../hooks/useTranslation";
-import { ordersApi, settingsApi } from "../../lib/api";
+import { formatCurrency, ordersApi, settingsApi } from "../../lib/api";
 import { parseApiError } from "../../lib/api-errors";
 import { buildActDetails } from "../../lib/document-details";
+import { EMAIL_SHAPE } from "../../lib/field-patterns";
+import { exceedsMaxPrice, MAX_PRICE_CENTS } from "../../lib/product-metrics";
 import {
   inferTaxIdKind,
   isValidUaIban,
@@ -26,7 +28,12 @@ import {
   type StaleTarget,
 } from "./onboarding-entities";
 import { StaleCreateNotice } from "./StaleCreateNotice";
-import { ServiceFields, ReviewFields } from "./ServiceFields";
+import {
+  ServiceFields,
+  ReviewFields,
+  SERVICE_FIELD_IDS as IDS,
+  type FieldErrors,
+} from "./ServiceFields";
 import { ServiceDocuments } from "./ServiceDocuments";
 import {
   initialService,
@@ -47,6 +54,53 @@ type Props = {
   onChoose: () => void;
   onComplete: (result: { draftOrderId?: string }) => void;
 };
+
+type Translate = ReturnType<typeof useTranslation>["t"];
+
+/**
+ * The current step's inline problems, in form order so the first one gets focus. The form is
+ * noValidate: these replace the browser's own tooltips, which ignore the page language.
+ */
+function fieldErrors(
+  data: ServiceSetup,
+  withAct: boolean,
+  t: Translate,
+): FieldErrors {
+  const { seller, step, client, signatory } = data;
+  const errors: FieldErrors = {};
+  const require = (id: string, value: string) => {
+    if (!value.trim()) errors[id] = t("errors.requiredFieldMissing");
+  };
+  if (step === 0) {
+    require("companyName", seller.companyName);
+    require("companyTaxId", seller.companyTaxId);
+    require("companyIban", seller.companyIban);
+    require("companyBankName", seller.companyBankName);
+    if (seller.companyVatPayer) require("companyVatId", seller.companyVatId);
+  }
+  if (step === 1) {
+    require(IDS.clientName, client.name);
+    const email = client.email.trim();
+    if (email && !EMAIL_SHAPE.test(email))
+      errors[IDS.clientEmail] = t("errors.invalidEmail");
+  }
+  if (step === 2) {
+    require(IDS.name, data.name);
+    const price = Number(data.price);
+    if (!data.price.trim()) require(IDS.price, data.price);
+    else if (!Number.isFinite(price) || price < 0)
+      errors[IDS.price] = t("products.salePriceMustBePositive");
+    else if (exceedsMaxPrice(price))
+      errors[IDS.price] = t("products.priceTooHigh", {
+        max: formatCurrency(MAX_PRICE_CENTS, "UAH"),
+      });
+  }
+  if (step === 3 && withAct) {
+    require(IDS.signatoryName, signatory.companySignatoryName);
+    require(IDS.signatoryPosition, signatory.companySignatoryPosition);
+  }
+  return errors;
+}
 
 function invalidField(data: ServiceSetup, withAct: boolean) {
   const { seller, step, client, signatory } = data;
@@ -91,6 +145,8 @@ export function ServiceWizard({
   };
   const draftSession = session && session + ".order";
   const [error, setError] = useState("");
+  // Set by a submit with empty or malformed fields; the inline errors then follow typing.
+  const [checked, setChecked] = useState(false);
   const [stale, setStale] = useState<StaleTarget | null>(null);
   const [busy, setBusy] = useState(false);
   const lock = useRef(false);
@@ -108,8 +164,11 @@ export function ServiceWizard({
     : ["invoice"];
   const { step, issuing, finishing } = data;
   const review = step === 3;
+  // The step changes while the save is still busy (fieldset disabled, Next button
+  // loading), so focusing then lands on <body>. Wait for the save to settle; a notice
+  // (error or stale create) keeps its own focus.
   const fields = useFocusFirstField<HTMLDivElement>(
-    !issuing && (!review || invoiceAllowed),
+    !issuing && (review ? invoiceAllowed : !busy && !error && !stale),
     step,
   );
   const titles = [
@@ -123,6 +182,7 @@ export function ServiceWizard({
   const submit = useRef<HTMLButtonElement>(null);
   const notice = useRef<HTMLParagraphElement>(null);
   const freeReview = review && !issuing && !withAct && invoiceAllowed && !loading;
+  const errors = checked ? fieldErrors(data, withAct, t) : {};
 
   // The form disappears during issuance. Keep focus on a named region that
   // survives polling, including when a retry temporarily removes its button.
@@ -130,6 +190,17 @@ export function ServiceWizard({
     if (error && !busy) notice.current?.focus();
     else if (freeReview && !busy) submit.current?.focus();
     else if (review) reviewRegion.current?.focus();
+    // A save disables the fieldset and the loading Next button, which drops focus to
+    // <body> (Chrome blurs a disabled element after this commit); hold it on the
+    // dialog's content until the next step takes it.
+    else if (busy) {
+      const focused = document.activeElement;
+      if (
+        !reviewRegion.current?.contains(focused) ||
+        focused?.matches(":disabled")
+      )
+        reviewRegion.current?.focus();
+    }
   }, [review, freeReview, issuing, busy, error]);
 
   const run = async (work: () => Promise<void>) => {
@@ -206,8 +277,19 @@ export function ServiceWizard({
     await cache.invalidateQueries({ queryKey: ["onboarding-documents", id] });
   };
 
-  const next = () =>
-    run(async () => {
+  const next = () => {
+    if (lock.current) return;
+    const first = Object.keys(fieldErrors(data, withAct, t))[0];
+    if (first) {
+      setError("");
+      setStale(null);
+      setChecked(true);
+      // After the layout effect that focuses the notice or the review region.
+      requestAnimationFrame(() => document.getElementById(first)?.focus());
+      return;
+    }
+    setChecked(false);
+    return run(async () => {
       const problem = invalidField(data, withAct);
       if (problem) {
         setError(t(problem));
@@ -242,6 +324,7 @@ export function ServiceWizard({
       }
       set({ step: step + 1 });
     });
+  };
 
   const finish = () =>
     run(async () => {
@@ -274,6 +357,7 @@ export function ServiceWizard({
     if (lock.current || issuing) return;
     setError("");
     setStale(null);
+    setChecked(false);
     if (step) set({ step: step - 1 });
     else onChoose();
   };
@@ -303,8 +387,9 @@ export function ServiceWizard({
         ref={reviewRegion}
         role={review ? "region" : undefined}
         aria-label={review ? title : undefined}
-        tabIndex={review ? -1 : undefined}
-        className="space-y-4 [&_input:not([type=checkbox])]:min-h-11 [&_button]:min-h-11"
+        tabIndex={review || busy ? -1 : undefined}
+        aria-busy={busy || undefined}
+        className="space-y-4 focus:outline-none [&_input:not([type=checkbox])]:min-h-11 [&_button]:min-h-11"
       >
         {!issuing && (
           <p className="text-sm text-content-tertiary">
@@ -360,6 +445,7 @@ export function ServiceWizard({
           />
         ) : (
           <form
+            noValidate
             onSubmit={(event) => {
               event.preventDefault();
               void next();
@@ -368,9 +454,14 @@ export function ServiceWizard({
             <fieldset disabled={busy} inert={busy}>
               <div ref={fields}>
                 {review ? (
-                  <ReviewFields data={data} set={set} withAct={withAct} />
+                  <ReviewFields
+                    data={data}
+                    set={set}
+                    withAct={withAct}
+                    errors={errors}
+                  />
                 ) : (
-                  <ServiceFields data={data} set={set} />
+                  <ServiceFields data={data} set={set} errors={errors} />
                 )}
               </div>
             </fieldset>

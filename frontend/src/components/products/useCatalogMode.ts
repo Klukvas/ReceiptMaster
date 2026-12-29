@@ -1,5 +1,4 @@
-import { useQuery } from "@tanstack/react-query";
-import { settingsApi } from "../../lib/api";
+import { useOnboardingStatus } from "../../hooks/useBusinessMode";
 import type { ItemKind } from "./item-kind";
 
 type StatusPayload = { businessMode?: ItemKind } | { data?: unknown } | undefined;
@@ -15,20 +14,18 @@ export function modeFromStatus(payload: StatusPayload): ItemKind | undefined {
 }
 
 /**
- * The account's mode from the shared onboarding-status query. It stays undefined while the
- * first load is pending or failed: callers must not guess goods for a service account.
+ * The account's mode from the shared onboarding-status query (`useOnboardingStatus`, so a
+ * switch in Settings reaches every reader at once). It stays undefined while the first load
+ * is pending or failed: callers must not guess goods for a service account.
  */
 export function useCatalogModeState() {
-  const query = useQuery({
-    queryKey: ["onboarding-status"],
-    queryFn: settingsApi.getOnboardingStatus,
-    staleTime: 60_000,
-  });
-  const mode = modeFromStatus(query.data?.data as StatusPayload);
+  const { status, isError, isFetching, refetch } = useOnboardingStatus();
+  const mode = modeFromStatus(status);
   return {
     mode,
-    failed: !mode && query.isError,
-    retry: () => void query.refetch(),
+    failed: !mode && isError,
+    retrying: isFetching,
+    retry: () => void refetch(),
   };
 }
 

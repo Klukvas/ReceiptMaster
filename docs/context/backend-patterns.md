@@ -1,6 +1,6 @@
 # Backend Patterns & Architecture
 
-**Last Updated:** 2026-12-24
+**Last Updated:** 2026-12-28
 
 This document describes how the ReceiptMaster backend is structured, the patterns used, and how to build new features.
 
@@ -1676,6 +1676,35 @@ Both migrations are additive; add the names to `EXPECTED_MIGRATIONS` and `KNOWN_
 `AddGoogleSignIn1794600000000` (decision B2-D2) adds `users.google_sub varchar(255) NULL` with the partial unique index `UQ_users_google_sub` (`WHERE google_sub IS NOT NULL`) and `users.password_set boolean NOT NULL DEFAULT true`. `password` stays NOT NULL: an account created through Google stores a bcrypt hash of 32 random bytes. Both columns are `select: false` on the entity. Purely additive; `down` drops the index and both columns (every Google link is lost). `rm_app` writes both through its table-level grants on `users` (no row security there). Listed in `EXPECTED_MIGRATIONS` (timestamp order) and `KNOWN_MIGRATIONS` (sorted) of `scripts/deploy-production.sh`. Spec: `test/google-sign-in-migration.e2e-spec.ts`.
 
 **Rollback.** The old image ignores both columns: password accounts are unaffected, but a Google-only account cannot sign in there (no Google routes, and its random password never matches) until a roll forward or a password reset (only once email is live). Revert order: roll the image back first; revert the migration only with an image without Google sign-in running, because an image with it answers 500 for Google-only accounts and wherever it reads `google_sub`/`password_set` on a schema without them. The deploy script's rollback notice says this.
+
+## Service products migration, deploy lists and rollback
+
+`AddServiceProducts1794700000000` (service-first, decisions SF-D2/SF-D4/SF-D10) adds three columns,
+each `text NOT NULL DEFAULT 'goods'` with a CHECK (`CHK_<table>_<column>`, `IN ('goods', 'service')`):
+`products.kind`, `order_items.kind` and `user_settings.business_mode`. Existing rows become goods;
+there is no backfill inference (a product with zero stock or cost stays goods). `down()` follows the
+`1793300000000` precedent: it needs a transaction, takes `ACCESS EXCLUSIVE` locks on the three
+tables, refuses when row security would filter its checks, refuses while any row (soft-deleted
+included) holds `service`, then drops the columns. Tests:
+`test/service-products-migration.e2e-spec.ts`, `test/service-orders.e2e-spec.ts`.
+
+- **Deploy lists:** the name is in both `EXPECTED_MIGRATIONS` and `KNOWN_MIGRATIONS` (kept sorted) in
+  `scripts/deploy-production.sh`, covered by `scripts/deploy-production.test.py`.
+- **No automatic rollback guard** (SF-D10 final, 2026-12-28). The plan's earlier guard that refused
+  the automatic rollback once services existed was removed: no service rows can exist inside this
+  release's deploy window, and later rollback targets already carry the migration. The deploy
+  script's automatic rollback is unchanged and keeps the additive schema.
+- **Manual rollback:** image first, schema kept. The rollback notice now says so: once service
+  products or service order items exist, **roll forward** instead of going back to an image
+  without this migration (the old image would treat services as stocked goods with 0 quantity;
+  the `down()` refuses anyway while service data exists).
+- Code that reads `kind` from a row that may predate the column treats a missing value as goods:
+  idempotent replays of product creates and order repeats stored by the previous image, and the
+  return-note ledger SQL (`COALESCE(to_jsonb(order_items)->>'kind', 'goods')`).
+- `SettingsService.getOnboardingStatus` no longer creates a settings row on read. A business-mode
+  write (`PUT /settings/business-mode`, onboarding completion) upserts the row inside a transaction
+  that takes the same advisory lock as `DocumentConfigService.lock`, so a first mode save cannot
+  slip between a concurrent settings lookup and company save.
 
 ## Document assets: kinds, references and the cleanup collector
 

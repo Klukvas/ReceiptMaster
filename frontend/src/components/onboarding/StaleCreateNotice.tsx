@@ -1,6 +1,7 @@
 import { Link } from "react-router-dom";
 import { useTranslation } from "../../hooks/useTranslation";
 import { Button } from "../ui/Button";
+import { useCatalogMode } from "../products/useCatalogMode";
 import type { StaleTarget } from "./onboarding-entities";
 
 const PAGES: Record<StaleTarget, { path: string; label: string }> = {
@@ -18,6 +19,12 @@ const MESSAGES: Record<StaleTarget, string> = {
     "We never got an answer to an earlier attempt to save this item, and it is too old to resend safely. It may already exist: check Products before you start a new one.",
 };
 
+const CLIENT_MESSAGE =
+  "We never got an answer to an earlier attempt to save this client, and it is too old to resend safely. It may already exist: check Clients before you start a new one.";
+
+const SERVICE_MESSAGE =
+  "We never got an answer to an earlier attempt to save this item, and it is too old to resend safely. It may already exist: check Services before you start a new one.";
+
 type Props = {
   target: StaleTarget;
   disabled?: boolean;
@@ -28,6 +35,16 @@ type Props = {
 export function StaleCreateNotice({ target, disabled, onStartNew }: Props) {
   const { t } = useTranslation();
   const page = PAGES[target];
+  // Name the section the way the sidebar does for a service account.
+  const mode = useCatalogMode();
+  const service = target === "product" && mode === "service";
+  // The service-mode sidebar calls Recipients "Clients".
+  const client = target === "recipient" && mode === "service";
+  const linkLabel = service
+    ? "navigation.services"
+    : client
+      ? "navigation.clients"
+      : page.label;
   return (
     <div
       role="alert"
@@ -35,16 +52,20 @@ export function StaleCreateNotice({ target, disabled, onStartNew }: Props) {
       className="mt-4 space-y-3 rounded-lg bg-[var(--color-danger-light)] p-3 text-sm text-danger-base"
     >
       <p>
-        {t(`services.staleCreate.${target}`, {
-          defaultValue: MESSAGES[target],
-        })}
+        {service
+          ? t("services.staleCreate.service", { defaultValue: SERVICE_MESSAGE })
+          : client
+            ? t("services.staleCreate.client", { defaultValue: CLIENT_MESSAGE })
+            : t(`services.staleCreate.${target}`, {
+              defaultValue: MESSAGES[target],
+            })}
       </p>
       <div className="flex flex-wrap gap-2">
         <Link
           to={page.path}
           className="inline-flex min-h-11 items-center rounded-lg px-3 font-medium underline"
         >
-          {t(page.label)}
+          {t(linkLabel)}
         </Link>
         <Button
           type="button"

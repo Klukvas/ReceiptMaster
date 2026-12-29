@@ -1,8 +1,8 @@
 # API Reference
 
-**Last Updated:** 2026-12-24
+**Last Updated:** 2026-12-28
 
-**Total Endpoints:** 125 HTTP operations across 22 controllers; 124 operations on 95 paths are in the OpenAPI contract (the signed Creem webhook is excluded from Swagger). This reference covers all controllers exhaustively.
+**Total Endpoints:** 126 HTTP operations across 22 controllers; 125 operations on 96 paths are in the OpenAPI contract (the signed Creem webhook is excluded from Swagger). This reference covers all controllers exhaustively.
 
 ReceiptMaster API follows REST conventions. All endpoints require JWT authentication (Bearer token) unless noted otherwise. The document generator at `POST /public/tools/documents` accepts anonymous requests.
 
@@ -438,7 +438,14 @@ File: `backend/src/modules/products/products.controller.ts` (8 endpoints)
 
 **POST** `/products` (requires auth)
 
-Creates a new product in user's catalog. Supports idempotency via `Idempotency-Key`.
+Creates goods (default) or a service in the user's catalog. Supports idempotency via `Idempotency-Key`.
+
+**Kind (since 2026-12-28, migration `AddServiceProducts1794700000000`):** `kind: "goods" | "service"`,
+default `goods`. Goods still require `quantity` and `purchase_price_cents`. For a service both are
+optional, ignored and stored as `0`, and `supplier_id` is refused with 400 `VALIDATION_ERROR` (a
+service never holds stock, cost or supplier). Services are meant to be UAH (the UI offers only
+UAH); the API does not enforce it. A create replayed from a key stored before the migration
+answers `kind: "goods"`.
 
 **Headers:**
 
@@ -475,16 +482,18 @@ hits this error.
 - 404 `SUPPLIER_NOT_FOUND` — `supplier_id` is not one of this user's suppliers (another tenant's or
   unknown); nothing is created. `suppliers` has no RLS, so this check is the only tenant fence
 - 400 `HTTP_EXCEPTION` — a fractional price or quantity (`@IsInt`; it used to reach the database as a 500)
+- 400 `VALIDATION_ERROR` (`supplier_id`) — `supplier_id` sent with `kind: "service"`
 
 **Request Body:**
 ```typescript
 {
+  kind?: "goods" | "service",    // default "goods"
   name: string,                  // trimmed, non-empty, max 255
-  purchase_price_cents: number,  // integer cents, 0 to 2147483647
+  purchase_price_cents: number,  // integer cents, 0 to 2147483647; goods only (optional, ignored for a service)
   sale_price_cents: number,      // integer cents, 0 to 2147483647
-  quantity: number,              // integer, 0 to 2147483647 (Postgres integer)
+  quantity: number,              // integer, 0 to 2147483647 (Postgres integer); goods only (optional, ignored for a service)
   currency: string,              // enum, e.g. "UAH"
-  supplier_id?: string | null,   // UUID of one of the user's own suppliers
+  supplier_id?: string | null,   // UUID of one of the user's own suppliers; goods only
 }
 ```
 
@@ -492,6 +501,7 @@ hits this error.
 ```typescript
 {
   id: string,
+  kind: "goods" | "service",
   user_id: string,
   name: string,
   purchase_price_cents: number,
@@ -520,6 +530,7 @@ Paginated list of user's products.
 | offset | number | 0 | For pagination |
 | sortBy | string | `created_at` | Sortable: `name`, `purchase_price_cents`, `sale_price_cents`, `quantity`, `created_at` |
 | sortOrder | enum | DESC | ASC or DESC |
+| kind | enum | — | `goods` or `service`: server-side filter. Omitted = the mixed catalog. The web app sends it from the business mode |
 
 **Response** (200):
 ```typescript
@@ -552,6 +563,9 @@ Returns single product.
 Updates only the fields present in the body (`UpdateProductDto`): `name`, `purchase_price_cents`,
 `sale_price_cents`, `currency`, `supplier_id` (`null` clears it), and stock as a precondition write.
 Absent fields are left untouched, so a rename never overwrites stock that orders changed meanwhile.
+`kind` is immutable (also through `PartialType`): a body carrying it is 400. On a service, `quantity`,
+`purchase_price_cents` and `supplier_id` are refused with 400 `VALIDATION_ERROR`; name, sale price
+and currency can change.
 
 **Stock contract:** `quantity` must be sent together with `expectedQuantity` (integer ≥ 0, the stock
 the client last saw) and vice versa. The update is one conditional statement that applies only while
@@ -567,7 +581,8 @@ re-checks after that order commits. Nothing in the body is saved on a mismatch.
 
 **Errors:**
 - 400 `VALIDATION_ERROR` — `quantity` without `expectedQuantity` or vice versa (class-validator
-  errors such as a negative or fractional `expectedQuantity` return 400 `HTTP_EXCEPTION`)
+  errors such as a negative or fractional `expectedQuantity` return 400 `HTTP_EXCEPTION`); `kind`
+  sent; stock, cost or supplier sent for a service
 - 404 `PRODUCT_NOT_FOUND` — Missing, soft-deleted or another tenant's product
 - 404 `SUPPLIER_NOT_FOUND` — `supplier_id` is not one of this user's suppliers; nothing is saved
   (`supplier_id: null` still unlinks)
@@ -617,8 +632,8 @@ Soft-deletes multiple products in one call.
 
 **GET** `/products/low-stock`
 
-Returns products whose `quantity` is strictly below `threshold` (`quantity < threshold`; it was
-`<=` until 2026-11-10). The dashboard's Low Stock widget calls it with `threshold=10`.
+Returns goods whose `quantity` is strictly below `threshold` (`quantity < threshold`; it was
+`<=` until 2026-11-10). Services are never listed. The dashboard's Low Stock widget calls it with `threshold=10`.
 
 **Query Params:**
 
@@ -637,7 +652,7 @@ Product[]
 **GET** `/products/stock-value`
 
 Aggregate worth of everything currently in stock for the authenticated user, at
-both cost and retail price. Soft-deleted products are excluded. All products share
+both cost and retail price. Soft-deleted products and services are excluded. All products share
 one currency (UAH), so a single total is returned. Each product is widened to `bigint` before
 `quantity × price` (both `integer` columns), so large stock no longer overflows into a 500; the
 sums are plain JSON numbers, exact up to 2^53 cents.
@@ -920,7 +935,7 @@ Creates new order. Supports idempotency via `Idempotency-Key` header.
 }
 ```
 
-`OrderItem` carries `returned_qty: number` (units already taken back by issued, non-void `return_note` documents; `0` until a note exists; `qty - returned_qty` is what can still be returned) and `unit_cost_cents: number | null` — the product's purchase cost frozen when the
+`OrderItem` carries `kind: "goods" | "service"` (the product's kind, frozen when the line was written; a service line takes no stock, has `unit_cost_cents: null` and cannot be returned), `returned_qty: number` (units already taken back by issued, non-void `return_note` documents; `0` until a note exists; `qty - returned_qty` is what can still be returned) and `unit_cost_cents: number | null` — the product's purchase cost frozen when the
 draft line was written. Lines created before cost snapshots hold an estimate: the product's cost when
 they were backfilled. Null = unknown, which now remains only for a negative product cost or a line
 whose product belongs to another tenant. It appears only in the owner's order/receipt JSON; frozen documents, PDFs and the public share page never include
@@ -1914,7 +1929,7 @@ Errors:
 
 All endpoints require JWT auth. Scoped to authenticated user.
 
-File: `backend/src/modules/settings/settings.controller.ts` (29 endpoints)
+File: `backend/src/modules/settings/settings.controller.ts` (30 endpoints)
 
 ### Receipt Design & Template
 
@@ -2377,25 +2392,61 @@ Sets delivery terms (max 500 chars).
 
 **GET** `/settings/onboarding-status`
 
-Returns whether user has completed initial onboarding.
+Returns whether user has completed initial onboarding, and the account's business mode.
+Without a settings row it answers `{ completed: false, businessMode: "goods" }` and creates no row.
+Clients should treat a missing `businessMode` (older server) as `goods`.
 
 **Response** (200):
 ```typescript
-{ data: { completed: boolean } }
+{ data: { completed: boolean, businessMode: "goods" | "service" } }
 ```
 
 ---
 
 #### Complete Onboarding
 
-**POST** `/settings/onboarding-complete`
+**POST** `/settings/onboarding-complete` (`UserThrottlerGuard`, 10 per 60 s per user)
 
-Marks onboarding as complete.
+Marks onboarding as complete. The optional body saves the business mode chosen in the wizard's first
+step; an empty body (or none) keeps the stored mode.
+
+**Request Body** (optional, strict):
+```typescript
+{ businessMode?: "goods" | "service" }
+```
 
 **Response** (201):
 ```typescript
 { data: { completed: true } }
 ```
+
+**Errors:**
+- 400 `VALIDATION_ERROR` — unknown `businessMode` or an extra field
+- 429 `RATE_LIMITED` — over the throttle
+
+---
+
+#### Update Business Mode
+
+**PUT** `/settings/business-mode` (requires auth; `UserThrottlerGuard`, 10 per 60 s per user)
+
+Changes the account's UI preference (navigation labels, default kind of new items, repeat
+candidates). It converts no products and the server enforces nothing with it. Tenant-scoped via
+the user's own settings row (created if missing).
+
+**Request Body** (strict):
+```typescript
+{ businessMode: "goods" | "service" }
+```
+
+**Response** (200):
+```typescript
+{ businessMode: "goods" | "service" }   // echoes the saved value; no `data` envelope
+```
+
+**Errors:**
+- 400 `VALIDATION_ERROR` — missing or unknown `businessMode`, or an extra field
+- 429 `RATE_LIMITED` — over the throttle
 
 ---
 

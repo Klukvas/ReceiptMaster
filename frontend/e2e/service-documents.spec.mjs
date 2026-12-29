@@ -98,8 +98,7 @@ export async function checkHelpers(results) {
   await checkStaleReplays(results, entities);
   await checkExternalEdits(results, entities, updates, kind);
   const { modeFromStatus } = load("components/products/useCatalogMode", {
-    "@tanstack/react-query": {},
-    "../../lib/api": {},
+    "../../hooks/useBusinessMode": {},
   });
   results.check(
     "the mode stays unknown without a status; a status without businessMode is goods",
@@ -389,7 +388,7 @@ async function setup(page, options = {}) {
       };
       if (path === "/settings/onboarding-status") {
         if (options.statusDown) return answer({}, 500);
-        return answer({ completed, businessMode: completed ? "service" : "goods" });
+        return answer({ completed, businessMode: completed ? options.mode ?? "service" : "goods" });
       }
       if (path === "/settings/onboarding-complete") {
         seen.completions.push(JSON.parse(body));
@@ -402,6 +401,7 @@ async function setup(page, options = {}) {
         if (options.waitPlan) await options.waitPlan;
         return answer({ ...subscriptionStatusFor(options.plan ?? "business"), trial: options.trial ?? null });
       }
+      if (options.slowSaves && method === "POST") await new Promise((done) => setTimeout(done, 400));
       if (path === "/settings/company-info" && method === "POST") {
         const patch = JSON.parse(body);
         state.companySaves = [...(state.companySaves ?? []), patch];
@@ -424,8 +424,10 @@ async function setup(page, options = {}) {
         return answer(buyer);
       }
       if (path === "/products" && method === "GET") {
-        if (new URLSearchParams(search).get("kind") === "service") seen.filtered = true;
-        return answer(paginated([product]));
+        const kind = new URLSearchParams(search).get("kind");
+        if (kind === "service") seen.filtered = true;
+        seen.kinds = [...(seen.kinds ?? []), kind];
+        return answer(paginated(kind === "goods" ? [PRODUCTS[0]] : [product]));
       }
       if (path === "/products" && method === "POST") {
         seen.creates.push(JSON.parse(body));
@@ -680,10 +682,21 @@ async function checkModeFailure(results) {
     const { state } = await setup(page, options);
     const statusCalls = () => state.requests.filter((r) => r === "GET /settings/onboarding-status").length;
     await page.goto(BASE_URL + "/orders");
-    await waitFor(() => statusCalls() >= 2);
+    // The shared status query does not retry (retry: false): one failed load is the whole answer.
+    await waitFor(() => statusCalls() >= 1);
     await page.waitForTimeout(500);
     results.check("a failed mode load offers no goods repeat to a service account",
       !(await page.getByTestId("repeat-last-month").count()));
+    const createOrder = page.getByRole("button", { name: /create order/i }).first();
+    if (await createOrder.count()) {
+      await createOrder.click();
+      const form = page.getByRole("dialog");
+      for (const picker of await form.locator('input[role="combobox"]').all()) await picker.click();
+      await page.waitForTimeout(500);
+      await form.getByRole("button", { name: "Close", exact: true }).click();
+    }
+    results.check("a failed mode load requests no goods for the order product picker",
+      !state.requests.some((r) => r.startsWith("GET /products")), state.requests.join(", "));
     await page.goto(BASE_URL + "/products");
     const alert = page.getByRole("alert").filter({ hasText: "Could not load your catalog settings." });
     await alert.waitFor();
@@ -691,6 +704,129 @@ async function checkModeFailure(results) {
     await press(alert, "Retry");
     await button(page, "Create service").waitFor();
     results.check("retrying the mode load opens the service catalog", !(await alert.count()));
+  });
+}
+
+// One failed status read must not leave the order form on an endless "Loading..." with Save
+// disabled, for goods accounts as much as service ones; no goods are listed until it is known.
+async function checkOrderFormModeFailure(results, mode) {
+  await withPage(desktop, async (page) => {
+    const options = { complete: true, statusDown: true, mode };
+    const { state, seen } = await setup(page, options);
+    await page.goto(BASE_URL + "/orders?create=1");
+    const form = page.getByRole("dialog");
+    const alert = form.getByTestId("order-mode-alert");
+    await alert.waitFor();
+    const picker = form.locator('input[role="combobox"]').last();
+    await picker.click();
+    const listbox = page.getByRole("listbox");
+    await listbox.getByRole("alert").waitFor();
+    const heading = await form.locator("section label").allInnerTexts();
+    results.check(mode + " account: a failed mode load shows the alert + Retry in the order form, not endless loading",
+      (await alert.innerText()).includes("Could not load your catalog settings.") &&
+        (await button(alert, "Retry").isEnabled()) &&
+        !(await listbox.getByText("Loading...").count()) &&
+        heading.includes("Items") && !heading.includes("Products") && !heading.includes("Services") &&
+        !state.requests.some((r) => r.startsWith("GET /products")),
+      JSON.stringify({ heading, requests: state.requests.filter((r) => r.includes("/products")) }));
+    await page.keyboard.press("Escape");
+    options.statusDown = false;
+    await press(alert, "Retry");
+    await alert.waitFor({ state: "detached" });
+    await form.getByText("Select recipient", { exact: true }).click();
+    await form.getByRole("listbox").getByRole("option").first().click();
+    await picker.click();
+    const name = mode === "goods" ? PRODUCTS[0].name : service.name;
+    await page.getByRole("listbox").getByRole("option", { name: new RegExp(name.slice(0, 12)) }).first().click();
+    const save = button(form, "Create Order");
+    await waitFor(() => save.isEnabled(), { label: "Save enabled after recovery" });
+    results.check(mode + " account: Retry loads ?kind=" + mode + " and enables Save",
+      seen.kinds.length > 0 && seen.kinds.every((kind) => kind === mode) && (await save.isEnabled()),
+      JSON.stringify(seen.kinds));
+  });
+}
+
+// Each saved step re-renders the form while it is still busy; focus must not fall to <body>.
+async function checkWizardStepFocus(results) {
+  await withPage(desktop, async (page) => {
+    // Real saves take a while: the step changes while the form is still busy.
+    await setup(page, { slowSaves: true });
+    await page.goto(BASE_URL + "/dashboard");
+    const dialog = page.getByRole("dialog");
+    await press(dialog, "Services");
+    for (const [label, value] of [
+      ["Company Name", "Studio"],
+      ["EDRPOU / RNOKPP", "12345678"],
+      ["IBAN", VALID_IBAN],
+      ["Bank name", "Bank"],
+    ])
+      await dialog.getByLabel(label, { exact: true }).fill(value);
+    const where = () => page.evaluate(() => {
+      const el = document.activeElement;
+      return { inDialog: !!el?.closest('[role="dialog"]'), id: el?.id ?? "", tag: el?.tagName ?? "" };
+    });
+    // Sample while the save runs: focus must stay in the dialog, then reach the new step.
+    const landed = async (field, samples) => {
+      for (;;) {
+        const now = await where();
+        samples.push(now);
+        if (now.id && now.id === (await field.evaluate((el) => el.id).catch(() => null))) return now;
+        if (samples.length > 60) return now;
+        await page.waitForTimeout(50);
+      }
+    };
+    const toClient = [], toService = [];
+    await press(dialog, "Continue");
+    const client = await landed(dialog.locator("#service-client-name"), toClient);
+    await dialog.locator("#service-client-name").fill("Monthly client");
+    await press(dialog, "Continue");
+    const serviceFocus = await landed(dialog.getByLabel("Service name"), toService);
+    results.check("seller -> client and client -> service keep focus in the dialog and land on the first field",
+      [...toClient, ...toService].every((sample) => sample.inDialog) &&
+        client.tag === "INPUT" && serviceFocus.tag === "INPUT" && toClient.length > 1 && toService.length > 1,
+      JSON.stringify({ toClient, toService }));
+  });
+}
+
+// The wizard form is noValidate: empty fields get translated inline errors, not browser tooltips.
+async function checkInlineErrors(results) {
+  await withPage(desktop, async (page) => {
+    const { state } = await setup(page);
+    // After the harness script, which pins English.
+    await page.addInitScript(() => localStorage.setItem("i18nextLng", "uk"));
+    await page.goto(BASE_URL + "/dashboard");
+    const dialog = page.getByRole("dialog");
+    await press(dialog, "Послуги");
+    const required = "Заповніть обов'язкове поле";
+    const company = dialog.getByLabel("Назва компанії", { exact: true });
+    await company.waitFor();
+    await press(dialog, "Продовжити");
+    const error = dialog.locator("#companyName-error");
+    await error.waitFor();
+    const focused = (field) => field.evaluate((el) => el === document.activeElement);
+    // Focus moves a frame after the errors render.
+    await waitFor(() => focused(company), { label: "focus on the first empty field" });
+    results.check("an empty seller field shows the uk inline error with aria-invalid and focus",
+      (await error.innerText()) === required &&
+        (await company.getAttribute("aria-invalid")) === "true" &&
+        (await company.getAttribute("aria-describedby")) === "companyName-error" &&
+        (await dialog.locator("#companyBankName-error").innerText()) === required &&
+        (await focused(company)) &&
+        (await company.evaluate((el) => el.form.noValidate)) &&
+        !(state.companySaves ?? []).length);
+    await company.fill("Studio");
+    await error.waitFor({ state: "detached" });
+    for (const [label, value] of [["ЄДРПОУ / РНОКПП", "12345678"], ["IBAN", VALID_IBAN], ["Назва банку", "Bank"]])
+      await dialog.getByLabel(label, { exact: true }).fill(value);
+    await press(dialog, "Продовжити");
+    const client = dialog.locator("#service-client-name");
+    await client.waitFor();
+    await press(dialog, "Продовжити");
+    await dialog.locator("#service-client-name-error").waitFor();
+    await waitFor(() => focused(client), { label: "focus on the empty client name" });
+    results.check("an empty client name is flagged inline and focused, nothing is saved",
+      (await client.getAttribute("aria-invalid")) === "true" && (await focused(client)) &&
+        !state.requests.includes("POST /recipients"));
   });
 }
 
@@ -767,6 +903,9 @@ export async function run() {
   await checkStaleDraft(results);
   await checkOutsideEdits(results);
   await checkModeFailure(results);
+  for (const mode of ["goods", "service"]) await checkOrderFormModeFailure(results, mode);
+  await checkInlineErrors(results);
+  await checkWizardStepFocus(results);
   await withPage(phone, async (page) => {
     const { seen, state } = await setup(page, { dropConfirm: true, async: true, failCompletion: true });
     const dialog = await review(page);

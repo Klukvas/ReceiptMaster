@@ -13,6 +13,7 @@ import { useOrderProducts } from "../../hooks/useOrderOptions";
 import { httpStatusOf, parseApiError } from "../../lib/api-errors";
 import { useTranslation } from "../../hooks/useTranslation";
 import { issuedQuoteOf } from "../../lib/document-types";
+import { CatalogModeAlert } from "./OrderLineItem";
 
 interface EditOrderFormProps {
   order: Order;
@@ -190,12 +191,23 @@ export const EditOrderForm = ({ order, onClose }: EditOrderFormProps) => {
           <div>
             <div className="flex items-center justify-between mb-2">
               <label className="block text-sm font-medium text-content-secondary">
-                {services ? t("services.title", { defaultValue: "Services" }) : t("orders.products")}
+                {productOptions.mode === "service"
+                  ? t("services.title", { defaultValue: "Services" })
+                  : productOptions.mode === "goods"
+                    ? t("orders.products")
+                    : t("orders.items")}
               </label>
               <Button type="button" size="sm" onClick={addItem}>
                 {t("common.add")}
               </Button>
             </div>
+
+            {productOptions.modeFailed && (
+              <CatalogModeAlert
+                onRetry={productOptions.retryMode}
+                retrying={productOptions.modeRetrying}
+              />
+            )}
 
             <div className="space-y-3">
               {items.map((item, index) => (

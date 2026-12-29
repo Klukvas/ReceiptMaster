@@ -290,7 +290,11 @@ const Catalog = ({ mode }: { mode: ItemKind }) => {
             <UsageBar
               current={subscriptionStatus.usage.productsCount}
               max={subscriptionStatus.limits.maxProducts}
-              label={t("subscription.productsUsage", "Products")}
+              label={
+                services
+                  ? t("services.title", { defaultValue: "Services" })
+                  : t("subscription.productsUsage", "Products")
+              }
             />
           )}
         </div>

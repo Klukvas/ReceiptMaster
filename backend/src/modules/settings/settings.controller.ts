@@ -231,6 +231,21 @@ export class SettingsController {
     required: false,
     schema: zodToOpenApi(settingsInput.onboardingComplete),
   })
+  @ApiResponse({
+    status: 201,
+    description: "Onboarding marked complete",
+    schema: {
+      type: "object",
+      required: ["data"],
+      properties: {
+        data: {
+          type: "object",
+          required: ["completed"],
+          properties: { completed: { type: "boolean", enum: [true] } },
+        },
+      },
+    },
+  })
   @ApiFailureResponses({ 400: "Invalid business mode", 429: "Rate limited" })
   async completeOnboarding(
     @Request() req: { user: User },

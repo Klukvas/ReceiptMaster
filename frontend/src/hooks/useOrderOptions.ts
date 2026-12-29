@@ -6,7 +6,7 @@ import {
   type PaginatedResponse,
   type PaginationParams,
 } from "../lib/api";
-import { useBusinessMode } from "./useBusinessMode";
+import { useCatalogModeState } from "../components/products/useCatalogMode";
 
 const PAGE_SIZE = 25;
 
@@ -89,9 +89,19 @@ function useEntityOptions<T extends { id: string }>(
   };
 }
 
+// The forms' own mode: unknown while the first status read is pending or failed,
+// so a service account never sees goods listed as a fallback. A failed read is
+// surfaced (`modeFailed` + `retryMode`) so the forms never wait on it forever;
+// once Retry resolves the mode the list loads with `?kind=<mode>`.
 export const useOrderProducts = (selectedIds: string[] = []) => {
-  const { mode } = useBusinessMode();
-  return useEntityOptions("products", productsApi, selectedIds, mode);
+  const { mode, failed, retrying, retry } = useCatalogModeState();
+  return {
+    ...useEntityOptions("products", productsApi, selectedIds, mode),
+    mode,
+    modeFailed: failed,
+    modeRetrying: retrying,
+    retryMode: retry,
+  };
 };
 export const useOrderRecipients = (selectedIds: string[] = []) =>
   useEntityOptions("recipients", recipientsApi, selectedIds);

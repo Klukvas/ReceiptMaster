@@ -13,7 +13,7 @@ import { useFocusTrap } from "../../hooks/useFocusTrap";
 import { useBodyScrollLock } from "../../hooks/useBodyScrollLock";
 import { useTranslation } from "../../hooks/useTranslation";
 import { useIdempotencyKey } from "../../hooks/useIdempotencyKey";
-import { OrderLineItem } from "./OrderLineItem";
+import { CatalogModeAlert, OrderLineItem } from "./OrderLineItem";
 import { planRefusalOf, type PlanRefusal } from "../../lib/plan-refusal";
 import { PlanRefusalNotice } from "../subscription/PlanRefusalNotice";
 import { OrderSummary } from "./OrderSummary";
@@ -282,17 +282,30 @@ export const CreateOrderModal = ({
               <div className="flex items-center gap-2 mb-3">
                 <Package className="w-4 h-4 text-content-tertiary" />
                 <label className="text-sm font-medium text-content-secondary">
-                  {services ? t("services.title", { defaultValue: "Services" }) : t("orders.products")}
+                  {productOptions.mode === "service"
+                    ? t("services.title", { defaultValue: "Services" })
+                    : productOptions.mode === "goods"
+                      ? t("orders.products")
+                      : t("orders.items")}
                 </label>
               </div>
+
+              {productOptions.modeFailed && (
+                <CatalogModeAlert
+                  onRetry={productOptions.retryMode}
+                  retrying={productOptions.modeRetrying}
+                />
+              )}
 
               {items.length === 0 ? (
                 /* Empty state */
                 <div className="flex flex-col items-center justify-center py-8 rounded-xl border-2 border-dashed border-[var(--color-border)] bg-surface-alt">
                   <Package className="w-8 h-8 text-content-tertiary mb-2" />
-                  <p className="text-sm text-content-tertiary text-center max-w-[220px]">
-                    {services ? t("services.add", { defaultValue: "Add service" }) : t("orders.emptyProducts")}
-                  </p>
+                  {productOptions.mode && (
+                    <p className="text-sm text-content-tertiary text-center max-w-[220px]">
+                      {services ? t("services.add", { defaultValue: "Add service" }) : t("orders.emptyProducts")}
+                    </p>
+                  )}
                 </div>
               ) : (
                 /* Line items */
@@ -320,7 +333,11 @@ export const CreateOrderModal = ({
                 className="mt-3 w-full flex items-center justify-center gap-2 py-2.5 rounded-xl border border-dashed border-[var(--color-border)] text-sm font-medium text-content-tertiary hover:text-accent-base hover:border-accent-base hover:bg-[var(--color-accent-light)] transition-colors"
               >
                 <Plus className="w-4 h-4" />
-                {services ? t("services.add", { defaultValue: "Add service" }) : t("orders.addProduct")}
+                {productOptions.mode === "service"
+                  ? t("services.add", { defaultValue: "Add service" })
+                  : productOptions.mode === "goods"
+                    ? t("orders.addProduct")
+                    : t("common.add")}
               </button>
 
               {errors.items && (

@@ -183,6 +183,9 @@ export function useOnboardingStatus(revalidateOnEntry = false) {
   return {
     mode,
     completed: status.data?.completed,
+    // The raw answer and error flag, for readers that must not default to goods.
+    status: status.data,
+    isError: status.isError,
     isFetching: status.isFetching,
     refetch: status.refetch,
   };

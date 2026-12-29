@@ -48,6 +48,9 @@ export type {
   TotalTurnover,
   PaginatedResponse,
   PaginationParams,
+  ProductKind,
+  BusinessMode,
+  ProductListParams,
   InventoryValue,
   LoginRequest,
   RegisterRequest,
@@ -73,6 +76,8 @@ import type {
   TotalTurnover,
   PaginatedResponse,
   PaginationParams,
+  BusinessMode,
+  ProductListParams,
   InventoryValue,
   LoginRequest,
   RegisterRequest,
@@ -327,7 +332,7 @@ export const googleSignInStartUrl = (locale: string): string =>
   `${API_BASE_URL.replace(/\/$/, "")}/auth/google/start?locale=${encodeURIComponent(locale)}`;
 
 export const productsApi = {
-  getAll: (params?: PaginationParams) =>
+  getAll: (params?: ProductListParams) =>
     api.get<PaginatedResponse<Product>>("/products", { params }),
 
   getById: (id: string) => api.get<Product>(`/products/${id}`),
@@ -702,8 +707,11 @@ export const settingsApi = {
   updateDeliveryTerms: (deliveryTerms: string) =>
     api.post("/settings/delivery-terms", { deliveryTerms }),
 
+  /** businessMode is absent on older responses: treat absent as goods. */
   getOnboardingStatus: () =>
-    api.get<{ completed: boolean }>("/settings/onboarding-status"),
+    api.get<{ completed: boolean; businessMode?: BusinessMode }>(
+      "/settings/onboarding-status",
+    ),
 
   completeOnboarding: () => api.post("/settings/onboarding-complete"),
 

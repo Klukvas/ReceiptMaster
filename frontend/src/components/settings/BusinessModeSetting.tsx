@@ -3,11 +3,16 @@ import { BriefcaseBusiness } from "lucide-react";
 import { useIsMutating } from "@tanstack/react-query";
 import { useBusinessMode } from "../../hooks/useBusinessMode";
 import { useTranslation } from "../../hooks/useTranslation";
+import { useCatalogModeState } from "../products/useCatalogMode";
+import { Button } from "../ui/Button";
 import { SettingsSection } from "./SettingsSection";
 
 export function BusinessModeSetting() {
   const { t } = useTranslation();
-  const { mode, isLoading, setMode } = useBusinessMode();
+  const { setMode } = useBusinessMode();
+  // Only a mode the server reported: a failed first read must not show Goods checked.
+  const { mode, failed: loadFailed, retrying, retry } = useCatalogModeState();
+  const isLoading = !mode;
   const [failed, setFailed] = useState(false);
   const pending = useIsMutating({ mutationKey: ["business-mode"] }) > 0;
   const title = t("settings.businessMode.title", "Business mode");
@@ -68,6 +73,29 @@ export function BusinessModeSetting() {
           </label>
         ))}
       </fieldset>
+      {/* Same bordered neutral panel as SettingsLoadError (auto-receipt, same tab). */}
+      {loadFailed && (
+        <div
+          role="alert"
+          className="mt-4 space-y-2 rounded-lg border border-[var(--color-border)] p-4"
+        >
+          <p>
+            {t(
+              "settings.businessMode.loadFailed",
+              "Could not load business mode.",
+            )}
+          </p>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            loading={retrying}
+            onClick={retry}
+          >
+            {t("common.retry", "Retry")}
+          </Button>
+        </div>
+      )}
       {pending && (
         <p role="status" className="text-sm text-content-secondary">
           {t("common.saving", "Saving...")}

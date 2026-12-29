@@ -169,6 +169,8 @@ async function wizard(results, skip) {
     const dialog = page.getByRole("dialog");
     await dialog.waitFor();
     if (skip) {
+      // "What do you sell?" has no Skip: only the Goods path offers "Skip for now".
+      await dialog.getByRole("button", { name: "Goods", exact: true }).click();
       await dialog.getByRole("button", { name: "Skip for now" }).click();
       await waitFor(() =>
         state.requests.includes("POST /settings/onboarding-complete"),
@@ -566,50 +568,43 @@ async function sharedMode(results, reenter = false) {
   });
 }
 
-async function recoverCompletion(results) {
+// A failed first read leaves the choice unknown: no radio is checked until Retry loads it.
+async function settingsLoadFailure(results) {
   await withPage(desktop, async (page) => {
     const state = createState();
-    const status = gate();
-    let saved = false;
-    let checkingCompletion = false;
+    let down = true;
     state.handlers.push(async (route, { path }, json) => {
-      if (path === "/settings/business-mode") {
-        saved = true;
-        await json(route, { businessMode: "service" });
-      } else if (path === statusPath) {
-        if (!saved) await json(route, {}, 500);
-        else {
-          checkingCompletion = true;
-          await status.promise;
-          await json(route, { completed: false, businessMode: "service" });
-        }
-      } else return false;
+      if (path !== statusPath) return false;
+      if (down) await json(route, {}, 500);
+      else await json(route, { completed: true, businessMode: "service" });
       return true;
     });
     await installApiMocks(page, state);
     await page.goto(BASE_URL + "/settings");
     await page.locator("#settings-tab-advanced").click();
-    await page.getByRole("radio", { name: "Services" }).click();
-    await waitFor(() => checkingCompletion);
-    await sidebar(page, "dashboard").click();
-    await page.waitForURL("**/dashboard");
-    await page.waitForTimeout(300);
+    const alert = page
+      .getByRole("alert")
+      .filter({ hasText: "Could not load business mode." });
+    await alert.waitFor();
+    const services = page.getByRole("radio", { name: "Services" });
+    const goods = page.getByRole("radio", { name: "Goods" });
     results.check(
-      "saved mode alone cannot redirect while completion is unknown",
-      new URL(page.url()).pathname === "/dashboard" &&
-        !state.requests.includes("GET /orders") &&
-        !shopQueries(state).length,
-      state.requests.join(", "),
+      "failed status read shows an alert and leaves both modes unchecked and disabled",
+      !(await goods.isChecked()) &&
+        !(await services.isChecked()) &&
+        (await goods.isDisabled()) &&
+        (await services.isDisabled()) &&
+        !state.requests.includes("PUT /settings/business-mode"),
     );
-    status.release();
-    await page.getByRole("dialog").waitFor();
+    down = false;
+    await alert.getByRole("button", { name: "Retry" }).click();
+    await waitFor(() => services.isChecked());
     results.check(
-      "recovered incomplete status opens onboarding before Orders",
-      new URL(page.url()).pathname === "/dashboard" &&
-        !shopQueries(state).length,
+      "Retry loads the saved mode and enables the choice",
+      !(await alert.count()) &&
+        (await services.isEnabled()) &&
+        !(await goods.isChecked()),
     );
-    await page.keyboard.press("Escape");
-    await page.waitForURL("**/orders");
   });
 }
 
@@ -626,7 +621,7 @@ export async function run() {
   await sharedMode(results);
   await sharedMode(results, true);
   await failedRefresh(results);
-  await recoverCompletion(results);
+  await settingsLoadFailure(results);
   await redirect(results);
   await goods(results, 200);
   await goods(results, 500);

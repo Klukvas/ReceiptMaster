@@ -123,7 +123,9 @@
     "groupMain": "Main",
     "groupInsights": "Insights",
     "groupSystem": "System",
-    "documents": "Documents"
+    "documents": "Documents",
+    "clients": "Clients",
+    "services": "Services"
   },
   "orders": {
     "replaceReceiptTitle": "Replace the oldest document?",
@@ -326,6 +328,38 @@
     "removeSupplier": "Remove supplier",
     "stockValueLockedTitle": "Stock value",
     "stockValueLocked": "What your stock is worth at cost and at retail."
+  },
+  "services": {
+    "add": "Add service",
+    "addClient": "Add client",
+    "approve": "Approve the selected orders ({{total}})? You won’t be able to edit them.",
+    "cancel": "Cancel this order? Its documents will be voided and public links revoked.",
+    "changedOutside": "This draft, the client or your company details were changed outside setup. Check the updated values and confirm again.",
+    "choose": "What do you sell?",
+    "create": "Create service",
+    "deleted": "This service was deleted",
+    "draftEditedElsewhere": "This draft was changed in Orders and no longer fits this setup. Open it in Orders to issue documents.",
+    "edit": "Edit service",
+    "empty": "No services yet",
+    "firstOrder": "Add a client and a service to create your first order.",
+    "goods": "Goods",
+    "issueBoth": "Confirm and create invoice and act",
+    "issueInvoice": "Confirm and create invoice",
+    "modeLoadFailed": "Could not load your catalog settings.",
+    "name": "Service name",
+    "review": "Review documents",
+    "saved": "Service saved",
+    "search": "Search services",
+    "staleCreate": {
+      "order": "We never got an answer to an earlier attempt to save this order, and it is too old to resend safely. It may already exist: check Orders before you start a new one.",
+      "recipient": "We never got an answer to an earlier attempt to save this client, and it is too old to resend safely. It may already exist: check Recipients before you start a new one.",
+      "client": "We never got an answer to an earlier attempt to save this client, and it is too old to resend safely. It may already exist: check Clients before you start a new one.",
+      "product": "We never got an answer to an earlier attempt to save this item, and it is too old to resend safely. It may already exist: check Products before you start a new one.",
+      "service": "We never got an answer to an earlier attempt to save this item, and it is too old to resend safely. It may already exist: check Services before you start a new one.",
+      "startNew": "Start new"
+    },
+    "subtitle": "Manage your services and prices",
+    "title": "Services"
   },
   "recipients": {
     "deleteRecipient": "Delete Recipient",
@@ -606,6 +640,13 @@
       "design": "Design",
       "numbering": "Numbering",
       "unsaved": "Unsaved changes"
+    },
+    "businessMode": {
+      "title": "Business mode",
+      "description": "Switching modes does not change existing products.",
+      "goods": "Goods",
+      "error": "Could not save business mode. Try again.",
+      "loadFailed": "Could not load business mode."
     }
   },
   "receipts": {

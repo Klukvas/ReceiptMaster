@@ -58,6 +58,17 @@ export interface PaginationParams {
   sortOrder?: "ASC" | "DESC";
 }
 
+/** Goods track stock; services never do. Frozen on each order line at creation. */
+export type ProductKind = components["schemas"]["Product"]["kind"];
+
+/** UI preference only (navigation, new-item defaults); converts no products. */
+export type BusinessMode = ProductKind;
+
+/** GET /products: `kind` filters server-side; omit it for the mixed catalog. */
+export interface ProductListParams extends PaginationParams {
+  kind?: ProductKind;
+}
+
 /** Aggregate worth of everything in stock — from GET /products/stock-value. */
 export type InventoryValue = components["schemas"]["InventoryValueDto"];
 

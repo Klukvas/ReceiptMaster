@@ -1,5 +1,6 @@
 import { isService } from "../products/item-kind";
-import { useCatalogMode } from "../products/useCatalogMode";
+import type { ItemKind } from "../products/item-kind";
+import { Button } from "../ui/Button";
 import {
   useState,
   useRef,
@@ -14,6 +15,48 @@ import { parseApiError } from "../../lib/api-errors";
 import { formatCurrency } from "../../lib/api";
 import { useTranslation } from "../../hooks/useTranslation";
 import { computeDropdownPosition, readViewport } from "./dropdown-position";
+
+/** Picks a label for the resolved catalog mode; unknown (pending or failed) stays neutral. */
+function catalogLabel(
+  mode: ItemKind | undefined,
+  labels: { service: () => string; goods: () => string; unknown: () => string },
+): string {
+  return mode ? labels[mode]() : labels.unknown();
+}
+
+/**
+ * The order forms' answer to a failed mode read: the same alert + Retry as /products,
+ * so the product area never shows an endless "Loading..." with Save disabled.
+ */
+export const CatalogModeAlert = ({
+  onRetry,
+  retrying,
+}: {
+  onRetry: () => void;
+  retrying?: boolean;
+}) => {
+  const { t } = useTranslation();
+  return (
+    <div
+      role="alert"
+      data-testid="order-mode-alert"
+      className="flex flex-wrap items-center gap-3 p-3 mb-3 rounded-xl border border-[var(--color-border)] bg-surface-alt text-sm text-content"
+    >
+      {t("services.modeLoadFailed", {
+        defaultValue: "Could not load your catalog settings.",
+      })}
+      <Button
+        type="button"
+        variant="outline"
+        className="min-h-11"
+        onClick={onRetry}
+        disabled={retrying}
+      >
+        {t("common.retry")}
+      </Button>
+    </div>
+  );
+};
 
 interface Product {
   id: string;
@@ -97,7 +140,6 @@ const ProductSearchCard = ({
   onSelect,
   onRemove,
 }: ProductSearchCardProps) => {
-  const services = useCatalogMode() === "service";
   const { t } = useTranslation();
   const [searchTerm, setSearchTerm] = useState("");
   const [isOpen, setIsOpen] = useState(false);
@@ -116,6 +158,11 @@ const ProductSearchCard = ({
   }, []);
 
   const query = useOrderProducts();
+  const searchLabel = catalogLabel(query.mode, {
+    service: () => t("services.search", { defaultValue: "Search services" }),
+    goods: () => t("orders.searchProduct"),
+    unknown: () => t("common.search"),
+  });
   const { setSearch } = query;
   useEffect(() => {
     setSearch(searchTerm);
@@ -244,18 +291,10 @@ const ProductSearchCard = ({
           ref={inputRef}
           type="text"
           role="combobox"
-          aria-label={
-            services
-              ? t("services.search", { defaultValue: "Search services" })
-              : t("orders.searchProduct")
-          }
+          aria-label={searchLabel}
           aria-expanded={isOpen}
           className="flex-1 min-w-0 bg-transparent border-none outline-none text-sm text-content placeholder-content-tertiary"
-          placeholder={
-            services
-              ? t("services.search", { defaultValue: "Search services" })
-              : t("orders.searchProduct")
-          }
+          placeholder={searchLabel}
           value={searchTerm}
           onChange={(e) => {
             setSearchTerm(e.target.value);
@@ -309,6 +348,12 @@ const ProductSearchCard = ({
             >
               {query.error ? (
                 <li role="alert">{parseApiError(query.error).message}</li>
+              ) : query.modeFailed ? (
+                <li role="alert" className="p-3 text-sm">
+                  {t("services.modeLoadFailed", {
+                    defaultValue: "Could not load your catalog settings.",
+                  })}
+                </li>
               ) : query.isSearching ? (
                 <li className="p-3 text-sm">{t("common.loading")}</li>
               ) : filtered.length === 0 ? (
