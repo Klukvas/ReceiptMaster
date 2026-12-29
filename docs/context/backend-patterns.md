@@ -1,6 +1,6 @@
 # Backend Patterns & Architecture
 
-**Last Updated:** 2026-12-28
+**Last Updated:** 2026-12-30
 
 This document describes how the ReceiptMaster backend is structured, the patterns used, and how to build new features.
 
@@ -1343,6 +1343,18 @@ allowlist event metadata, limit exception types to standard error class names (d
 and replace messages with a fixed generic message. They replace stack filenames with `<file>`
 and function names with `<fn>`, retaining only integer line and column numbers from 0 to 999,999.
 Never forward raw messages, request bodies, headers, cookies, URLs, query strings, fragments or user context.
+
+Use `captureUnexpectedException` or `captureFrontendError`. Never call `Sentry.captureException`
+directly outside these wrappers. Each calls its adjacent `sentry-guard.ts` before the SDK.
+The guard hashes the normalized name and message plus up to five stack locations in memory.
+It never logs or sends the fingerprint. Suppressed repeats do not extend the five minutes
+after an admitted capture.
+
+Each backend process admits 100 captures per rolling hour and warns once when further
+reports are blocked. A new warning is possible after reporting resumes. Each replica has
+its own budget and a restart resets it. The frontend allows 20 captures per tab session,
+so totals grow with tabs and users. These limits count SDK capture attempts. Review SDK
+internal recapture separately if changing the event scrubbing hooks.
 
 Keep `@sentry/nestjs` and `@sentry/react` pinned to the same exact 10.x version. Version 11
 removes `sendDefaultPii: false` and changes collection defaults. Review the serialized event

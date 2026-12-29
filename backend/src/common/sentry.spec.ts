@@ -162,6 +162,51 @@ describe("manual Sentry reporting", () => {
     });
   });
 
+  describe("flood protection", () => {
+    beforeEach(() => {
+      jest.useFakeTimers();
+      initSentry(dsn);
+    });
+
+    afterEach(() => {
+      jest.useRealTimers();
+      jest.restoreAllMocks();
+    });
+
+    it("captures one fresh error from a loop", () => {
+      for (let i = 0; i < 1000; i++) {
+        captureUnexpectedException(new Error("boom"));
+      }
+      expect(Sentry.captureException).toHaveBeenCalledTimes(1);
+    });
+
+    it("limits a rolling hour and warns once per capped episode", () => {
+      const warn = jest.spyOn(Logger.prototype, "warn").mockImplementation();
+      const report = (column: number) => {
+        const error = new Error(raw);
+        error.name = raw;
+        error.stack = "    at save (/" + raw + "/index.js:1:" + column + ")";
+        captureUnexpectedException(error);
+      };
+      report(1);
+      jest.advanceTimersByTime(60_000);
+      for (let i = 2; i <= 150; i++) report(i);
+      expect(Sentry.captureException).toHaveBeenCalledTimes(100);
+      const warning =
+        "Sentry event cap reached; reporting paused for the rest of the hour";
+      expect(warn.mock.calls).toEqual([[warning]]);
+      jest.advanceTimersByTime(3_540_000);
+      report(151);
+      report(152);
+      report(153);
+      expect(Sentry.captureException).toHaveBeenCalledTimes(101);
+      expect(warn.mock.calls).toEqual([[warning], [warning]]);
+      for (const marker of markers) {
+        expect(JSON.stringify(warn.mock.calls)).not.toContain(marker);
+      }
+    });
+  });
+
   it("removes private markers from the SDK's serialized envelope", async () => {
     const sdk = jest.requireActual<typeof Sentry>("@sentry/nestjs");
     jest.mocked(Sentry.init).mockImplementationOnce(sdk.init);

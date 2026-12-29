@@ -1,8 +1,10 @@
 import { Logger } from "@nestjs/common";
 import * as Sentry from "@sentry/nestjs";
+import { createReportGuard } from "./sentry-guard";
 
 const logger = new Logger("Sentry");
 let initialized = false;
+let guard: ReturnType<typeof createReportGuard>;
 
 // Exception names and stack text can be user-controlled.
 const errorTypes = new Set([
@@ -85,6 +87,15 @@ export function initSentry(
   transport?: Sentry.NodeOptions["transport"],
 ): void {
   initialized = false;
+  guard = createReportGuard({
+    dedupeMs: 5 * 60_000,
+    cap: 100,
+    capWindowMs: 3_600_000,
+    onCapped: () =>
+      logger.warn(
+        "Sentry event cap reached; reporting paused for the rest of the hour",
+      ),
+  });
   const endpoint = canonicalSentryDsn(dsn);
   if (!endpoint) return;
 
@@ -109,7 +120,7 @@ export function initSentry(
 export function captureUnexpectedException(error: unknown): void {
   if (!initialized) return;
   try {
-    Sentry.captureException(error);
+    if (guard(error)) Sentry.captureException(error);
   } catch {
     // Reporting must never interrupt the exception response.
   }

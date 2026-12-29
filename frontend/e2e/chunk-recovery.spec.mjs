@@ -292,6 +292,89 @@ const manualCapture = async (results) => {
   });
 };
 
+const floodGuard = async (results) => {
+  const mockSdk = (page) =>
+    page.route(/\/@sentry(?:_react\.js|\/react\/)/, (route) =>
+      route.fulfill({
+        contentType: "application/javascript",
+        body: `
+          window.captures = 0;
+          export function init() { return {}; }
+          export function captureException() {
+            window.captures++;
+            throw new Error("transport failed");
+          }
+        `,
+      }),
+    );
+
+  await withReportingTab(async (page) => {
+    await mockSdk(page);
+    const calls = await page.evaluate(async (config) => {
+      const { initSentry, captureFrontendError } = await import("/src/lib/sentry.ts");
+      await initSentry(config);
+      for (let i = 0; i < 1000; i++) captureFrontendError(new Error("boom"));
+      return window.captures;
+    }, SENTRY_CONFIG);
+    results.check("a loop of fresh errors reaches the SDK once", calls === 1);
+  });
+
+  const flood = (page) => page.evaluate(async (config) => {
+    const { initSentry } = await import("/src/lib/sentry.ts");
+    await initSentry(config);
+    const warnings = [];
+    const original = console.warn;
+    console.warn = (...args) => warnings.push(args);
+    try {
+      for (let i = 1; i <= 25; i++) {
+        const error = new Error("customer@example.test");
+        error.stack = `    at fn (https://example.test/assets/index.js:1:${i})`;
+        window.dispatchEvent(i % 2
+          ? new ErrorEvent("error", { error })
+          : new PromiseRejectionEvent("unhandledrejection", {
+              reason: error,
+              promise: Promise.resolve(),
+            }));
+      }
+      return {
+        calls: window.captures,
+        count: sessionStorage.getItem("sentry-sent-count"),
+        warnings,
+      };
+    } finally {
+      console.warn = original;
+    }
+  }, SENTRY_CONFIG);
+
+  await withReportingTab(async (page) => {
+    await mockSdk(page);
+    const first = await flood(page);
+    const paused = (outcome) => outcome.count === "20" &&
+      JSON.stringify(outcome.warnings) === '[["Error reporting paused for this tab"]]';
+    results.check("both window listeners share 20 captures and one warning",
+      first.calls === 20 && paused(first), JSON.stringify(first));
+    await page.reload();
+    const reload = await flood(page);
+    results.check("the tab stays capped after reload",
+      reload.calls === 0 && paused(reload), JSON.stringify(reload));
+
+    const fresh = await page.context().newPage();
+    try {
+      await fresh.route(`${INGEST}/**`, (route) => route.abort());
+      await fresh.route(page.url(), (route) =>
+        route.fulfill({ contentType: "text/html", body: "<!doctype html>" }),
+      );
+      await mockSdk(fresh);
+      await fresh.goto(page.url());
+      const next = await flood(fresh);
+      results.check("a tab without an opener gets its own budget",
+        next.calls === 20 && paused(next), JSON.stringify(next));
+    } finally {
+      await fresh.close();
+    }
+  });
+};
+
 const privateEventData = async (results) => {
   await withReportingTab(async (page) => {
     const markers = [
@@ -438,6 +521,7 @@ export const run = async () => {
   await blockedStorageNeverLoops(results);
   await guardAndWording(results);
   await manualCapture(results);
+  await floodGuard(results);
   await privateEventData(results);
   return results;
 };
