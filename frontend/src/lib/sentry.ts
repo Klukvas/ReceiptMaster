@@ -1,5 +1,6 @@
 import type { ErrorEvent as SentryEvent, StackFrame } from "@sentry/react";
 import { isChunkLoadError } from "./chunk-load";
+import { createReportGuard } from "./sentry-guard";
 
 type PublicConfig = {
   sentryDsn: string | null;
@@ -9,6 +10,15 @@ type PublicConfig = {
 let initialization: Promise<void> | undefined;
 let capture: typeof import("@sentry/react").captureException | undefined;
 const reported = new WeakSet<object>();
+const countKey = "sentry-sent-count";
+const guard = createReportGuard({
+  dedupeMs: 5 * 60_000,
+  cap: 20,
+  capWindowMs: Infinity,
+  load: () => sessionStorage.getItem(countKey),
+  save: (count) => sessionStorage.setItem(countKey, String(count)),
+  onCapped: () => console.warn("Error reporting paused for this tab"),
+});
 
 // Exception names and stack text can be user-controlled.
 const errorTypes = new Set([
@@ -73,7 +83,7 @@ export function captureFrontendError(error: unknown): void {
       if (reported.has(error)) return;
       reported.add(error);
     }
-    capture(error);
+    if (guard(error)) capture(error);
   } catch {
     // Reporting must never interrupt recovery.
   }

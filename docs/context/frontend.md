@@ -1,6 +1,6 @@
 # ReceiptMaster Frontend — Agent Onboarding
 
-**Last Updated:** 2026-12-29
+**Last Updated:** 2026-12-30
 **Stack:** React 19.1, TypeScript ~5.8, Vite 7.1, Tailwind CSS v4, TanStack React Query 5.86
 
 This document teaches an AI coding agent how the ReceiptMaster frontend works and how to build features here.
@@ -58,6 +58,14 @@ without them keeps every base integration and leaves Google sign-in and the pixe
 A non-200, network error or three-second timeout disables everything.
 Once the public config resolves, `main.tsx` calls `initSentry(config)` on all routes
 without delaying the first render. If initialization fails, error reporting stays disabled.
+
+Use `captureFrontendError` in `lib/sentry.ts`. Never call `Sentry.captureException` directly.
+The guard in `lib/sentry-guard.ts` suppresses repeats for five minutes in memory. Each tab
+session allows 20 SDK capture attempts across reloads. Before capture the guard rereads
+and increments only the count in `sessionStorage` under `sentry-sent-count`. A full budget,
+invalid count or failed read or write blocks capture with one console warning per page load.
+Totals grow with tabs and users. The backend separately allows 100 attempts per rolling
+hour per process, with independent budgets for replicas and a fresh budget on restart.
 
 `lib/analytics.ts` matches the original pathname against the prerender route registry.
 The landing pages (`/`, `/uk`, `/ru`) include pricing anchors. Tools, legal pages
