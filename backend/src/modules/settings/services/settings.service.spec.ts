@@ -442,7 +442,11 @@ describe("SettingsService", () => {
   it("switches mode without touching onboarding or document settings", async () => {
     const documents = { patchLegacy: jest.fn() };
     const cache = { del: jest.fn() };
-    const account = new SettingsService(settingsRepo, cache as any, documents as any);
+    const account = new SettingsService(
+      settingsRepo,
+      cache as any,
+      documents as any,
+    );
     await account.setBusinessMode("user-1", "service");
     expect(settingsTx.upsert).toHaveBeenCalledWith(
       { userId: "user-1", businessMode: "service" },
@@ -478,7 +482,11 @@ describe("SettingsService", () => {
       await service.completeOnboarding("user-1");
       expect(settingsTx.upsert.mock.calls).toEqual([
         [
-          { userId: "user-1", onboardingCompleted: true, businessMode: "service" },
+          {
+            userId: "user-1",
+            onboardingCompleted: true,
+            businessMode: "service",
+          },
           ["userId"],
         ],
         [{ userId: "user-1", onboardingCompleted: true }, ["userId"]],

@@ -16,7 +16,9 @@ describe("order line cost snapshot", () => {
   it("never treats a service as a zero-cost stocked product", () => {
     const service = { kind: "service" as const, purchase_price_cents: 0 };
     expect(snapshotCost(service)).toBeNull();
-    expect(draftLineCost({ qty: 1, unit_cost_cents: 0 }, 1, service)).toBeNull();
+    expect(
+      draftLineCost({ qty: 1, unit_cost_cents: 0 }, 1, service),
+    ).toBeNull();
     expect(draftLineCost(undefined, 2, service)).toBeNull();
   });
 

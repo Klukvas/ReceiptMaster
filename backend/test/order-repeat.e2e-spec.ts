@@ -250,7 +250,10 @@ describeIsolatedPostgres(
         const a = await seedProduct(0, user, "service");
         const b = await seedProduct(0, user, "service");
         const source = await createSource(a, b);
-        const { response } = await repeat(source, { confirm: true, topUpShortfall });
+        const { response } = await repeat(source, {
+          confirm: true,
+          topUpShortfall,
+        });
         expect(response.order.total_cents).toBe(3900);
         expect(response.order.items).toMatchObject([
           { kind: "service", unit_cost_cents: null },
@@ -258,10 +261,12 @@ describeIsolatedPostgres(
         ]);
         expect(await stockOf(a)).toBe(0);
         expect(await stockOf(b)).toBe(0);
-        expect(await db.admin.getRepository(AuditLog).countBy({
-          user_id: user.id,
-          action: "STOCK_TOP_UP",
-        })).toBe(0);
+        expect(
+          await db.admin.getRepository(AuditLog).countBy({
+            user_id: user.id,
+            action: "STOCK_TOP_UP",
+          }),
+        ).toBe(0);
       },
     );
 
@@ -274,7 +279,9 @@ describeIsolatedPostgres(
         user_id: user.id,
         action: "STOCK_TOP_UP",
       });
-      expect(audit).toMatchObject([{ entity_id: goods.id, new_values: { added: 2 } }]);
+      expect(audit).toMatchObject([
+        { entity_id: goods.id, new_values: { added: 2 } },
+      ]);
       expect(await stockOf(service)).toBe(0);
       expect(await stockOf(goods)).toBe(0);
     });

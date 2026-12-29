@@ -9,7 +9,10 @@ import { SettingsService } from "../src/modules/settings/services/settings.servi
 import { Order } from "../src/modules/orders/entities/order.entity";
 import { OrderItem } from "../src/modules/orders/entities/order-item.entity";
 import { IdempotencyKey } from "../src/modules/orders/entities/idempotency-key.entity";
-import { Currency, Product } from "../src/modules/products/entities/product.entity";
+import {
+  Currency,
+  Product,
+} from "../src/modules/products/entities/product.entity";
 import { Recipient } from "../src/modules/recipients/entities/recipient.entity";
 import { User } from "../src/modules/users/entities/user.entity";
 import { SubscriptionService } from "../src/modules/subscription/subscription.service";
@@ -223,7 +226,10 @@ describeIsolatedPostgres(
       const item = await product();
       for (const currency of ["USD", "EUR"]) {
         await expect(
-          db.query("UPDATE products SET currency = $1 WHERE id = $2", [currency, item.id]),
+          db.query("UPDATE products SET currency = $1 WHERE id = $2", [
+            currency,
+            item.id,
+          ]),
         ).rejects.toMatchObject({ code: "22P02" });
       }
       expect(await stock(item)).toBe(10);

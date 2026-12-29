@@ -69,9 +69,11 @@ describe("OrdersService", () => {
     };
 
     orderItemsRepo = {
-      find: jest.fn().mockResolvedValue(
-        ["order-1", "o1", "o2"].map((order_id) => ({ order_id })),
-      ),
+      find: jest
+        .fn()
+        .mockResolvedValue(
+          ["order-1", "o1", "o2"].map((order_id) => ({ order_id })),
+        ),
     };
     idempotencyKeyRepo = {};
     productsRepo = {};
@@ -391,7 +393,11 @@ describe("OrdersService", () => {
 
       expect(orderItemsRepo.find).toHaveBeenCalledWith({
         select: { order_id: true },
-        where: { user_id: mockUser.id, kind: "goods", order_id: expect.anything() },
+        where: {
+          user_id: mockUser.id,
+          kind: "goods",
+          order_id: expect.anything(),
+        },
       });
       expect(receiptsService.generateReceipt.mock.calls).toEqual([
         [mixed, mockUser],
@@ -668,7 +674,11 @@ describe("OrdersService", () => {
     };
 
     it("freezes service kind without saving the product", async () => {
-      const manager = repeatManager({ ...widget, kind: "service", quantity: 0 });
+      const manager = repeatManager({
+        ...widget,
+        kind: "service",
+        quantity: 0,
+      });
       await service.createInTransaction(
         manager as any,
         { recipientId: "rec-1", items: [{ productId: widget.id, qty: 3 }] },
@@ -676,7 +686,11 @@ describe("OrdersService", () => {
       );
       expect(manager.save).toHaveBeenCalledWith(
         OrderItem,
-        expect.objectContaining({ kind: "service", unit_cost_cents: null, qty: 3 }),
+        expect.objectContaining({
+          kind: "service",
+          unit_cost_cents: null,
+          qty: 3,
+        }),
       );
       expect(manager.save).not.toHaveBeenCalledWith(Product, expect.anything());
     });
@@ -846,7 +860,8 @@ describe("OrdersService", () => {
     it("scopes draft replacement to the tenant and saves only restored goods", async () => {
       const manager = {
         findOne: jest.fn().mockResolvedValue({ ...mockOrder }),
-        find: jest.fn()
+        find: jest
+          .fn()
           .mockResolvedValueOnce([
             { kind: "goods", product_id: "g", qty: 2 },
             { kind: "service", product_id: "s", qty: 2 },
@@ -902,7 +917,9 @@ describe("OrdersService", () => {
             }),
           find: jest
             .fn()
-            .mockResolvedValueOnce([{ kind: "goods", product_id: "prod-1", qty: 2 }]) // existing items
+            .mockResolvedValueOnce([
+              { kind: "goods", product_id: "prod-1", qty: 2 },
+            ]) // existing items
             .mockResolvedValueOnce([
               {
                 id: "prod-1",
@@ -1165,7 +1182,12 @@ describe("OrdersService", () => {
       await service.remove("order-1", mockUser);
 
       expect(manager.increment.mock.calls).toEqual([
-        [Product, { id: "prod-1", user_id: mockUser.id, kind: "goods" }, "quantity", 2],
+        [
+          Product,
+          { id: "prod-1", user_id: mockUser.id, kind: "goods" },
+          "quantity",
+          2,
+        ],
       ]);
       expect(manager.softDelete).toHaveBeenCalled();
     });
@@ -1194,7 +1216,11 @@ describe("OrdersService", () => {
     it("should handle product not found during removal", async () => {
       dataSource.transaction.mockImplementation(async (cb: any) => {
         const manager = {
-          find: jest.fn().mockResolvedValue([{ kind: "goods", product_id: "prod-1", qty: 2 }]),
+          find: jest
+            .fn()
+            .mockResolvedValue([
+              { kind: "goods", product_id: "prod-1", qty: 2 },
+            ]),
           findOne: jest.fn().mockResolvedValue({ ...mockOrder }),
           save: jest.fn(),
           softDelete: jest.fn(),
@@ -1251,7 +1277,12 @@ describe("OrdersService", () => {
       const result = await service.deleteBatch(["o1", "o2"], mockUser);
 
       expect(manager.increment.mock.calls).toEqual([
-        [Product, { id: "p1", user_id: mockUser.id, kind: "goods" }, "quantity", 4],
+        [
+          Product,
+          { id: "p1", user_id: mockUser.id, kind: "goods" },
+          "quantity",
+          4,
+        ],
       ]);
       expect(result.deleted).toBe(2);
       expect(cacheService.delByPattern).toHaveBeenCalled();

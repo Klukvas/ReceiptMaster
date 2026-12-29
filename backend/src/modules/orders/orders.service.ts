@@ -754,7 +754,9 @@ export class OrdersService {
         }
 
         // Persist the union, including products removed from the order.
-        const goods = [...productMap.values()].filter((p) => p.kind === "goods");
+        const goods = [...productMap.values()].filter(
+          (p) => p.kind === "goods",
+        );
         if (goods.length) await manager.save(Product, goods);
       }
 

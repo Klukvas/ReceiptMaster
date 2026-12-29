@@ -497,7 +497,12 @@ describe("ProductsService", () => {
       expect(txManager.query.mock.calls[0][1][0]).toMatch(/^product:/);
       expect(result).toEqual({
         replayed: false,
-        data: { id: "prod-1", name: "Widget", kind: "goods", user_id: "user-1" },
+        data: {
+          id: "prod-1",
+          name: "Widget",
+          kind: "goods",
+          user_id: "user-1",
+        },
       });
       expect(txManager.insert).toHaveBeenCalledTimes(1);
     });

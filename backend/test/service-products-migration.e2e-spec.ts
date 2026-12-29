@@ -99,7 +99,11 @@ describeIsolatedPostgres(
     }, 60000);
 
     afterAll(() =>
-      teardownIsolatedPostgres({ dataSources: [db], admin: root, databases: [database] }),
+      teardownIsolatedPostgres({
+        dataSources: [db],
+        admin: root,
+        databases: [database],
+      }),
     );
 
     it("defaults all historical records to goods, enforces constraints and round trips", async () => {
@@ -114,11 +118,20 @@ describeIsolatedPostgres(
           is_nullable: "NO",
           column_default: "'goods'::text",
         });
-        expect(await db.query(`SELECT "${column}" FROM "${table}" WHERE id = $1`, [id]))
-          .toEqual([{ [column]: "goods" }]);
+        expect(
+          await db.query(`SELECT "${column}" FROM "${table}" WHERE id = $1`, [
+            id,
+          ]),
+        ).toEqual([{ [column]: "goods" }]);
         await expect(
-          db.query(`UPDATE "${table}" SET "${column}" = 'invalid' WHERE id = $1`, [id]),
-        ).rejects.toMatchObject({ code: "23514", constraint: `CHK_${table}_${column}` });
+          db.query(
+            `UPDATE "${table}" SET "${column}" = 'invalid' WHERE id = $1`,
+            [id],
+          ),
+        ).rejects.toMatchObject({
+          code: "23514",
+          constraint: `CHK_${table}_${column}`,
+        });
       }
       await db.undoLastMigration({ transaction: "all" });
       expect(await addedColumns()).toEqual([]);
@@ -131,11 +144,15 @@ describeIsolatedPostgres(
       async (table, column, id) => {
         await db.runMigrations({ transaction: "all" });
         const set = (kind: string) =>
-          db.query(`UPDATE "${table}" SET "${column}" = $1 WHERE id = $2`, [kind, id]);
+          db.query(`UPDATE "${table}" SET "${column}" = $1 WHERE id = $2`, [
+            kind,
+            id,
+          ]);
         await set("service");
         try {
-          await expect(db.undoLastMigration({ transaction: "all" }))
-            .rejects.toThrow(`${table}.${column} contains service data`);
+          await expect(
+            db.undoLastMigration({ transaction: "all" }),
+          ).rejects.toThrow(`${table}.${column} contains service data`);
           expect(await addedColumns()).toHaveLength(3);
           expect(await db.showMigrations()).toBe(false);
         } finally {

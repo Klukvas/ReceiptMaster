@@ -161,9 +161,11 @@ describe("settings real Nest HTTP / storage contract (isolated memory)", () => {
   });
   it("validates the mode, preserves it on bodyless completion and throttles per user", async () => {
     const server = app.getHttpServer();
-    await request(server).get("/settings/onboarding-status").expect(200, {
-      data: { completed: false, businessMode: "goods" },
-    });
+    await request(server)
+      .get("/settings/onboarding-status")
+      .expect(200, {
+        data: { completed: false, businessMode: "goods" },
+      });
     await request(server)
       .post("/settings/onboarding-complete")
       .send({ businessMode: "unknown" })
@@ -173,16 +175,20 @@ describe("settings real Nest HTTP / storage contract (isolated memory)", () => {
       .send({ businessMode: "service" })
       .expect(201);
     await request(server).post("/settings/onboarding-complete").expect(201);
-    await request(server).get("/settings/onboarding-status").expect(200, {
-      data: { completed: true, businessMode: "service" },
-    });
+    await request(server)
+      .get("/settings/onboarding-status")
+      .expect(200, {
+        data: { completed: true, businessMode: "service" },
+      });
     const put = (body: object) =>
       request(server).put("/settings/business-mode").send(body);
     await put({}).expect(400);
     await put({ businessMode: null }).expect(400);
     await put({ businessMode: "goods", userId: "other" }).expect(400);
     for (let i = 0; i < 7; i++) {
-      await put({ businessMode: "goods" }).expect(200, { businessMode: "goods" });
+      await put({ businessMode: "goods" }).expect(200, {
+        businessMode: "goods",
+      });
     }
     await put({ businessMode: "service" }).expect(429);
     expect(row).toMatchObject({

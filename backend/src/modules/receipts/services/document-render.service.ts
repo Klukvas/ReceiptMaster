@@ -129,15 +129,13 @@ export function captureOrder(order: Order): FrozenOrder {
       phone: order.recipient.phone || undefined,
       address: order.recipient.address || undefined,
     },
-    items: order.items.map(
-      (item: Order["items"][number] & OrderLineKind) => ({
-        kind: item.kind ?? "goods",
-        product_name: item.product_name,
-        qty: item.qty,
-        unit_price_cents: item.unit_price_cents,
-        line_total_cents: item.line_total_cents,
-      }),
-    ),
+    items: order.items.map((item: Order["items"][number] & OrderLineKind) => ({
+      kind: item.kind ?? "goods",
+      product_name: item.product_name,
+      qty: item.qty,
+      unit_price_cents: item.unit_price_cents,
+      line_total_cents: item.line_total_cents,
+    })),
   };
 }
 /**

@@ -186,7 +186,10 @@ export function ServiceWizard({
 
   // The form disappears during issuance. Keep focus on a named region that
   // survives polling, including when a retry temporarily removes its button.
+  const wasBusy = useRef(false);
   useLayoutEffect(() => {
+    const endedSave = wasBusy.current && !busy;
+    wasBusy.current = busy;
     if (error && !busy) notice.current?.focus();
     else if (freeReview && !busy) submit.current?.focus();
     else if (review) reviewRegion.current?.focus();
@@ -201,7 +204,23 @@ export function ServiceWizard({
       )
         reviewRegion.current?.focus();
     }
-  }, [review, freeReview, issuing, busy, error]);
+    // The save is over. The content held focus and lost its tabIndex in this commit, so
+    // Chrome has already dropped focus to <body>; useFocusFirstField would only take it a
+    // frame later, a gap a slow device makes visible. Hand focus to the step's first field
+    // in this commit. Touch devices keep the hook's rule: no field focus, no keyboard.
+    else if (
+      endedSave &&
+      !issuing &&
+      !stale &&
+      (!document.activeElement ||
+        document.activeElement === document.body ||
+        document.activeElement === reviewRegion.current) &&
+      !window.matchMedia?.("(pointer: coarse)").matches
+    )
+      fields.current
+        ?.querySelector<HTMLElement>("input:not([disabled]):not([type=hidden])")
+        ?.focus();
+  }, [review, freeReview, issuing, busy, error, stale, fields]);
 
   const run = async (work: () => Promise<void>) => {
     if (lock.current) return;

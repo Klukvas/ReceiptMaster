@@ -9,9 +9,12 @@ const errorsFor = async (body: Record<string, unknown>) =>
   );
 
 describe("UpdateProductDto", () => {
-  it.each(["goods", "service", null])("refuses kind %p on PATCH", async (kind) => {
-    expect(await errorsFor({ kind })).toContain("kind");
-  });
+  it.each(["goods", "service", null])(
+    "refuses kind %p on PATCH",
+    async (kind) => {
+      expect(await errorsFor({ kind })).toContain("kind");
+    },
+  );
 
   it("accepts a rename alone and a quantity with its expected stock", async () => {
     expect(await errorsFor({ name: "Renamed" })).toEqual([]);
@@ -31,8 +34,9 @@ describe("UpdateProductDto", () => {
 describe("CreateProductDto", () => {
   const input = { name: "Support", currency: "UAH", sale_price_cents: 500 };
   const errors = async (fields: object) =>
-    (await validate(plainToInstance(CreateProductDto, { ...input, ...fields })))
-      .map((error) => error.property);
+    (
+      await validate(plainToInstance(CreateProductDto, { ...input, ...fields }))
+    ).map((error) => error.property);
 
   it("requires both stock fields by default and for explicit goods", async () => {
     for (const fields of [{}, { kind: "goods" }]) {
@@ -57,6 +61,8 @@ describe("CreateProductDto", () => {
   it("rejects unknown kinds and foreign currency", async () => {
     expect(await errors({ kind: null })).toContain("kind");
     expect(await errors({ kind: "other" })).toContain("kind");
-    expect(await errors({ kind: "service", currency: "USD" })).toContain("currency");
+    expect(await errors({ kind: "service", currency: "USD" })).toContain(
+      "currency",
+    );
   });
 });

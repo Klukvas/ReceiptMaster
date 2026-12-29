@@ -39,9 +39,20 @@ export const readStoredSession = (): StoredSession => ({
   refreshToken: localStorage.getItem(REFRESH_TOKEN_KEY),
 });
 
+// Other tabs learn of a write from the `storage` event, which never fires in the
+// writing tab. This event tells the writing tab itself (its AuthContext token).
+const SESSION_STORED_EVENT = "auth-session-stored";
+
 export const storeSession = (session: CompleteSession): void => {
   localStorage.setItem(ACCESS_TOKEN_KEY, session.accessToken);
   localStorage.setItem(REFRESH_TOKEN_KEY, session.refreshToken);
+  window.dispatchEvent(new Event(SESSION_STORED_EVENT));
+};
+
+/** Calls `listener` after every storeSession in this tab (a refresh, login, password change). */
+export const onSessionStored = (listener: () => void): (() => void) => {
+  window.addEventListener(SESSION_STORED_EVENT, listener);
+  return () => window.removeEventListener(SESSION_STORED_EVENT, listener);
 };
 
 export const clearStoredSession = (): void => {

@@ -216,7 +216,10 @@ describe("OrderRepeatService", () => {
     );
     expect(calls).toEqual(["create", "confirm"]);
     expect(manager.increment).not.toHaveBeenCalled();
-    expect(manager.insert).not.toHaveBeenCalledWith(AuditLog, expect.anything());
+    expect(manager.insert).not.toHaveBeenCalledWith(
+      AuditLog,
+      expect.anything(),
+    );
   });
 
   it("answers 404 for an order the tenant does not own, creating nothing", async () => {

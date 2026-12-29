@@ -97,10 +97,9 @@ export class SettingsService {
           "SELECT pg_advisory_xact_lock(hashtextextended($1, 1))",
           [userId],
         );
-        await manager.getRepository(UserSettings).upsert(
-          { ...updates, ...requisites, userId },
-          ["userId"],
-        );
+        await manager
+          .getRepository(UserSettings)
+          .upsert({ ...updates, ...requisites, userId }, ["userId"]);
       });
     } else {
       await this.userSettingsRepository.upsert(

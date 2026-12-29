@@ -39,7 +39,9 @@ export class AddServiceProducts1794700000000 implements MigrationInterface {
         `SELECT EXISTS (SELECT 1 FROM "${table}" WHERE "${column}" <> 'goods') AS in_use`,
       );
       if (in_use) {
-        throw new Error(`Cannot revert: ${table}.${column} contains service data`);
+        throw new Error(
+          `Cannot revert: ${table}.${column} contains service data`,
+        );
       }
     }
     for (const [table, column] of columns) {

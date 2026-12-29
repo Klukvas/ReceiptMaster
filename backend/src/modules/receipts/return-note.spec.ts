@@ -91,7 +91,10 @@ describe("assertReturnable", () => {
     ).not.toThrow();
   });
   it("allows only the goods in a mixed order", () => {
-    const mixed = [...items, { ...item("s", 2, 100), kind: "service" as const }];
+    const mixed = [
+      ...items,
+      { ...item("s", 2, 100), kind: "service" as const },
+    ];
     expect(() =>
       assertReturnable(mixed, [{ orderItemId: "a", qty: 1 }]),
     ).not.toThrow();
