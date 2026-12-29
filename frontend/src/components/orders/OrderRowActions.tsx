@@ -1,3 +1,5 @@
+import { useCatalogMode } from "../products/useCatalogMode";
+import { isServiceOrder } from "../products/item-kind";
 import React, { useState } from"react";
 import { Eye, Repeat } from"lucide-react";
 import { OrderActionsMenu } from"./OrderActionsMenu";
@@ -31,6 +33,7 @@ export const OrderRowActions: React.FC<OrderRowActionsProps> = ({
  isDeleting,
 }) => {
  const { t } = useTranslation();
+ const canRepeat = useCatalogMode() === "goods" || isServiceOrder(order);
  const [isRepeating, setIsRepeating] = useState(false);
 
  return (
@@ -43,14 +46,14 @@ export const OrderRowActions: React.FC<OrderRowActionsProps> = ({
  <Eye className="w-4 h-4" />
  </button>
 
- <button
+ {canRepeat && <button
  onClick={() => setIsRepeating(true)}
  className="p-1.5 pointer-coarse:p-3.5 rounded-lg hover:bg-surface-alt transition-colors text-content-tertiary hover:text-content-secondary"
  title={t("repeatOrder.menuItem")}
  aria-label={t("repeatOrder.menuItem")}
  >
  <Repeat className="w-4 h-4" />
- </button>
+ </button>}
  {isRepeating && (
  <RepeatOrderDialog order={order} isOpen onClose={() => setIsRepeating(false)} />
  )}

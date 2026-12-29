@@ -1,3 +1,4 @@
+import { useCatalogMode } from "../products/useCatalogMode";
 import { Combobox } from "../ui/Combobox";
 import { formatCurrency } from "../../lib/api";
 import { parseApiError } from "../../lib/api-errors";
@@ -47,6 +48,7 @@ export const OrderRecipientSelect = ({ value, onChange }: Props) => {
 };
 
 export const OrderProductSelect = ({ value, onChange }: Props) => {
+  const services = useCatalogMode() === "service";
   const { t } = useTranslation();
   const query = useOrderProducts([value]);
   const option = (p: (typeof query.records)[number]) => ({
@@ -67,8 +69,8 @@ export const OrderProductSelect = ({ value, onChange }: Props) => {
         isLoading={query.isSearching}
         loadMoreText={t("common.loadMore")}
         loadingText={t("common.loading")}
-        placeholder={t("orders.selectProduct")}
-        searchPlaceholder={t("orders.searchProduct")}
+        placeholder={services ? t("services.name", { defaultValue: "Service name" }) : t("orders.selectProduct")}
+        searchPlaceholder={services ? t("services.search", { defaultValue: "Search services" }) : t("orders.searchProduct")}
         noResultsText={t("orders.nothingFound")}
         required
       />

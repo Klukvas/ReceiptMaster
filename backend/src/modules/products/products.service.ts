@@ -7,7 +7,8 @@ import { Product, Currency } from "./entities/product.entity";
 import { CreateProductDto } from "./dto/create-product.dto";
 import { UpdateProductDto } from "./dto/update-product.dto";
 import { InventoryValueDto } from "./dto/inventory-value.dto";
-import { PaginationDto, SortOrder } from "../../common/dto/pagination.dto";
+import { ProductListDto } from "./dto/product-list.dto";
+import { SortOrder } from "../../common/dto/pagination.dto";
 import { PaginatedResponse } from "../../common/interfaces/paginated-response.interface";
 import { User } from "../users/entities/user.entity";
 import { Supplier } from "../suppliers/entities/supplier.entity";
@@ -30,7 +31,10 @@ const PRODUCT_SORTABLE_COLUMNS: Record<string, string> = {
   created_at: "product.created_at",
 };
 
-type ProductChanges = Omit<UpdateProductDto, "expectedQuantity">;
+type ProductChanges = Omit<
+  UpdateProductDto,
+  "kind" | "expectedQuantity" | "supplierId" | "purchasePrice"
+>;
 
 /** Stock is never written blind: quantity and expectedQuantity travel together. */
 function assertStockPrecondition(
@@ -158,7 +162,7 @@ export class ProductsService {
     user: User,
     idempotencyKey: string,
   ): Promise<IdempotentCreateResult<Product>> {
-    return rejectingWriteConflicts(createProductDto, () =>
+    const result = await rejectingWriteConflicts(createProductDto, () =>
       this.productsRepository.manager.transaction((manager) =>
         createIdempotently(
           manager,
@@ -172,6 +176,11 @@ export class ProductsService {
         ),
       ),
     );
+    // Keys saved by the preceding image can still replay for 24 hours.
+    if (result.replayed && result.data.kind === undefined) {
+      return { replayed: true, data: { ...result.data, kind: "goods" } };
+    }
+    return result;
   }
 
   private async insertWithinQuota(
@@ -179,6 +188,13 @@ export class ProductsService {
     createProductDto: CreateProductDto,
     user: User,
   ): Promise<Product> {
+    const kind = createProductDto.kind ?? "goods";
+    if (kind === "service" && createProductDto.supplier_id !== undefined) {
+      throw ApiErrors.VALIDATION_ERROR(
+        "supplier_id",
+        "Services cannot have a supplier",
+      );
+    }
     await assertCanLinkSupplier(
       manager,
       createProductDto.supplier_id,
@@ -189,13 +205,15 @@ export class ProductsService {
     await this.subscriptionService.assertCanCreateProductInTx(manager, user.id);
     const product = manager.create(Product, {
       ...createProductDto,
+      kind,
+      ...(kind === "service" && { quantity: 0, purchase_price_cents: 0 }),
       user_id: user.id,
     });
     return manager.save(product);
   }
 
   async findAll(
-    pagination: PaginationDto,
+    pagination: ProductListDto,
     user: User,
   ): Promise<PaginatedResponse<Product>> {
     const {
@@ -210,6 +228,9 @@ export class ProductsService {
       .createQueryBuilder("product")
       .where("product.user_id = :userId", { userId: user.id });
 
+    if (pagination.kind) {
+      queryBuilder.andWhere("product.kind = :kind", { kind: pagination.kind });
+    }
     if (search && search.trim()) {
       queryBuilder.andWhere("product.name ILIKE :search", {
         search: containsPattern(search),
@@ -253,14 +274,34 @@ export class ProductsService {
     updateProductDto: UpdateProductDto,
     user: User,
   ): Promise<Product> {
-    const { expectedQuantity, ...fields } = updateProductDto;
+    const { kind, expectedQuantity, supplierId, purchasePrice, ...fields } =
+      updateProductDto;
+    if (kind !== undefined) {
+      throw ApiErrors.VALIDATION_ERROR("kind", "Product kind is immutable");
+    }
     assertNoNullForRequiredFields(fields, CLEARABLE_FIELDS);
     assertStockPrecondition(fields.quantity, expectedQuantity);
     const changes = presentFields(fields);
-    if (Object.keys(changes).length === 0) return this.findOne(id, user);
+    const hasChanges = Object.keys(changes).length > 0;
     const manager = this.productsRepository.manager;
-    if (typeof fields.supplier_id === "string") {
+    const goodsFields = [
+      "quantity",
+      "purchase_price_cents",
+      "supplier_id",
+    ] as const;
+    const goodsField =
+      goodsFields.find((field) => fields[field] !== undefined) ??
+      (supplierId !== undefined ? "supplierId" : undefined) ??
+      (purchasePrice !== undefined ? "purchasePrice" : undefined);
+    if (goodsField || !hasChanges) {
       const current = await this.findOne(id, user);
+      if (goodsField && current.kind === "service") {
+        throw ApiErrors.VALIDATION_ERROR(
+          goodsField,
+          "Services have no stock, purchase cost or supplier",
+        );
+      }
+      if (!hasChanges) return current;
       await assertCanLinkSupplier(
         manager,
         fields.supplier_id,
@@ -277,6 +318,7 @@ export class ProductsService {
       .where("id = :id", { id })
       .andWhere("user_id = :userId", { userId: user.id })
       .andWhere("deleted_at IS NULL");
+    if (goodsField) query.andWhere("kind = :kind", { kind: "goods" });
     if (expectedQuantity !== undefined) {
       query.andWhere("quantity = :expectedQuantity", { expectedQuantity });
     }
@@ -338,6 +380,7 @@ export class ProductsService {
       .addSelect("COALESCE(SUM(product.quantity), 0)", "totalUnits")
       .addSelect("COUNT(*)", "productCount")
       .where("product.user_id = :userId", { userId: user.id })
+      .andWhere("product.kind = :kind", { kind: "goods" })
       .getRawOne<{
         purchaseValueCents: string;
         saleValueCents: string;
@@ -363,6 +406,7 @@ export class ProductsService {
     return this.productsRepository
       .createQueryBuilder("product")
       .where("product.user_id = :userId", { userId: user.id })
+      .andWhere("product.kind = :kind", { kind: "goods" })
       .andWhere("product.quantity < :threshold", { threshold })
       .orderBy("product.quantity", "ASC")
       .take(Math.min(limit, 100))

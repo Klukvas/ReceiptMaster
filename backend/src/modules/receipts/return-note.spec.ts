@@ -90,6 +90,22 @@ describe("assertReturnable", () => {
       assertReturnable(items, [{ orderItemId: "a", qty: 3 }]),
     ).not.toThrow();
   });
+  it("allows only the goods in a mixed order", () => {
+    const mixed = [
+      ...items,
+      { ...item("s", 2, 100), kind: "service" as const },
+    ];
+    expect(() =>
+      assertReturnable(mixed, [{ orderItemId: "a", qty: 1 }]),
+    ).not.toThrow();
+    const lines = [{ orderItemId: "s", qty: 1 }];
+    expect(findReturnShortfalls(mixed, lines)).toEqual([
+      { orderItemId: "s", requested: 1, remaining: 0 },
+    ]);
+    expect(() => assertReturnable(mixed, lines)).toThrow(
+      expect.objectContaining({ errorCode: "RETURN_QUANTITY_EXCEEDED" }),
+    );
+  });
   it("refuses a foreign line as a validation error", () => {
     expect(() =>
       assertReturnable(items, [{ orderItemId: "x", qty: 1 }]),

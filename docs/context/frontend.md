@@ -1,6 +1,6 @@
 # ReceiptMaster Frontend — Agent Onboarding
 
-**Last Updated:** 2026-12-24
+**Last Updated:** 2026-12-29
 **Stack:** React 19.1, TypeScript ~5.8, Vite 7.1, Tailwind CSS v4, TanStack React Query 5.86
 
 This document teaches an AI coding agent how the ReceiptMaster frontend works and how to build features here.
@@ -158,9 +158,9 @@ and a reload is the way out. Errors in event handlers and queries never reach it
 |------|-----------|------|--------|-------|
 | `/`, `/uk`, `/ru` | `HomePage` | No | None | English, Ukrainian and Russian landing pages with localized titles, descriptions and reciprocal hreflang links |
 | `/dashboard` | `DashboardHomePage` | Yes | Layout | Main dashboard. Every query group shows an inline `role="alert"` with Retry on failure (never a 0 or an "all well-stocked" empty state; figures fall back to "—"); widget failures also feed the page banner via `useHasFailedQuery`. Skeletons live in `components/dashboard/DashboardSkeletons.tsx` (real heights, painted after 200 ms) |
-| `/products` | `ProductsPage` | Yes | Layout | Manage products |
-| `/recipients` | `RecipientsPage` | Yes | Layout | Manage buyers |
-| `/suppliers` | `SuppliersPage` | Yes | Layout | Manage suppliers |
+| `/products` | `ProductsPage` | Yes | Layout | Manage products; in service mode the same route is the **Services** catalog (see *Business mode*) |
+| `/recipients` | `RecipientsPage` | Yes | Layout | Manage buyers (labelled **Clients** in service mode) |
+| `/suppliers` | `SuppliersPage` | Yes | Layout | Manage suppliers (hidden from the sidebar in service mode; the URL still opens) |
 | `/orders` | `OrdersPage` | Yes | Layout | Core CRUD: orders. The status filter is kept in `?status=` (draft, confirmed or cancelled); clicking a row opens its details; bulk Approve asks for confirmation first (it locks the orders and may create receipts) |
 | `/documents` | `DocumentsPage` | Yes | Layout | Every document across orders (table on desktop, cards on phones) with filters kept in the URL — see "Documents page" |
 | `/analytics` | `DashboardPage` | Yes | Layout | Charts & analytics. The date range stays ordered (moving one end past the other drags the other along); CSV export is disabled for an empty period and prefixes cells starting with `= + - @` with `'` (`lib/csv-safety.ts`) so spreadsheets do not run them as formulas. Changing the period keeps the previous figures on screen (`placeholderData: keepPreviousData`), dimmed with `aria-busy` and an "Updating" cue; charts format money in the data's currency and honour reduced motion (`usePrefersReducedMotion`); date-only strings are formatted as local days (`periodLabel.ts`) |
@@ -581,8 +581,24 @@ const { items, total, isLoading, handleSort, visibleColumns } = useServerPaginat
 
 - `useOrderProducts` / `useOrderRecipients` (`hooks/useOrderOptions.ts`) use server search
   with a 300ms debounce and explicit **25-record** pages. Load more fetches only the next
-  page. List keys are `[entity, 'order-options', search]`; selected record keys are
+  page. List keys are `[entity, 'order-options', kind, search]`; selected record keys are
   `[entity, 'order-option', id]`. They never write into the table's list query keys.
+  `useOrderProducts` sends `?kind=<business mode>` and waits until the mode is resolved (it reads
+  `useCatalogMode`, so a failed first status load sends no products request at all rather than
+  falling back to goods), so the create/edit pickers list only services in service mode and only
+  goods in goods mode; already saved lines are still hydrated by id whatever their kind.
+  It also returns `mode`, `modeFailed`, `modeRetrying` and `retryMode` (from
+  `useCatalogModeState`). After a failed status read `CreateOrderModal` and `EditOrderForm` show
+  `CatalogModeAlert` (`OrderLineItem.tsx`, `data-testid="order-mode-alert"`: the
+  `services.modeLoadFailed` text plus a `common.retry` button, the same pattern as `/products`) in
+  the products area, so the form never waits forever. The picker's open list shows the same text
+  instead of «Завантаження...». Retry refetches the status, and the list then loads with
+  `?kind=<mode>`. Save stays disabled until then. While the mode is unknown, the section heading
+  is the neutral `orders.items` («Позиції»), not «Товари» / «Послуги». The search placeholder is
+  `common.search`, and the add button is `common.add`.
+- Service lines and service items show no stock badge, stock limit, margin or stock text
+  (pickers, line items, edit order, cancellation dialog). `components/products/item-kind.ts`
+  (`isService`, `isServiceOrder`) treats a missing `kind` as goods.
 - Selected records are retained separately and hydrated with `GET /products/:id` and
   `GET /recipients/:id`, including original edit-order IDs beyond the first page.
   `OrderEntitySelect` connects this data to the server-search mode of `Combobox`;
@@ -619,7 +635,7 @@ const { items, total, isLoading, handleSort, visibleColumns } = useServerPaginat
 - `register(email, password)` — same as login, and sends `locale: currentApiLocale()` (`lib/api-locale.ts`: the interface language `uk`/`ru`/`en`, English otherwise) for the welcome email; the password-reset request sends the same `locale`. Both leave through `navigateOutOfDialogs` (`hooks/useBackClosesDialog.ts`): from the landing page's login/register dialog a normal close would step Back over the dialog's history marker and cancel the navigation, so the marker the user stands on is replaced by the target page instead; the dialog stays open and busy until the page unloads
 - `logout()` — calls `authApi.logout()`, clears localStorage, redirects to home. The server also revokes every access token of the account; other devices recover through the normal 401 → refresh path
 - `changePassword(passwords)` — calls `authApi.changePassword()` (used by `ProfilePage`). The server signs out every session, this one included, and returns a new `access_token`/`refresh_token` pair; AuthContext stores it with `storeSession` exactly like a login and updates `token`, so this tab stays on the page signed in. The success toast (`profile.passwordChanged`) says other devices and browsers were signed out
-- Other tabs follow a sign-out: AuthContext listens to the `storage` event and, when `auth_token` disappears, clears its state and (on a private page) loads `/` — quietly, without the "session expired" notice a later 401 would have shown. When `auth_token` is replaced instead (a refresh or a password change in another tab), the listener only adopts the new token into its state; the API client reads storage on every request, so the tab continues with the new pair (`e2e/auth-multitab.spec.mjs`, "password change")
+- Other tabs follow a sign-out: AuthContext listens to the `storage` event and, when `auth_token` disappears, clears its state and (on a private page) loads `/` — quietly, without the "session expired" notice a later 401 would have shown. When `auth_token` is replaced instead (a refresh or a password change in another tab), the listener only adopts the new token into its state; the API client reads storage on every request, so the tab continues with the new pair (`e2e/auth-multitab.spec.mjs`, "password change"). The writing tab gets no `storage` event, so `storeSession` also fires a same-tab event (`onSessionStored`) and AuthContext adopts the token from it too: after this tab's own refresh `token` equals the stored one, which `useOnboardingStatus`'s account check compares against (a stale `token` there was taken for a different account and failed the business-mode load; `auth-multitab` "late/early loser")
 - `fetchUserProfile()` — called on mount if token exists; fetches `/auth/profile`. On failure it
   only marks this render signed out; it never touches storage (the interceptor decides, so a tab
   that lost a refresh race cannot wipe the session another tab just stored)
@@ -897,6 +913,12 @@ the row shows "Upgrade to Start". Both links point to `SUBSCRIPTION_TAB_PATH`
 (`/settings?tab=subscription`), where `Layout`'s `TrialBanner` offers the trial to an eligible
 account. Spec: `e2e/order-repeat.spec.mjs`.
 
+In service mode `RepeatLastMonthButton` looks only at service orders (every line `kind: service`;
+mode from `useCatalogMode`, nothing is picked while the mode is unresolved), the preview ignores
+service quantities (a deleted service says "service"), and a service-only order gets no waybill
+emphasis (no primary/suggested waybill). The confirm-and-issue logic is shared with the service
+wizard: `components/orders/issue-documents.ts` (`confirmDraft`, `issueDocuments`).
+
 ### Start trial and promo codes
 
 `GET /subscription/status` sends the **effective** `plan` ("pro" = Start while the own 14-day
@@ -1075,6 +1097,72 @@ The dashboard checklist reads company details, order count, generated documents 
 Landing plan links accept `start` (Start), `pro` and `business` (Pro). A paid pricing CTA stores the internal plan for 14 days. An eligible free account sees the chosen plan first after document completion or by clicking the dashboard banner. Showing the offer, logout or a paid/live subscription clears the stored intent. A known 402 on Free offers checkout in a separate subscription-settings tab so the form stays open. The tab removes the checkout parameter and asks the user to confirm the displayed plan and monthly price before contacting checkout.
 
 Ukrainian and Russian pricing cards show approximate hryvnia amounts alongside USD. Review the rate in `plan-catalog.ts` (41.7 UAH per USD as of 2026-12) when updating the estimate. Creem charges in USD. Public share pages link to localized registration when the owner's current plan includes attribution.
+
+### Business mode and service-first UI
+
+The account's **business mode** (`goods` | `service`, `GET /settings/onboarding-status` →
+`businessMode`, absent = goods) is a UI preference only; see business-logic.md.
+
+- **Hook:** `hooks/useBusinessMode.ts` — `useOnboardingStatus(revalidateOnEntry?)` (query key
+  `['onboarding-status', userId]`, mode stays `undefined` until loaded), `useBusinessMode()`
+  (`{ mode, isLoading, setMode }`; `setMode` is `PUT /settings/business-mode`, then updates the
+  status cache and invalidates order, product, recipient and dashboard roots without refetching),
+  `useModeSync()` (mounted once in the sidebar; another tab's switch is announced through
+  `localStorage`) and `useProfileMatchesSession()` (a token for another account reloads the page).
+- **Catalog helper:** `components/products/useCatalogMode.ts` (`useCatalogMode`,
+  `useCatalogModeState`) reads the mode for the catalog/orders/onboarding components through
+  `useOnboardingStatus()` (same query and cache, so one switch updates every reader). Unlike the
+  hook's `mode`, a failed first load stays unresolved here (`failed` + `retry`, message
+  `services.modeLoadFailed`), never goods; it reads the hook's raw `status` and `isError`.
+- **Navigation (service mode):** `layout/Sidebar.tsx` renders no items until the mode is known,
+  labels `/products` **Services** (`navigation.services`) and `/recipients` **Clients**
+  (`navigation.clients`), and hides Suppliers. Analytics stays. `/dashboard` sends service-mode
+  users to Orders (`DashboardHomePage`); shop widgets and their queries mount only in goods mode.
+  Goods mode looks exactly as before.
+- **Settings:** Settings → Advanced shows `settings/BusinessModeSetting.tsx` (Goods / Services
+  radio; `settings.businessMode.*`). Switching converts no products. It reads the mode through
+  `useCatalogModeState`: while the first status load is pending or failed both radios are
+  unchecked and disabled; a failure shows `settings.businessMode.loadFailed` (`role="alert"`)
+  with a `common.retry` button that refetches the status. It sits in the same bordered neutral
+  panel as `SettingsLoadError` (auto-receipt, same tab).
+- **Services catalog:** `/products` in service mode (`pages/ProductsPage.tsx`) lists
+  `GET /products?kind=service` (goods mode lists the mixed catalog; the list's storage prefix and
+  cache keys include the mode). Purchase price, margin and quantity columns are hidden; the
+  plan usage bar is labelled `services.title`.
+  `ProductForm` creates new items with the mode's kind; a service form has no stock, purchase cost
+  or supplier fields and does not send them; kind cannot change on edit.
+- **Onboarding path:** the wizard's first step asks «Послуги / Товари» (`services.choose`). Goods
+  continues with the unchanged four-step wizard below. Services opens
+  `onboarding/ServiceWizard.tsx`: seller details (name, tax ID, IBAN, bank, optional SWIFT;
+  `ServiceFields.tsx`), client, one service (name and price, quantity 1, UAH), then a saved draft
+  and a review step with one button — `services.issueBoth` («Підтвердити й створити рахунок та
+  акт»), or `services.issueInvoice` when the plan locks the act (Free shows the act locked with
+  an upgrade/trial action; issuance waits for resolved entitlements). It confirms the existing
+  draft once and issues the invoice, then the act (`issueDocuments`), reconciling server state
+  after an ambiguous answer and retrying only missing or failed documents (`ServiceDocuments.tsx`).
+  Completion (`setup-session.ts::completeSetup` → `POST /settings/onboarding-complete
+  {businessMode}`) is retried on its own. The wizard state survives a reload in `sessionStorage`.
+  Before confirming it re-reads the draft, client and seller; a change made outside the wizard
+  refreshes the review and needs a new click (`services.changedOutside`,
+  `services.draftEditedElsewhere`). An unanswered create older than `REPLAY_WINDOW_MS` (20 h,
+  below the server's 24 h key life) is never replayed: `StaleCreateNotice` sends the person to
+  check Orders / Recipients / Products. In service mode it names the sections as the sidebar does:
+  Services (`services.staleCreate.service`) and Clients (`services.staleCreate.client`, link
+  `navigation.clients`). It also offers an explicit "Start new".
+  The wizard form is `noValidate`: on submit, empty required fields (and a malformed client email
+  or price) get an inline translated error under the field (`Input` `error` → `aria-invalid` +
+  `aria-describedby`; `errors.requiredFieldMissing`, `errors.invalidEmail`,
+  `products.salePriceMustBePositive` / `products.priceTooHigh`) and focus moves to the first one;
+  nothing is saved. Format problems (tax ID, IBAN, VAT ID, act details) keep the step notice.
+  **Step focus:** a save disables the fieldset and the loading Next button. While it runs, the
+  wizard holds focus on its content wrapper (`tabIndex=-1` and `aria-busy` while busy), so focus
+  never falls to `<body>`. When the step changes, `useFocusFirstField` moves focus to the new
+  step's first field once the save has settled and no error or stale notice holds focus. As in
+  the goods wizard, this is skipped on touch screens.
+- **Specs:** `e2e/service-documents.spec.mjs` (wizard, Free lock, retries, double click, reload,
+  service form, repeat, inline wizard errors, no goods request on a failed mode load, the order
+  form's mode alert + Retry for goods and service accounts, wizard step focus) and
+  `e2e/service-navigation.spec.mjs` (sidebar, redirect, settings switch, settings load failure).
 
 ### UI Primitives: `components/ui/`
 

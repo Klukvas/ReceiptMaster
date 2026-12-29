@@ -1,3 +1,5 @@
+import { isService, type ItemKind } from "../components/products/item-kind";
+import { useCatalogModeState } from "../components/products/useCatalogMode";
 import { useState, useMemo, useCallback, useEffect } from "react";
 import toast from "react-hot-toast";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -31,6 +33,24 @@ import { useCreateIntent } from "../hooks/useCreateIntent";
 const PARTIAL_FAILURE_TOAST_MS = 7000;
 
 export const ProductsPage = () => {
+  const { t } = useTranslation();
+  const { mode, failed, retry } = useCatalogModeState();
+  if (mode) return <Catalog key={mode} mode={mode} />;
+  if (!failed) return null;
+  return (
+    <div role="alert" className="flex flex-wrap items-center gap-3 p-4 text-sm text-content">
+      {t("services.modeLoadFailed", {
+        defaultValue: "Could not load your catalog settings.",
+      })}
+      <Button variant="outline" className="min-h-11" onClick={retry}>
+        {t("common.retry")}
+      </Button>
+    </div>
+  );
+};
+
+const Catalog = ({ mode }: { mode: ItemKind }) => {
+  const services = mode === "service";
   const [showForm, setShowForm] = useState(false);
   const [editingProduct, setEditingProduct] = useState<Product | null>(null);
   const [deleteConfirmation, setDeleteConfirmation] = useState<{
@@ -48,11 +68,13 @@ export const ProductsPage = () => {
     useSubscription();
   const hasStockInsights = planAllows(subscriptionStatus, "stockInsights");
 
-  const columns: ColumnDef<Product>[] = useMemo(
-    () => [
+  const columns: ColumnDef<Product>[] = useMemo(() => {
+    const available: ColumnDef<Product>[] = [
       {
         key: "name",
-        header: t("products.productName"),
+        header: services
+          ? t("services.name", { defaultValue: "Service name" })
+          : t("products.productName"),
         sortable: true,
         render: (p) => (
           <div
@@ -68,11 +90,12 @@ export const ProductsPage = () => {
         header: t("products.purchasePrice"),
         sortable: true,
         align: "right",
-        render: (p) => (
-          <div className="text-sm text-content-secondary tabular-nums">
-            {formatCurrency(p.purchase_price_cents, p.currency)}
-          </div>
-        ),
+        render: (p) =>
+          isService(p) ? null : (
+            <div className="text-sm text-content-secondary tabular-nums">
+              {formatCurrency(p.purchase_price_cents, p.currency)}
+            </div>
+          ),
       },
       {
         key: "sale_price_cents",
@@ -89,19 +112,21 @@ export const ProductsPage = () => {
         key: "margin",
         header: t("products.margin", "Margin %"),
         sortable: false,
-        render: (p) => (
-          <ProductMarginBadge
-            purchasePriceCents={p.purchase_price_cents}
-            salePriceCents={p.sale_price_cents}
-          />
-        ),
+        render: (p) =>
+          isService(p) ? null : (
+            <ProductMarginBadge
+              purchasePriceCents={p.purchase_price_cents}
+              salePriceCents={p.sale_price_cents}
+            />
+          ),
       },
       {
         key: "quantity",
         header: t("products.quantity"),
         sortable: true,
         align: "right",
-        render: (p) => <ProductStockBadge quantity={p.quantity} />,
+        render: (p) =>
+          isService(p) ? null : <ProductStockBadge quantity={p.quantity} />,
       },
       {
         key: "currency",
@@ -115,17 +140,29 @@ export const ProductsPage = () => {
         ),
       },
       dateAddedColumn<Product>(t("common.dateAdded")),
-    ],
-    [t],
-  );
+    ];
+    return services
+      ? available.filter(
+          ({ key }) =>
+            !["purchase_price_cents", "margin", "quantity"].includes(key),
+        )
+      : available;
+  }, [t, services]);
 
   const pagination = useServerPagination<Product>({
     queryKey: "products",
-    queryFn: (params) => productsApi.getAll(params),
+    extraParams: services ? { kind: "service" } : { mode },
+    queryFn: (params) => {
+      // Goods mode includes the mixed catalog. Keep the UI preference out of the wire query.
+      const { mode: _mode, ...filters } = params as typeof params & {
+        mode?: ItemKind;
+      };
+      return productsApi.getAll(filters);
+    },
     columns,
     defaultSortBy: "created_at",
     defaultSortOrder: "DESC",
-    storageKeyPrefix: "products",
+    storageKeyPrefix: services ? "services" : "products",
     // v2: the currency column is hidden by default now; older saved choices kept it visible.
     columnsVersion: 2,
   });
@@ -136,7 +173,7 @@ export const ProductsPage = () => {
     queryKey: ["products", "stock-value"],
     queryFn: async () => (await productsApi.getStockValue()).data,
     // The endpoint answers 402 without stock insights, so it waits for the plan.
-    enabled: !isSubscriptionLoading && hasStockInsights,
+    enabled: !services && !isSubscriptionLoading && hasStockInsights,
   });
 
   const deleteMutation = useMutation({
@@ -238,26 +275,38 @@ export const ProductsPage = () => {
       <div className="flex flex-col sm:flex-row sm:items-end sm:justify-between gap-4">
         <div className="space-y-1">
           <h1 className="text-2xl font-semibold text-content tracking-tight">
-            {t("products.title")}
+            {services
+              ? t("services.title", { defaultValue: "Services" })
+              : t("products.title")}
           </h1>
           <p className="text-sm text-content-tertiary">
-            {t("products.subtitle", "Manage your inventory and pricing")}
+            {services
+              ? t("services.subtitle", {
+                  defaultValue: "Manage your services and prices",
+                })
+              : t("products.subtitle", "Manage your inventory and pricing")}
           </p>
           {subscriptionStatus && (
             <UsageBar
               current={subscriptionStatus.usage.productsCount}
               max={subscriptionStatus.limits.maxProducts}
-              label={t("subscription.productsUsage", "Products")}
+              label={
+                services
+                  ? t("services.title", { defaultValue: "Services" })
+                  : t("subscription.productsUsage", "Products")
+              }
             />
           )}
         </div>
         <Button onClick={handleCreateProduct} className="w-full sm:w-auto">
-          {t("products.createProduct")}
+          {services
+            ? t("services.create", { defaultValue: "Create service" })
+            : t("products.createProduct")}
         </Button>
       </div>
 
       {/* Inventory value — how much money is sitting in stock */}
-      {!hasStockInsights && (
+      {!services && !hasStockInsights && (
         <PlanLockTile
           reason="stockInsights"
           testId="stock-value-lock"
@@ -265,7 +314,7 @@ export const ProductsPage = () => {
           description={t("products.stockValueLocked")}
         />
       )}
-      {stockValue && stockValue.productCount > 0 && (
+      {!services && stockValue && stockValue.productCount > 0 && (
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
           <div className="rounded-2xl border border-[var(--color-border)] bg-elevated px-5 py-4">
             <div className="text-xs font-medium text-content-tertiary">
@@ -306,17 +355,25 @@ export const ProductsPage = () => {
           {/* Announced like the other lists' empty states. */}
           <div role="status" className="flex flex-col items-center">
             <h3 className="text-lg font-medium text-content mb-1.5">
-              {t("products.noProducts")}
+              {services
+                ? t("services.empty", { defaultValue: "No services yet" })
+                : t("products.noProducts")}
             </h3>
             <p className="text-sm text-content-tertiary mb-6 text-center max-w-sm">
-              {t(
-                "products.emptyDescription",
-                "Create your first product to start managing orders and generating receipts.",
-              )}
+              {services
+                ? t("services.subtitle", {
+                    defaultValue: "Manage your services and prices",
+                  })
+                : t(
+                    "products.emptyDescription",
+                    "Create your first product to start managing orders and generating receipts.",
+                  )}
             </p>
           </div>
           <Button onClick={handleCreateProduct}>
-            {t("products.createProduct")}
+            {services
+              ? t("services.create", { defaultValue: "Create service" })
+              : t("products.createProduct")}
           </Button>
         </div>
       ) : (
@@ -346,10 +403,20 @@ export const ProductsPage = () => {
           selectable
           selectedKeys={selectedKeys}
           onSelectionChange={setSelectedKeys}
-          searchPlaceholder={t("products.searchPlaceholder")}
+          searchPlaceholder={
+            services
+              ? t("services.search", { defaultValue: "Search services" })
+              : t("products.searchPlaceholder")
+          }
           emptyIcon={<Package className="w-10 h-10 text-content-tertiary" />}
-          emptyMessage={t("products.noProducts")}
-          emptySearchMessage={t("products.noProductsFound")}
+          emptyMessage={
+            services
+              ? t("services.empty", { defaultValue: "No services yet" })
+              : t("products.noProducts")
+          }
+          emptySearchMessage={
+            services ? t("common.noResults") : t("products.noProductsFound")
+          }
           isOffline={pagination.isOffline}
           isCompact
           rowLabel={(product) => product.name}
@@ -386,6 +453,7 @@ export const ProductsPage = () => {
       {/* Product form modal */}
       {showForm && (
         <ProductForm
+          defaultKind={mode}
           product={editingProduct}
           onClose={handleFormClose}
         />

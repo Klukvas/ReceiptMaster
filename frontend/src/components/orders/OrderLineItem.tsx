@@ -1,3 +1,6 @@
+import { isService } from "../products/item-kind";
+import type { ItemKind } from "../products/item-kind";
+import { Button } from "../ui/Button";
 import {
   useState,
   useRef,
@@ -13,11 +16,54 @@ import { formatCurrency } from "../../lib/api";
 import { useTranslation } from "../../hooks/useTranslation";
 import { computeDropdownPosition, readViewport } from "./dropdown-position";
 
+/** Picks a label for the resolved catalog mode; unknown (pending or failed) stays neutral. */
+function catalogLabel(
+  mode: ItemKind | undefined,
+  labels: { service: () => string; goods: () => string; unknown: () => string },
+): string {
+  return mode ? labels[mode]() : labels.unknown();
+}
+
+/**
+ * The order forms' answer to a failed mode read: the same alert + Retry as /products,
+ * so the product area never shows an endless "Loading..." with Save disabled.
+ */
+export const CatalogModeAlert = ({
+  onRetry,
+  retrying,
+}: {
+  onRetry: () => void;
+  retrying?: boolean;
+}) => {
+  const { t } = useTranslation();
+  return (
+    <div
+      role="alert"
+      data-testid="order-mode-alert"
+      className="flex flex-wrap items-center gap-3 p-3 mb-3 rounded-xl border border-[var(--color-border)] bg-surface-alt text-sm text-content"
+    >
+      {t("services.modeLoadFailed", {
+        defaultValue: "Could not load your catalog settings.",
+      })}
+      <Button
+        type="button"
+        variant="outline"
+        className="min-h-11"
+        onClick={onRetry}
+        disabled={retrying}
+      >
+        {t("common.retry")}
+      </Button>
+    </div>
+  );
+};
+
 interface Product {
   id: string;
   name: string;
   sale_price_cents: number;
   quantity: number;
+  kind?: "goods" | "service";
   currency: string;
 }
 
@@ -112,6 +158,11 @@ const ProductSearchCard = ({
   }, []);
 
   const query = useOrderProducts();
+  const searchLabel = catalogLabel(query.mode, {
+    service: () => t("services.search", { defaultValue: "Search services" }),
+    goods: () => t("orders.searchProduct"),
+    unknown: () => t("common.search"),
+  });
   const { setSearch } = query;
   useEffect(() => {
     setSearch(searchTerm);
@@ -240,9 +291,10 @@ const ProductSearchCard = ({
           ref={inputRef}
           type="text"
           role="combobox"
+          aria-label={searchLabel}
           aria-expanded={isOpen}
           className="flex-1 min-w-0 bg-transparent border-none outline-none text-sm text-content placeholder-content-tertiary"
-          placeholder={t("orders.searchProduct")}
+          placeholder={searchLabel}
           value={searchTerm}
           onChange={(e) => {
             setSearchTerm(e.target.value);
@@ -296,6 +348,12 @@ const ProductSearchCard = ({
             >
               {query.error ? (
                 <li role="alert">{parseApiError(query.error).message}</li>
+              ) : query.modeFailed ? (
+                <li role="alert" className="p-3 text-sm">
+                  {t("services.modeLoadFailed", {
+                    defaultValue: "Could not load your catalog settings.",
+                  })}
+                </li>
               ) : query.isSearching ? (
                 <li className="p-3 text-sm">{t("common.loading")}</li>
               ) : filtered.length === 0 ? (
@@ -330,8 +388,12 @@ const ProductSearchCard = ({
                     </span>
                     <span className="block text-xs text-content-tertiary mt-0.5">
                       {formatCurrency(p.sale_price_cents, p.currency)}
-                      <span className="mx-1.5">·</span>
-                      {p.quantity} {t("orders.stock")}
+                      {!isService(p) && (
+                        <>
+                          <span className="mx-1.5">·</span>
+                          {p.quantity} {t("orders.stock")}
+                        </>
+                      )}
                     </span>
                   </li>
                 ))
@@ -395,7 +457,7 @@ const SelectedProductCard = ({
   }, []);
 
   const availableQty = product.quantity;
-  const isOutOfStock = item.qty > availableQty;
+  const isOutOfStock = !isService(product) && item.qty > availableQty;
   const unitPrice = item.unitPriceCents ?? product.sale_price_cents;
   const lineTotal = unitPrice * item.qty;
 
@@ -425,14 +487,18 @@ const SelectedProductCard = ({
             <span className="tabular-nums">
               {formatCurrency(product.sale_price_cents, product.currency)}
             </span>
-            <span>·</span>
-            <span
-              className={isOutOfStock ? "text-danger-base font-medium" : ""}
-            >
-              {isOutOfStock
-                ? t("orders.insufficientStock")
-                : `${availableQty} ${t("orders.stock")}`}
-            </span>
+            {!isService(product) && (
+              <>
+                <span>·</span>
+                <span
+                  className={isOutOfStock ? "text-danger-base font-medium" : ""}
+                >
+                  {isOutOfStock
+                    ? t("orders.insufficientStock")
+                    : `${availableQty} ${t("orders.stock")}`}
+                </span>
+              </>
+            )}
           </div>
         </div>
 

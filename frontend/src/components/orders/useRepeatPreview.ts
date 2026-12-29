@@ -7,11 +7,14 @@ import {
   retentionFindingFor,
   type RetentionFinding,
 } from "../../lib/document-retention";
-import { isDocumentTypeAllowed } from "../../lib/subscriptionApi";
 import { documentConfigQuery } from "../../hooks/useDocumentDraft";
-import { useSubscription } from "../../hooks/useSubscription";
+import { useIssuePlan, type RunWithPlan } from "./useIssuePlan";
 import type { ActPeriod } from "../../services/OrderService";
-import { previousMonthOf, stockShortfalls, type StockShortfall } from "./repeat-order";
+import {
+  previousMonthOf,
+  stockShortfalls,
+  type StockShortfall,
+} from "./repeat-order";
 
 /** The documents a repeat issues after the copy, in this order. */
 export const REPEAT_DOCUMENTS = ["invoice", "act"] as const;
@@ -19,6 +22,11 @@ export type RepeatDocument = (typeof REPEAT_DOCUMENTS)[number];
 
 export type RepeatPreview = {
   isLoading: boolean;
+  planLoading: boolean;
+  planUnavailable: boolean;
+  isPlanCurrent: () => boolean;
+  runWithPlan: RunWithPlan;
+  retryPlan: () => void;
   /** Stock on hand per product id; a deleted product has none. */
   stockById: ReadonlyMap<string, number>;
   /** Products of the source that no longer exist: the server answers 404, so repeating is blocked. */
@@ -62,21 +70,28 @@ export function useRepeatPreview(order: Order, isOpen: boolean): RepeatPreview {
       enabled: isOpen,
     })),
   });
-  const { status: subscription, isLoading: isPlanLoading } = useSubscription();
-  const isAllowed = {
-    invoice: isDocumentTypeAllowed(subscription, "invoice"),
-    act: isDocumentTypeAllowed(subscription, "act"),
-  };
+  const plan = useIssuePlan({ enabled: isOpen, refresh: true });
+  const isAllowed = plan.allowed;
   const retentionQuery = useQuery({
-    queryKey: ["receipts", "retention", "repeat", isAllowed.invoice, isAllowed.act],
+    queryKey: [
+      "receipts",
+      "retention",
+      "repeat",
+      isAllowed.invoice,
+      isAllowed.act,
+    ],
     queryFn: async () => {
       const allowed = REPEAT_DOCUMENTS.filter((type) => isAllowed[type]);
-      const findings = await Promise.all(allowed.map((type) => retentionFindingFor(type)));
+      const findings = await Promise.all(
+        allowed.map((type) => retentionFindingFor(type)),
+      );
       return Object.fromEntries(
-        allowed.flatMap((type, index) => (findings[index] ? [[type, findings[index]]] : [])),
+        allowed.flatMap((type, index) =>
+          findings[index] ? [[type, findings[index]]] : [],
+        ),
       ) as Partial<Record<RepeatDocument, RetentionFinding>>;
     },
-    enabled: isOpen && !isPlanLoading,
+    enabled: isOpen && plan.resolved,
     staleTime: 0,
   });
   const config = useQuery({ ...documentConfigQuery, enabled: isOpen });
@@ -84,7 +99,9 @@ export function useRepeatPreview(order: Order, isOpen: boolean): RepeatPreview {
   const stockById = new Map(
     productIds.flatMap((productId, index) => {
       const quantity = stock[index]?.data;
-      return typeof quantity === "number" ? [[productId, quantity] as const] : [];
+      return typeof quantity === "number"
+        ? [[productId, quantity] as const]
+        : [];
     }),
   );
   const deletedProductIds = new Set(
@@ -93,9 +110,14 @@ export function useRepeatPreview(order: Order, isOpen: boolean): RepeatPreview {
   const timeZone = config.data?.config.formatting.timeZone;
 
   return {
+    planLoading: plan.isLoading,
+    isPlanCurrent: plan.isCurrent,
+    runWithPlan: plan.runWithPlan,
+    planUnavailable: !plan.isLoading && !plan.resolved,
+    retryPlan: plan.retry,
     isLoading:
-      stock.some((query) => query.isLoading) ||
-      isPlanLoading ||
+      stock.some((query) => query.isFetching) ||
+      plan.isLoading ||
       retentionQuery.isLoading ||
       config.isLoading,
     stockById,
@@ -103,6 +125,8 @@ export function useRepeatPreview(order: Order, isOpen: boolean): RepeatPreview {
     shortfalls: stockShortfalls(order.items, stockById),
     isAllowed,
     retention: retentionQuery.data ?? {},
-    suggestedPeriod: config.isLoading ? undefined : previousMonthOf(documentToday(timeZone)),
+    suggestedPeriod: config.isLoading
+      ? undefined
+      : previousMonthOf(documentToday(timeZone)),
   };
 }

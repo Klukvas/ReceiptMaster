@@ -1,4 +1,5 @@
 import {
+  Check,
   Entity,
   PrimaryGeneratedColumn,
   Column,
@@ -9,7 +10,13 @@ import {
 import type { DocumentConfig } from "../document-config";
 import type { TaxIdKind } from "../../../common/utils/ua-requisites.util";
 
+export type BusinessMode = "goods" | "service";
+
 @Entity("user_settings")
+@Check(
+  "CHK_user_settings_business_mode",
+  `"business_mode" IN ('goods', 'service')`,
+)
 export class UserSettings {
   @PrimaryGeneratedColumn("uuid")
   id: string;
@@ -99,6 +106,9 @@ export class UserSettings {
 
   @Column({ default: false })
   onboardingCompleted: boolean;
+
+  @Column({ name: "business_mode", type: "text", default: "goods" })
+  businessMode: BusinessMode;
 
   @Column({ default: false })
   autoGenerateReceipt: boolean;

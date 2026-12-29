@@ -1,7 +1,7 @@
 import { Test, TestingModule } from "@nestjs/testing";
 import { getRepositoryToken, getDataSourceToken } from "@nestjs/typeorm";
 import { ProductsService } from "./products.service";
-import { Product } from "./entities/product.entity";
+import { Currency, Product } from "./entities/product.entity";
 import { Supplier } from "../suppliers/entities/supplier.entity";
 import { ApiErrorResponse, ApiErrors } from "../../common/errors/ApiError";
 import { User } from "../users/entities/user.entity";
@@ -170,6 +170,73 @@ describe("ProductsService", () => {
       await expect(
         service.create({ name: "Widget" } as CreateProductDto, mockUser),
       ).rejects.toBe(otherViolation);
+    });
+  });
+
+  describe("services", () => {
+    const input: CreateProductDto = {
+      name: "Consulting",
+      kind: "service",
+      currency: Currency.UAH,
+      sale_price_cents: 500,
+    };
+
+    it("stores zero stock and purchase price even when supplied", async () => {
+      const result = await service.create(
+        { ...input, quantity: 42, purchase_price_cents: 999 },
+        mockUser,
+      );
+      expect(result).toMatchObject({
+        ...input,
+        quantity: 0,
+        purchase_price_cents: 0,
+      });
+    });
+
+    it("rejects a supplier before plan or ownership checks", async () => {
+      await expect(
+        service.create({ ...input, supplier_id: "supplier" }, mockUser),
+      ).rejects.toMatchObject({ statusCode: 400 });
+      expect(txManager.exists).not.toHaveBeenCalled();
+      expect(txManager.save).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      { quantity: 1, expectedQuantity: 0 },
+      { purchase_price_cents: 0 },
+      { purchasePrice: 0 },
+      { supplierId: null },
+      { supplier_id: "supplier" },
+      { supplier_id: null },
+      { kind: "goods" },
+    ])("refuses forbidden PATCH fields %p before writing", async (patch) => {
+      productsRepo.findOne.mockResolvedValue(input);
+      await expect(
+        service.update("prod-1", patch as any, mockUser),
+      ).rejects.toMatchObject({ statusCode: 400 });
+      expect(queryBuilder.execute).not.toHaveBeenCalled();
+    });
+
+    it("drops camel-case extras before writing a goods rename", async () => {
+      productsRepo.findOne.mockResolvedValue({ ...mockProduct, kind: "goods" });
+      await service.update(
+        "prod-1",
+        { name: "New", purchasePrice: 99, supplierId: null },
+        mockUser,
+      );
+      expect(queryBuilder.set).toHaveBeenCalledWith({ name: "New" });
+    });
+
+    it("keeps list filtering independent of the two goods-only insights", async () => {
+      await service.findAll({ kind: "service" }, mockUser);
+      await service.getLowStockProducts(mockUser);
+      await service.getInventoryValue(mockUser);
+      expect(queryBuilder.andWhere.mock.calls).toEqual([
+        ["product.kind = :kind", { kind: "service" }],
+        ["product.kind = :kind", { kind: "goods" }],
+        ["product.quantity < :threshold", { threshold: 10 }],
+        ["product.kind = :kind", { kind: "goods" }],
+      ]);
     });
   });
 
@@ -430,7 +497,12 @@ describe("ProductsService", () => {
       expect(txManager.query.mock.calls[0][1][0]).toMatch(/^product:/);
       expect(result).toEqual({
         replayed: false,
-        data: { id: "prod-1", name: "Widget", user_id: "user-1" },
+        data: {
+          id: "prod-1",
+          name: "Widget",
+          kind: "goods",
+          user_id: "user-1",
+        },
       });
       expect(txManager.insert).toHaveBeenCalledTimes(1);
     });
@@ -450,7 +522,7 @@ describe("ProductsService", () => {
 
       expect(result).toEqual({
         replayed: true,
-        data: { id: "prod-1", name: "Widget" },
+        data: { id: "prod-1", name: "Widget", kind: "goods" },
       });
       expect(calls).toEqual(["key-lock"]);
       expect(txManager.save).not.toHaveBeenCalled();

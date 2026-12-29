@@ -1,3 +1,4 @@
+import { isService } from "../products/item-kind";
 import { useState } from "react";
 import { AlertTriangle } from "lucide-react";
 import { formatCurrency, type Order } from "../../lib/api";
@@ -26,19 +27,24 @@ const EMPTY_PERIOD: ActPeriod = { from: "", to: "" };
 function StockNote({
   preview,
   productId,
+  service,
   qty,
 }: {
   preview: RepeatPreview;
   productId: string;
+  service: boolean;
   qty: number;
 }) {
   const { t } = useTranslation();
   if (preview.deletedProductIds.has(productId))
     return (
       <span className="text-xs text-danger-base">
-        {t("repeatOrder.productDeleted")}
+        {service
+          ? t("services.deleted", { defaultValue: "This service was deleted" })
+          : t("repeatOrder.productDeleted")}
       </span>
     );
+  if (service) return null;
   const available = preview.stockById.get(productId);
   if (available === undefined) return null;
   return available >= qty ? (
@@ -83,6 +89,7 @@ function LinesPreview({
               <StockNote
                 preview={preview}
                 productId={item.product_id}
+                service={isService(item)}
                 qty={item.qty}
               />
             </div>
@@ -152,7 +159,11 @@ export function RepeatOrderDialog({
 }: RepeatOrderDialogProps) {
   const { t } = useTranslation();
   const preview = useRepeatPreview(order, isOpen);
-  const { submit, error, isSubmitting } = useRepeatSubmit(order, onClose);
+  const { submit, error, isSubmitting, loading } = useRepeatSubmit(
+    order,
+    onClose,
+    preview.runWithPlan,
+  );
   const [topUpShortfall, setTopUpShortfall] = useState(true);
   const [editedPeriod, setEditedPeriod] = useState<ActPeriod | null>(null);
   const [isPeriodChecked, setIsPeriodChecked] = useState(false);
@@ -165,11 +176,14 @@ export function RepeatOrderDialog({
   const errors = isPeriodChecked ? currentPeriodErrors : {};
   const hasShortfall = preview.shortfalls.length > 0;
   const isBlocked =
+    loading ||
+    preview.planUnavailable ||
     preview.isLoading ||
     preview.deletedProductIds.size > 0 ||
     (hasShortfall && !topUpShortfall);
 
   const handleSubmit = () => {
+    if (isBlocked || !preview.isPlanCurrent()) return;
     setIsPeriodChecked(true);
     if (Object.keys(currentPeriodErrors).length > 0) return;
     void submit({
@@ -203,12 +217,21 @@ export function RepeatOrderDialog({
             onChange={setTopUpShortfall}
           />
         )}
-        <RepeatDocumentRows
-          preview={preview}
-          period={period}
-          periodErrors={errors}
-          onPeriodChange={setEditedPeriod}
-        />
+        {preview.planLoading ? (
+          <p role="status">{t("common.loading")}</p>
+        ) : preview.planUnavailable ? (
+          <div role="alert">
+            {t("subscription.loadFailed")}
+            <Button onClick={preview.retryPlan}>{t("common.retry")}</Button>
+          </div>
+        ) : (
+          <RepeatDocumentRows
+            preview={preview}
+            period={period}
+            periodErrors={errors}
+            onPeriodChange={setEditedPeriod}
+          />
+        )}
         {error && (
           <p
             role="alert"

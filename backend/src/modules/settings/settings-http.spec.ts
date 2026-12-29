@@ -1,6 +1,7 @@
 import { DocumentConfigService } from "./services/document-config.service";
 import { DocumentAssetsService } from "./services/document-assets.service";
 import { legacyConfig } from "./document-config";
+import { ThrottlerModule } from "@nestjs/throttler";
 import { Test } from "@nestjs/testing";
 import { INestApplication } from "@nestjs/common";
 import { ConfigService } from "@nestjs/config";
@@ -51,6 +52,10 @@ describe("settings real Nest HTTP / storage contract (isolated memory)", () => {
     failUpload = false;
     plan = "pro";
     const repo = {
+      manager: {
+        transaction: (work) =>
+          work({ query: jest.fn(), getRepository: () => repo }),
+      },
       findOne: async () => ({ ...row }),
       findOneOrFail: async () => ({ ...row }),
       upsert: async (value: Partial<UserSettings>) => {
@@ -89,6 +94,7 @@ describe("settings real Nest HTTP / storage contract (isolated memory)", () => {
       object = undefined;
     });
     const module = await Test.createTestingModule({
+      imports: [ThrottlerModule.forRoot([{ ttl: 60_000, limit: 100 }])],
       controllers: [SettingsController],
       providers: [
         { provide: ConfigService, useValue: new ConfigService() },
@@ -153,6 +159,57 @@ describe("settings real Nest HTTP / storage contract (isolated memory)", () => {
   afterEach(async () => {
     await app.close();
   });
+  it("validates the mode, preserves it on bodyless completion and throttles per user", async () => {
+    const server = app.getHttpServer();
+    await request(server)
+      .get("/settings/onboarding-status")
+      .expect(200, {
+        data: { completed: false, businessMode: "goods" },
+      });
+    await request(server)
+      .post("/settings/onboarding-complete")
+      .send({ businessMode: "unknown" })
+      .expect(400);
+    await request(server)
+      .post("/settings/onboarding-complete")
+      .send({ businessMode: "service" })
+      .expect(201);
+    await request(server).post("/settings/onboarding-complete").expect(201);
+    await request(server)
+      .get("/settings/onboarding-status")
+      .expect(200, {
+        data: { completed: true, businessMode: "service" },
+      });
+    const put = (body: object) =>
+      request(server).put("/settings/business-mode").send(body);
+    await put({}).expect(400);
+    await put({ businessMode: null }).expect(400);
+    await put({ businessMode: "goods", userId: "other" }).expect(400);
+    for (let i = 0; i < 7; i++) {
+      await put({ businessMode: "goods" }).expect(200, {
+        businessMode: "goods",
+      });
+    }
+    await put({ businessMode: "service" }).expect(429);
+    expect(row).toMatchObject({
+      userId: "fixture",
+      businessMode: "goods",
+      onboardingCompleted: true,
+    });
+  });
+
+  it("throttles repeated onboarding completions before changing the mode", async () => {
+    const complete = (businessMode: string) =>
+      request(app.getHttpServer())
+        .post("/settings/onboarding-complete")
+        .send({ businessMode });
+    for (let i = 0; i < 10; i++) {
+      await complete("service").expect(201);
+    }
+    await complete("goods").expect(429);
+    expect(row.businessMode).toBe("service");
+  });
+
   it("returns the exact company envelope and preserves eight fields after a name-only HTTP save", async () => {
     expect(
       (

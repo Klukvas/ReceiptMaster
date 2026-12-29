@@ -102,9 +102,14 @@ describeIsolatedPostgres(
         .save({ name: "Monthly client", user_id: user.id });
     });
 
-    const seedProduct = (quantity: number, owner = user) =>
+    const seedProduct = (
+      quantity: number,
+      owner = user,
+      kind: Product["kind"] = "goods",
+    ) =>
       db.admin.getRepository(Product).save({
-        name: `service-${randomUUID()}`,
+        kind,
+        name: `${kind}-${randomUUID()}`,
         purchase_price_cents: 0,
         sale_price_cents: 900,
         quantity,
@@ -237,6 +242,48 @@ describeIsolatedPostgres(
       });
       expect(await ordersOf()).toHaveLength(1);
       expect(await stockOf(consulting)).toBe(0);
+    });
+
+    it.each([false, true])(
+      "repeats services with zero stock without top-ups or audit (topUpShortfall=%s)",
+      async (topUpShortfall) => {
+        const a = await seedProduct(0, user, "service");
+        const b = await seedProduct(0, user, "service");
+        const source = await createSource(a, b);
+        const { response } = await repeat(source, {
+          confirm: true,
+          topUpShortfall,
+        });
+        expect(response.order.total_cents).toBe(3900);
+        expect(response.order.items).toMatchObject([
+          { kind: "service", unit_cost_cents: null },
+          { kind: "service", unit_cost_cents: null },
+        ]);
+        expect(await stockOf(a)).toBe(0);
+        expect(await stockOf(b)).toBe(0);
+        expect(
+          await db.admin.getRepository(AuditLog).countBy({
+            user_id: user.id,
+            action: "STOCK_TOP_UP",
+          }),
+        ).toBe(0);
+      },
+    );
+
+    it("tops up and audits only the goods in a mixed order", async () => {
+      const goods = await seedProduct(2);
+      const service = await seedProduct(0, user, "service");
+      const source = await createSource(goods, service);
+      await repeat(source, { confirm: true, topUpShortfall: true });
+      const audit = await db.admin.getRepository(AuditLog).findBy({
+        user_id: user.id,
+        action: "STOCK_TOP_UP",
+      });
+      expect(audit).toMatchObject([
+        { entity_id: goods.id, new_values: { added: 2 } },
+      ]);
+      expect(await stockOf(service)).toBe(0);
+      expect(await stockOf(goods)).toBe(0);
     });
 
     it("tops up exactly the shortfall in the same transaction and audits it", async () => {

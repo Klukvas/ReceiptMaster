@@ -14,7 +14,7 @@ export type StockShortfall = {
   missing: number;
 };
 
-type RepeatLine = Pick<Order["items"][number], "product_id" | "product_name" | "qty">;
+type RepeatLine = Pick<Order["items"][number], "product_id" | "product_name" | "qty"> & { kind?: "goods" | "service" };
 
 const pad = (value: number) => String(value).padStart(2, "0");
 
@@ -40,7 +40,7 @@ export function stockShortfalls(
   lines: readonly RepeatLine[],
   stockById: ReadonlyMap<string, number>,
 ): StockShortfall[] {
-  const needed = lines.reduce(
+  const needed = lines.filter((line) => line.kind !== "service").reduce(
     (totals, line) =>
       new Map(totals).set(line.product_id, {
         name: totals.get(line.product_id)?.name ?? line.product_name,

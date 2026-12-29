@@ -145,7 +145,23 @@ export class OrdersService {
     // The flag outlives a downgrade; the plan decides whether it still applies.
     if (!(await this.planHasAutoReceipt(user.id))) return;
 
+    // Confirm, batch approval and repeat all come through here after commit.
+    let withGoods: Set<string>;
+    try {
+      const lines = await this.orderItemsRepository.find({
+        select: { order_id: true },
+        where: { user_id: user.id, order_id: In(orderIds), kind: "goods" },
+      });
+      withGoods = new Set(lines.map((line) => line.order_id));
+    } catch (error) {
+      this.logger.error(
+        `Auto-receipt line lookup failed for user ${user.id}`,
+        error instanceof Error ? error.stack : String(error),
+      );
+      return;
+    }
     for (const orderId of orderIds) {
+      if (!withGoods.has(orderId)) continue;
       try {
         await this.receiptsService.generateReceipt(orderId, user);
       } catch (error) {
@@ -327,7 +343,7 @@ export class OrdersService {
       const product = productMap.get(itemDto.productId)!;
 
       // Check if product has enough quantity
-      if (product.quantity < itemDto.qty) {
+      if (product.kind === "goods" && product.quantity < itemDto.qty) {
         throw ApiErrors.VALIDATION_ERROR(
           "quantity",
           `Not enough stock for "${product.name}". Available: ${product.quantity}, requested: ${itemDto.qty}`,
@@ -366,6 +382,7 @@ export class OrdersService {
         order_id: savedOrder.id,
         product_id: product.id,
         product_name: product.name,
+        kind: product.kind,
         unit_price_cents: unitPriceCents,
         unit_cost_cents: snapshotCost(product),
         qty: itemDto.qty,
@@ -375,7 +392,7 @@ export class OrdersService {
 
       await manager.save(OrderItem, orderItem);
 
-      // Decrease product quantity
+      if (product.kind === "service") continue;
       await manager.save(Product, {
         ...product,
         quantity: product.quantity - itemDto.qty,
@@ -626,7 +643,9 @@ export class OrdersService {
         });
 
         // Collect all product IDs that need to be updated (old + new)
-        const oldProductIds = existingOrderItems.map((item) => item.product_id);
+        const oldProductIds = existingOrderItems
+          .filter((item) => item.kind === "goods")
+          .map((item) => item.product_id);
         const newProductIds = updateOrderDto.items.map(
           (item) => item.productId,
         );
@@ -645,7 +664,7 @@ export class OrdersService {
         // Restore quantities from existing order items
         for (const existingItem of existingOrderItems) {
           const product = productMap.get(existingItem.product_id);
-          if (product) {
+          if (existingItem.kind === "goods" && product?.kind === "goods") {
             productMap.set(product.id, {
               ...product,
               quantity: product.quantity + existingItem.qty,
@@ -673,7 +692,7 @@ export class OrdersService {
           const product = productMap.get(itemDto.productId)!;
 
           // Check if product has enough quantity
-          if (product.quantity < itemDto.qty) {
+          if (product.kind === "goods" && product.quantity < itemDto.qty) {
             throw ApiErrors.VALIDATION_ERROR(
               "quantity",
               `Not enough stock for "${product.name}". Available: ${product.quantity}, requested: ${itemDto.qty}`,
@@ -699,7 +718,7 @@ export class OrdersService {
         );
 
         // First delete all existing order items
-        await manager.delete(OrderItem, { order_id: id });
+        await manager.delete(OrderItem, { order_id: id, user_id: user.id });
 
         // Create new order items
         for (const itemDto of updateOrderDto.items) {
@@ -713,6 +732,7 @@ export class OrdersService {
             order_id: id,
             product_id: product.id,
             product_name: product.name,
+            kind: product.kind,
             unit_price_cents: unitPriceCents,
             unit_cost_cents: draftLineCost(
               previousLines.get(product.id),
@@ -726,7 +746,7 @@ export class OrdersService {
 
           await manager.save(OrderItem, orderItem);
 
-          // Decrease product quantity
+          if (product.kind === "service") continue;
           productMap.set(product.id, {
             ...product,
             quantity: product.quantity - itemDto.qty,
@@ -734,7 +754,10 @@ export class OrdersService {
         }
 
         // Persist the union, including products removed from the order.
-        await manager.save(Product, [...productMap.values()]);
+        const goods = [...productMap.values()].filter(
+          (p) => p.kind === "goods",
+        );
+        if (goods.length) await manager.save(Product, goods);
       }
 
       // Save order
@@ -750,6 +773,31 @@ export class OrdersService {
     return result;
   }
 
+  private async restoreStock(
+    manager: EntityManager,
+    items: OrderItem[],
+    userId: string,
+  ): Promise<void> {
+    const quantities = new Map<string, number>();
+    for (const item of items) {
+      if (item.kind !== "goods") continue;
+      quantities.set(
+        item.product_id,
+        (quantities.get(item.product_id) ?? 0) + item.qty,
+      );
+    }
+    for (const [id, qty] of [...quantities].sort(([a], [b]) =>
+      a.localeCompare(b),
+    )) {
+      await manager.increment(
+        Product,
+        { id, user_id: userId, kind: "goods" },
+        "quantity",
+        qty,
+      );
+    }
+  }
+
   async remove(id: string, user: User): Promise<void> {
     // The live-order lock makes stock restoration single-winner, including batch overlap.
     await this.dataSource.transaction(async (manager) => {
@@ -763,26 +811,7 @@ export class OrdersService {
         where: { order_id: id, user_id: user.id },
       });
 
-      // Aggregate quantity changes per product
-      const qtyUpdates = new Map<string, number>();
-      for (const item of orderItems) {
-        qtyUpdates.set(
-          item.product_id,
-          (qtyUpdates.get(item.product_id) ?? 0) + item.qty,
-        );
-      }
-
-      // Batch restore product quantities
-      for (const [productId, qty] of [...qtyUpdates.entries()].sort(
-        ([a], [b]) => a.localeCompare(b),
-      )) {
-        await manager.increment(
-          Product,
-          { id: productId, user_id: user.id },
-          "quantity",
-          qty,
-        );
-      }
+      await this.restoreStock(manager, orderItems, user.id);
 
       await this.receiptsService.revokePublicLinksForOrders(
         manager,
@@ -814,8 +843,8 @@ export class OrdersService {
     orderIds: string[],
     user: User,
   ): Promise<{ approved: number }> {
-    // Deduplicate IDs; keep request order for auto-generation, lock in id order.
-    const uniqueIds = [...new Set(orderIds)];
+    // Match PostgreSQL's lowercase UUIDs before deduplication and waybill lookup.
+    const uniqueIds = [...new Set(orderIds.map((id) => id.toLowerCase()))];
     const lockOrderIds = [...uniqueIds].sort();
 
     const result = await this.dataSource.transaction(async (manager) => {
@@ -882,26 +911,7 @@ export class OrdersService {
         where: { order_id: In(uniqueIds), user_id: user.id },
       });
 
-      // Aggregate quantity changes per product
-      const qtyUpdates = new Map<string, number>();
-      for (const item of allOrderItems) {
-        qtyUpdates.set(
-          item.product_id,
-          (qtyUpdates.get(item.product_id) ?? 0) + item.qty,
-        );
-      }
-
-      // Batch restore product quantities
-      for (const [productId, qty] of [...qtyUpdates.entries()].sort(
-        ([a], [b]) => a.localeCompare(b),
-      )) {
-        await manager.increment(
-          Product,
-          { id: productId, user_id: user.id },
-          "quantity",
-          qty,
-        );
-      }
+      await this.restoreStock(manager, allOrderItems, user.id);
 
       await this.receiptsService.revokePublicLinksForOrders(
         manager,

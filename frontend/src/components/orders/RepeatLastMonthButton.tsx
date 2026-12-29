@@ -1,3 +1,5 @@
+import { useCatalogMode } from "../products/useCatalogMode";
+import { isServiceOrder, type ItemKind } from "../products/item-kind";
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Repeat } from "lucide-react";
@@ -11,23 +13,39 @@ import { newestRepeatable, previousMonthOf } from "./repeat-order";
 /** Enough recent orders to find one that is not cancelled. */
 const CANDIDATE_LIMIT = 20;
 
-const newestOrders = async (range?: { startDate: string; endDate: string }) =>
-  (
-    await ordersApi.getAll({
+async function newestCandidate(
+  mode: ItemKind,
+  range?: { startDate: string; endDate: string },
+) {
+  // A page full of goods must not hide an older service order.
+  let offset = 0;
+  for (;;) {
+    const { data } = await ordersApi.getAll({
       limit: CANDIDATE_LIMIT,
       sortBy: "created_at",
       sortOrder: "DESC",
+      ...(offset && { offset }),
       ...range,
-    })
-  ).data.data ?? [];
+    });
+    const orders = data.data ?? [];
+    if (mode === "goods") return newestRepeatable(orders);
+    const candidate = newestRepeatable(orders.filter(isServiceOrder));
+    offset += orders.length;
+    if (candidate || !orders.length || !(offset < data.total)) return candidate;
+  }
+}
 
 /** The order to repeat: the newest one of last month, else the newest one at all. */
-async function findRepeatSource(today: string): Promise<Order | null> {
+async function findRepeatSource(
+  today: string,
+  mode: ItemKind,
+): Promise<Order | null> {
   const { from, to } = previousMonthOf(today);
-  const lastMonth = newestRepeatable(
-    await newestOrders({ startDate: from, endDate: to }),
-  );
-  return lastMonth ?? newestRepeatable(await newestOrders()) ?? null;
+  const lastMonth = await newestCandidate(mode, {
+    startDate: from,
+    endDate: to,
+  });
+  return lastMonth ?? (await newestCandidate(mode)) ?? null;
 }
 
 type RepeatLastMonthButtonProps = {
@@ -61,9 +79,11 @@ export function RepeatLastMonthButton({
   // The default document zone is close enough to pick the order; the dialog then dates the
   // act period in the account's own zone.
   const today = documentToday(undefined);
+  const mode = useCatalogMode();
   const source = useQuery({
-    queryKey: ["orders", "repeat-source", today],
-    queryFn: () => findRepeatSource(today),
+    enabled: !!mode,
+    queryKey: ["orders", "repeat-source", today, mode],
+    queryFn: () => findRepeatSource(today, mode ?? "goods"),
     staleTime: 60_000,
   });
 

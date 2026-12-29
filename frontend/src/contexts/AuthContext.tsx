@@ -11,6 +11,7 @@ import { authApi, type ChangePasswordRequest, type User } from '../lib/api';
 import {
  ACCESS_TOKEN_KEY,
  clearStoredSession,
+ onSessionStored,
  readStoredSession,
  storeSession,
 } from '../lib/auth-session';
@@ -57,7 +58,17 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
  if (isProtectedPath(window.location.pathname)) window.location.replace('/');
  };
  window.addEventListener('storage', onStorage);
- return () => window.removeEventListener('storage', onStorage);
+ // This tab's own rotation (the API client's refresh) fires no storage event. Without this
+ // the context keeps the old token, and readers that compare it with storage (the business
+ // mode query) take the rotation for a different account.
+ const stopSessionStored = onSessionStored(() => {
+ const { accessToken } = readStoredSession();
+ if (accessToken) setToken(accessToken);
+ });
+ return () => {
+ window.removeEventListener('storage', onStorage);
+ stopSessionStored();
+ };
  }, []);
 
  // Check for existing token on mount

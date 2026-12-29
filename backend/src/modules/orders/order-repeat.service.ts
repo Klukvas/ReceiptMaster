@@ -13,7 +13,6 @@ import { RepeatOrderDto, RepeatOrderResponse } from "./dto/repeat-order.dto";
 import { Order } from "./entities/order.entity";
 import {
   buildRepeatPayload,
-  neededPerProduct,
   previousMonthPeriod,
   stockShortfalls,
 } from "./order-repeat";
@@ -67,7 +66,10 @@ export class OrderRepeatService {
     );
 
     const order = outcome.data as Order;
-    if (!outcome.replayed) {
+    if (outcome.replayed) {
+      // A repeat cached before the migration contains only historical goods.
+      for (const item of order.items ?? []) item.kind ??= "goods";
+    } else {
       await this.cacheService.delByPattern(dashboardCachePattern(user.id));
       if (dto.confirm) {
         await this.ordersService.autoGenerateReceipts([order.id], user);
@@ -137,9 +139,11 @@ export class OrderRepeatService {
     source: Order,
     userId: string,
   ): Promise<void> {
-    const productIds = [...neededPerProduct(source.items).keys()];
-    // No lines: nothing to top up, and create() refuses the empty order itself.
-    if (!productIds.length) return;
+    const goods = source.items.filter((item) => item.kind === "goods");
+    if (!goods.length) return;
+    // Lock the entire mixed order in the same id order as create. Locking
+    // goods first and services later could deadlock against a concurrent edit.
+    const productIds = source.items.map((item) => item.product_id);
     await this.subscriptionService.assertCanCreateOrderInTx(manager, userId);
     const products = await manager.find(Product, {
       where: { id: In(productIds), user_id: userId },
@@ -147,10 +151,11 @@ export class OrderRepeatService {
       lock: { mode: "pessimistic_write" },
     });
 
-    for (const shortfall of stockShortfalls(source.items, products)) {
+    const stock = products.filter((product) => product.kind === "goods");
+    for (const shortfall of stockShortfalls(goods, stock)) {
       await manager.increment(
         Product,
-        { id: shortfall.productId, user_id: userId },
+        { id: shortfall.productId, user_id: userId, kind: "goods" },
         "quantity",
         shortfall.missing,
       );

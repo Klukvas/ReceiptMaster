@@ -2,6 +2,7 @@ import { type ReactNode, useEffect, useRef, useState } from "react";
 import { Link, useLocation } from "react-router-dom";
 import { Menu, LogOut } from "lucide-react";
 import { clsx } from "clsx";
+import { useProfileMatchesSession } from "../../hooks/useBusinessMode";
 import { useAuth } from "../../hooks/useAuth";
 import { useTranslation } from "../../hooks/useTranslation";
 import { useSubscriptionRefreshOnReturn } from "../../hooks/useSubscriptionRefresh";
@@ -65,7 +66,10 @@ const focusMainAfterNavigation = (main: HTMLElement | null) => {
   focusMain(main);
 };
 
-export const Layout = ({ children }: LayoutProps) => {
+export const Layout = (props: LayoutProps) =>
+  useProfileMatchesSession() ? <SignedInLayout {...props} /> : null;
+
+const SignedInLayout = ({ children }: LayoutProps) => {
   const { user, logout } = useAuth();
   const { t } = useTranslation();
   const [sidebarOpen, setSidebarOpen] = useState(false);

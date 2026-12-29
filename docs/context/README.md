@@ -1,6 +1,6 @@
 # ReceiptMaster — Agent Context
 
-**Last Updated:** 2026-12-24
+**Last Updated:** 2026-12-28
 
 Start here. This folder is the engineering context set for **AI coding agents** working on
 ReceiptMaster. Read the one or two documents relevant to your task (routing table below) — you
@@ -37,7 +37,7 @@ Multi-tenancy is enforced by `user_id` scoping **plus** post-auth tenant context
 |---|---|
 | A backend module, guard, interceptor, job, auth, tenancy, "how do we do X in Nest" | [**backend-patterns.md**](./backend-patterns.md) |
 | A domain flow — orders, receipt/PDF generation, billing, subscriptions, notifications | [**business-logic.md**](./business-logic.md) |
-| Calling / changing an HTTP endpoint (all 125 HTTP operations, 124 on 95 paths in the OpenAPI contract, request/response shapes, webhooks) | [**api-reference.md**](./api-reference.md) |
+| Calling / changing an HTTP endpoint (all 126 HTTP operations, 125 on 96 paths in the OpenAPI contract, request/response shapes, webhooks) | [**api-reference.md**](./api-reference.md) |
 | Sentry initialization, unexpected 5xx capture, EU DSNs and event filtering | [Sentry error reporting](./backend-patterns.md#sentry-error-reporting) |
 | `GET /api/v1/public-config`, browser settings and caching | [Public runtime configuration](./backend-patterns.md#public-runtime-configuration) |
 | Integration env variables, release overrides, attribution activation and rotation | [Integration environment variables](./backend-patterns.md#integration-environment-variables) |
@@ -47,6 +47,7 @@ Multi-tenancy is enforced by `user_id` scoping **plus** post-auth tenant context
 | Lifecycle emails (`email/lifecycle/`: trial-ending and failed-payment scan, dormant), `/email/preferences`, `/email/unsubscribe` and the `/unsubscribe` page | [backend-patterns.md](./backend-patterns.md#lifecycle-emails-emaillifecycle), [business-logic.md](./business-logic.md) (user management), [API](./api-reference.md#unsubscribe-from-trial-reminders), [frontend.md](./frontend.md) (`/unsubscribe`) |
 | Google sign-in (dormant: `users/google/`, PKCE, binding cookie, linking rule, `AddGoogleSignIn1794600000000`, `/auth/google/done`, Profile "Connect Google") | [API](./api-reference.md#sign-in-with-google), [business-logic.md](./business-logic.md) (user management), [migration and rollback](./backend-patterns.md#google-sign-in-migration-deploy-lists-and-rollback), [frontend.md](./frontend.md) (AuthContext, `/auth/google/done`) |
 | Consent banner, Meta Pixel / Google tag (dormant), `trackSignUp`, `navigateAfterAuth`, attribution waiting for consent | [frontend.md](./frontend.md#consent-banner-and-ad-pixels-shipped-dormant), [Integration environment variables](./backend-patterns.md#integration-environment-variables) |
+| Services vs goods (`products.kind`, `order_items.kind`, no stock/returns/auto-waybill for services, SWIFT and per-line units on invoices), business mode (`PUT /settings/business-mode`, `useBusinessMode`), service onboarding wizard, Services/Clients navigation, `AddServiceProducts1794700000000` | [business-logic.md](./business-logic.md) ("Goods and services", §6 Products, §9 invariants), [frontend.md](./frontend.md#business-mode-and-service-first-ui), [API](./api-reference.md#update-business-mode), [deploy/rollback](./backend-patterns.md#service-products-migration-deploy-lists-and-rollback) |
 | NBU payment QR on UAH invoices (`receipts/payment-qr.ts`) | [business-logic.md](./business-logic.md) ("NBU payment QR on invoices") |
 | Repeat an order for a month (`POST /orders/:id/repeat`, then invoice and act) | [business-logic.md](./business-logic.md#repeat-order-повторити-за-місяць), [API](./api-reference.md#repeat-order), [frontend.md](./frontend.md#orders-repeat-for-a-month) |
 | `/uk/it-fop` landing for IT sole proprietors (prerendered, Ukrainian only) | [frontend.md](./frontend.md) ("Prerendered pages") |

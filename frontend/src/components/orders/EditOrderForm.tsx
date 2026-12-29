@@ -1,3 +1,4 @@
+import { useCatalogMode } from "../products/useCatalogMode";
 import { useState } from "react";
 import toast from "react-hot-toast";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
@@ -9,9 +10,10 @@ import { Input } from "../ui/Input";
 import { Modal } from "../ui/Modal";
 import { OrderRecipientSelect, OrderProductSelect } from "./OrderEntitySelect";
 import { useOrderProducts } from "../../hooks/useOrderOptions";
-import { parseApiError } from "../../lib/api-errors";
+import { httpStatusOf, parseApiError } from "../../lib/api-errors";
 import { useTranslation } from "../../hooks/useTranslation";
 import { issuedQuoteOf } from "../../lib/document-types";
+import { CatalogModeAlert } from "./OrderLineItem";
 
 interface EditOrderFormProps {
   order: Order;
@@ -25,8 +27,10 @@ interface OrderItem {
 }
 
 export const EditOrderForm = ({ order, onClose }: EditOrderFormProps) => {
+  const services = useCatalogMode() === "service";
   const { t } = useTranslation();
   const [recipientId, setRecipientId] = useState(order.recipient_id);
+  const [retryRecipient, setRetryRecipient] = useState(false);
   const [items, setItems] = useState<OrderItem[]>(
     order.items.map((item) => ({
       productId: item.product_id,
@@ -71,7 +75,12 @@ export const EditOrderForm = ({ order, onClose }: EditOrderFormProps) => {
         });
       onClose();
     },
-    onError: (error: unknown) => setBackendError(parseApiError(error).message),
+    onError: (error: unknown, { data }) => {
+      const status = httpStatusOf(error);
+      if (data.recipientId && (!status || status === 408 || status >= 500))
+        setRetryRecipient(true);
+      setBackendError(parseApiError(error).message);
+    },
   });
 
   const addItem = () => {
@@ -109,7 +118,7 @@ export const EditOrderForm = ({ order, onClose }: EditOrderFormProps) => {
 
     const validItems = items.filter((item) => item.productId && item.qty > 0);
     if (validItems.length === 0) {
-      setBackendError(t("orders.addAtLeastOneProduct"));
+      setBackendError(services ? t("services.add", { defaultValue: "Add service" }) : t("orders.addAtLeastOneProduct"));
       return;
     }
 
@@ -117,7 +126,9 @@ export const EditOrderForm = ({ order, onClose }: EditOrderFormProps) => {
       id: order.id,
       data: {
         recipientId:
-          recipientId !== order.recipient_id ? recipientId : undefined,
+          retryRecipient || recipientId !== order.recipient_id
+            ? recipientId
+            : undefined,
         items: validItems,
       },
     });
@@ -180,12 +191,23 @@ export const EditOrderForm = ({ order, onClose }: EditOrderFormProps) => {
           <div>
             <div className="flex items-center justify-between mb-2">
               <label className="block text-sm font-medium text-content-secondary">
-                {t("orders.products")}
+                {productOptions.mode === "service"
+                  ? t("services.title", { defaultValue: "Services" })
+                  : productOptions.mode === "goods"
+                    ? t("orders.products")
+                    : t("orders.items")}
               </label>
               <Button type="button" size="sm" onClick={addItem}>
                 {t("common.add")}
               </Button>
             </div>
+
+            {productOptions.modeFailed && (
+              <CatalogModeAlert
+                onRetry={productOptions.retryMode}
+                retrying={productOptions.modeRetrying}
+              />
+            )}
 
             <div className="space-y-3">
               {items.map((item, index) => (

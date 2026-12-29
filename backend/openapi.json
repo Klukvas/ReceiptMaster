@@ -89,7 +89,8 @@
     "/products": {
       "post": {
         "operationId": "ProductsController_create",
-        "summary": "Создать товар",
+        "summary": "Create goods or a service",
+        "description": "Defaults to goods, which require quantity and purchase_price_cents. Services use UAH, ignore both stock fields and reject supplier_id.",
         "parameters": [
           {
             "name": "Idempotency-Key",
@@ -239,6 +240,18 @@
               "enum": [
                 "ASC",
                 "DESC"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "name": "kind",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "enum": [
+                "goods",
+                "service"
               ],
               "type": "string"
             }
@@ -435,7 +448,7 @@
             }
           },
           "400": {
-            "description": "quantity sent without expectedQuantity or vice versa (VALIDATION_ERROR), or an invalid body",
+            "description": "Immutable kind, stock/cost/supplier fields on a service, missing quantity precondition or invalid body",
             "content": {
               "application/json": {
                 "schema": {
@@ -3796,7 +3809,38 @@
         "parameters": [],
         "responses": {
           "200": {
-            "description": ""
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data"
+                  ],
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "completed": {
+                          "type": "boolean"
+                        },
+                        "businessMode": {
+                          "type": "string",
+                          "enum": [
+                            "goods",
+                            "service"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "completed",
+                        "businessMode"
+                      ]
+                    }
+                  }
+                }
+              }
+            }
           }
         },
         "tags": [
@@ -3813,9 +3857,158 @@
       "post": {
         "operationId": "SettingsController_completeOnboarding",
         "parameters": [],
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "businessMode": {
+                    "type": "string",
+                    "enum": [
+                      "goods",
+                      "service"
+                    ]
+                  }
+                },
+                "additionalProperties": false
+              }
+            }
+          }
+        },
         "responses": {
           "201": {
-            "description": ""
+            "description": "Onboarding marked complete",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data"
+                  ],
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "required": [
+                        "completed"
+                      ],
+                      "properties": {
+                        "completed": {
+                          "type": "boolean",
+                          "enum": [
+                            true
+                          ]
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid business mode",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limited",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "settings"
+        ],
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/settings/business-mode": {
+      "put": {
+        "operationId": "SettingsController_updateBusinessMode",
+        "summary": "Change the catalog and navigation preference",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "businessMode": {
+                    "type": "string",
+                    "enum": [
+                      "goods",
+                      "service"
+                    ]
+                  }
+                },
+                "required": [
+                  "businessMode"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "businessMode": {
+                      "type": "string",
+                      "enum": [
+                        "goods",
+                        "service"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "businessMode"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid business mode",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limited",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
           }
         },
         "tags": [
@@ -6198,6 +6391,14 @@
       "CreateProductDto": {
         "type": "object",
         "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "goods",
+              "service"
+            ],
+            "default": "goods"
+          },
           "name": {
             "type": "string",
             "description": "Название товара",
@@ -6205,7 +6406,7 @@
           },
           "purchase_price_cents": {
             "type": "number",
-            "description": "Цена покупки в копейках",
+            "description": "Цена покупки в копейках (только для товаров)",
             "example": 80000
           },
           "sale_price_cents": {
@@ -6215,7 +6416,7 @@
           },
           "quantity": {
             "type": "number",
-            "description": "Количество товара на складе",
+            "description": "Количество товара на складе (только для товаров)",
             "example": 50
           },
           "currency": {
@@ -6235,9 +6436,7 @@
         },
         "required": [
           "name",
-          "purchase_price_cents",
           "sale_price_cents",
-          "quantity",
           "currency"
         ]
       },
@@ -6246,6 +6445,13 @@
         "properties": {
           "id": {
             "type": "string"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "goods",
+              "service"
+            ]
           },
           "name": {
             "type": "string"
@@ -6280,6 +6486,7 @@
         },
         "required": [
           "id",
+          "kind",
           "name",
           "purchase_price_cents",
           "sale_price_cents",
@@ -6359,7 +6566,7 @@
           },
           "purchase_price_cents": {
             "type": "number",
-            "description": "Цена покупки в копейках",
+            "description": "Цена покупки в копейках (только для товаров)",
             "example": 80000
           },
           "sale_price_cents": {
@@ -6369,7 +6576,7 @@
           },
           "quantity": {
             "type": "number",
-            "description": "Количество товара на складе",
+            "description": "Количество товара на складе (только для товаров)",
             "example": 50
           },
           "currency": {
@@ -6686,6 +6893,13 @@
           "id": {
             "type": "string"
           },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "goods",
+              "service"
+            ]
+          },
           "order_id": {
             "type": "string"
           },
@@ -6716,6 +6930,7 @@
         },
         "required": [
           "id",
+          "kind",
           "order_id",
           "product_id",
           "product_name",

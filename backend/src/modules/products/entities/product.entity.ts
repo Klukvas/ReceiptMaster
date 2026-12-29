@@ -1,4 +1,5 @@
 import {
+  Check,
   Entity,
   PrimaryGeneratedColumn,
   Column,
@@ -9,6 +10,7 @@ import {
   ManyToOne,
   JoinColumn,
 } from "typeorm";
+import { PRODUCT_KINDS, ProductKind } from "../product-kind";
 import { ApiHideProperty, ApiProperty } from "@nestjs/swagger";
 import { OrderItem } from "../../orders/entities/order-item.entity";
 import { User } from "../../users/entities/user.entity";
@@ -21,10 +23,15 @@ export enum Currency {
 // Partial unique index (user_id, name) WHERE deleted_at IS NULL
 // управляется миграцией 1762500000000-AddProductSoftDelete
 @Entity("products")
+@Check("CHK_products_kind", `"kind" IN ('goods', 'service')`)
 export class Product {
   @ApiProperty()
   @PrimaryGeneratedColumn("uuid")
   id: string;
+
+  @ApiProperty({ enum: [...PRODUCT_KINDS] })
+  @Column({ type: "text", default: "goods", update: false })
+  kind: ProductKind;
 
   @ApiProperty()
   @Column({ type: "varchar", length: 255 })

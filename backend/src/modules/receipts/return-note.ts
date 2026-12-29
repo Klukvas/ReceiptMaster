@@ -47,15 +47,20 @@ export function returnedLineTotal(
   return qty === item.qty ? item.line_total_cents : item.unit_price_cents * qty;
 }
 
+type LedgerItem = Pick<ReturnableItem, "id" | "qty" | "returned_qty"> & {
+  kind?: "goods" | "service";
+};
+
 /** How many pieces of each requested line can still come back, for the lines that cannot. */
 export function findReturnShortfalls(
-  items: readonly Pick<ReturnableItem, "id" | "qty" | "returned_qty">[],
+  items: readonly LedgerItem[],
   lines: readonly ReturnLine[],
 ): ReturnShortfall[] {
   const byId = new Map(items.map((item) => [item.id, item]));
   return lines.flatMap((line) => {
     const item = byId.get(line.orderItemId);
-    const remaining = item ? item.qty - (item.returned_qty ?? 0) : 0;
+    const remaining =
+      item && item.kind !== "service" ? item.qty - (item.returned_qty ?? 0) : 0;
     return line.qty > remaining
       ? [{ orderItemId: line.orderItemId, requested: line.qty, remaining }]
       : [];
@@ -68,7 +73,7 @@ export function findReturnShortfalls(
  * number, while the transaction repeats the check atomically.
  */
 export function assertReturnable(
-  items: readonly Pick<ReturnableItem, "id" | "qty" | "returned_qty">[],
+  items: readonly LedgerItem[],
   lines: readonly ReturnLine[],
 ): void {
   const known = new Set(items.map((item) => item.id));
