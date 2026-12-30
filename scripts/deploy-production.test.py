@@ -5,6 +5,7 @@ import io
 import json
 import os
 import pathlib
+import re
 import sys
 import tempfile
 import time
@@ -27,6 +28,18 @@ TRIAL_MIGRATION = 'AddStartTrial1794400000000'
 EMAIL_PREFERENCES_MIGRATION = 'AddEmailPreferences1794500000000'
 GOOGLE_SIGN_IN_MIGRATION = 'AddGoogleSignIn1794600000000'
 SERVICE_MIGRATION = 'AddServiceProducts1794700000000'
+CREEM_ADJUSTMENTS_MIGRATION = 'AddCreemAdjustments1794800000000'
+MIGRATIONS_DIR = pathlib.Path(__file__).resolve().parent.parent / 'backend' / 'src' / 'config' / 'migrations'
+
+def source_migration_names():
+    # TypeORM records m.name || m.constructor.name; mirror that for every migration file.
+    names = []
+    for path in sorted(MIGRATIONS_DIR.glob('*.ts')):
+        text = path.read_text()
+        explicit = re.search(r'^\s*name\s*=\s*["\']([A-Za-z][A-Za-z0-9_]*)["\']', text, re.M)
+        declared = re.search(r'export\s+class\s+([A-Za-z][A-Za-z0-9_]*)', text)
+        names.append(explicit.group(1) if explicit else declared.group(1))
+    return names
 INTEGRATION_MARKERS = {
     'SENTRY_DSN': 'test-private-dsn-701', 'SENTRY_FRONTEND_DSN': 'test-public-dsn-702',
     'CF_BEACON_TOKEN': 'test-beacon-703', 'ATTRIBUTION_ENABLED': 'test-attribution-704',
@@ -166,6 +179,27 @@ class ReleasePrecheckTests(unittest.TestCase):
             with self.subTest(pending=pending):
                 self.history = [name for name in known if name not in pending]
                 self.assertEqual(self.check()[9], self.history)
+    def test_creem_adjustments_allowlists_and_release_history(self):
+        expected = self.ns['EXPECTED_MIGRATIONS']
+        known = self.ns['KNOWN_MIGRATIONS']
+        self.assertEqual(expected[expected.index(SERVICE_MIGRATION) + 1], CREEM_ADJUSTMENTS_MIGRATION)
+        self.assertEqual(expected.count(CREEM_ADJUSTMENTS_MIGRATION), 1)
+        self.assertEqual(known.count(CREEM_ADJUSTMENTS_MIGRATION), 1)
+        self.assertEqual(known, sorted(known))
+        for pending in ([], [CREEM_ADJUSTMENTS_MIGRATION], [SERVICE_MIGRATION, CREEM_ADJUSTMENTS_MIGRATION]):
+            with self.subTest(pending=pending):
+                self.history = [name for name in known if name not in pending]
+                self.assertEqual(self.check()[9], self.history)
+    def test_allowlists_cover_every_migration_in_the_backend(self):
+        sources = source_migration_names()
+        self.assertGreater(len(sources), 0)
+        self.assertEqual(len(sources), len(set(sources)))
+        self.assertEqual(sorted(self.ns['KNOWN_MIGRATIONS']), sorted(sources),
+                         'KNOWN_MIGRATIONS must list exactly the migrations in backend/src/config/migrations/')
+        newest = max(sources, key=lambda name: int(re.search(r'(\d+)$', name).group(1)))
+        self.assertEqual(self.ns['EXPECTED_MIGRATIONS'][-1], newest,
+                         'the newest migration must be last in EXPECTED_MIGRATIONS')
+        self.assertLessEqual(set(self.ns['EXPECTED_MIGRATIONS']), set(sources))
     def test_half_configured_google_sign_in_warns_without_values(self):
         empty = dict.fromkeys(PROBE_KEYS, '')
         pair = ('GOOGLE_OAUTH_CLIENT_ID', 'GOOGLE_OAUTH_CLIENT_SECRET')
