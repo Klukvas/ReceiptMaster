@@ -1,6 +1,6 @@
 # API Reference
 
-**Last Updated:** 2026-12-28
+**Last Updated:** 2026-12-30
 
 **Total Endpoints:** 126 HTTP operations across 22 controllers; 125 operations on 96 paths are in the OpenAPI contract (the signed Creem webhook is excluded from Swagger). This reference covers all controllers exhaustively.
 
@@ -1851,7 +1851,7 @@ their separate audit behavior.
 Errors use `ApiErrors`:
 
 - 400 `SUBSCRIPTION_ALREADY_EXISTS` while the user has a live subscription (any status but
-  `canceled`): the plan is changed with `POST /subscription/change-plan`. A free account inside
+  `canceled`), including a retained billing link after a full reversal. A free account inside
   the own trial has no subscription and checks out like any free account
 - 400 validation error for an unknown plan or a `discountCode` outside the pattern below
 - 429 `RATE_LIMITED`: more than 5 checkouts a minute for this account (`UserThrottlerGuard`)
@@ -1906,7 +1906,12 @@ replaced. Plan changes and cancellation stay inside the app (below).
 
 All three act on the user's linked Creem subscription and answer **200** with the same body as
 `GET /subscription/status`, read after the change. The row is updated from Creem's answer at
-once (`creem_event_at` untouched), so the status does not wait for the webhook.
+once (`creem_event_at` untouched), subject to the same payment reversal checks as webhooks.
+After a full reversal, an account with continuing billing returns `hasBillingSubscription: true`
+and a cancellable `billingStatus` such as `active`. Its `paidPlan` is `free` and
+`currentPeriodEnd` is null. The user can cancel billing. Plan changes and resuming billing
+require a paid plan. Scheduling cancellation leaves the plan free. Confirmed cancellation
+clears both billing links and the status.
 
 | Route | Body | Allowed `billingStatus` | What Creem is asked |
 |---|---|---|---|
@@ -2691,7 +2696,8 @@ Inbound webhook from Creem. Signature-verified.
 **Request Body:** Creem event envelope
 - `id` — Event id (`evt_...`; automatic retries keep it)
 - `eventType` — e.g. "subscription.paid", "subscription.canceled"
-- `object` — Event-specific payload (a subscription, or a checkout for `checkout.completed`)
+- `created_at` — event time in epoch milliseconds
+- `object` — a subscription, checkout, refund or dispute
 
 **Response** (200):
 ```typescript
@@ -2706,8 +2712,13 @@ Inbound webhook from Creem. Signature-verified.
 - 500 — processing failed (e.g. the database); Creem retries (30 s, 5 min, 30 min, 6 h)
 
 A signed event whose `object` has an unexpected shape is logged as an error and answered
-200: a retry would carry the same payload. An event older than the last one applied to the
-row (`created_at` against `creem_event_at`) is ignored and answered 200.
+200 because retrying would carry the same payload. The envelope time orders status updates.
+For distinct payments, provider payment dates determine which payment is newer. Manual
+resends have fresh envelope timestamps. A newer payment delivered after a later event of
+its own subscription never changes the stored status or paid plan (a canceled subscription
+stays canceled); one for another or no linked subscription applies only while its period
+runs. Refunds and disputes are processed regardless of
+event time and deduplicated by kind and provider object ID.
 
 **Rate Limiting:**
 - 60 requests/min per endpoint
@@ -2719,9 +2730,36 @@ row (`created_at` against `creem_event_at`) is ignored and answered 200.
 | `checkout.completed` (with a subscription), `subscription.active`, `subscription.paid`, `subscription.trialing` | Link the subscription to the user and set the plan from the product id |
 | `subscription.update` | Sync plan, status and period end |
 | `subscription.scheduled_cancel` | Status `scheduled_cancel`; plan kept until the period ends |
-| `subscription.canceled`, `subscription.paused` | Status `canceled` / `paused`; the hourly cron moves the user to free after `current_period_end` |
+| `subscription.canceled`, `subscription.paused` | Status `canceled` / `paused`; the hourly cron moves the user to free after `current_period_end` (a paused row already free after a refund keeps its link). Delivered before the payment that links the row, the status is stored on the free row of `metadata.userId`, without access |
 | `subscription.past_due`, `subscription.unpaid` | Status `past_due`; plan kept |
-| anything else (`subscription.expired`, `refund.created`, `dispute.created`, ...) | Logged only |
+| `refund.created` | Record successful refunds. Full reversal of the current payment immediately ends paid access. Partial refunds accumulate per transaction |
+| `dispute.created` | Record the dispute, keep access and alert the owner once |
+| anything else (including `subscription.expired`) | Logged only |
+
+The payment comes from `order.transaction` at checkout and `last_transaction.id` on
+`subscription.paid`. A reversed payment cannot grant access on replay or through a later
+status or management response without a transaction ID. A distinct newer payment can.
+An undated first payment grants silently. An undated payment blocked by an existing
+payment or reversal triggers operator review. Before a payment ID is linked, grants
+and reversals for the same subscription apply unless the transaction belongs to a
+past period. A cancellation does not prevent a full refund or confirmed dispute loss
+from ending paid access immediately. A full refund of a newer renewal ends
+access even before the renewal webhook arrives. A later checkout or payment can still link uncanceled billing
+without granting access. The own Start trial keeps its original end date.
+A reversal keeps the provider status (`paused` stays `paused`). On such a retained link a
+newer status event stores its status and event time without access (a resume restores
+`active`, a cancellation unlinks), so an older payment delivered afterwards stays ending.
+A payment sent before the row's last event, for a subscription the row is not linked to
+(for example after a refund or the hourly cron unlinked it), grants only a period that is
+still running, and only as `canceled`: the hourly cron ends it at `current_period_end`
+unless a newer event restores `active`. Each such grant raises a `creem_payment_review`
+alert.
+
+Creem sends no dispute outcome event. For a confirmed loss, run
+`node dist/modules/creem/creem-dispute-lost.cli.js <disp_id>` once in the built backend
+using the recorded provider dispute ID. Repeats are safe. A win needs no action.
+See [billing procedures](business-logic.md#3-subscription--billing-creem) for ongoing billing
+and operator alerts.
 
 **See Also:** `backend/src/modules/creem/creem.service.ts` for event handling, `creem.webhook.ts` for the signature and payload schemas.
 

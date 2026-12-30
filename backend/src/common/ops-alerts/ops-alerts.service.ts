@@ -1,11 +1,20 @@
 import { Injectable, Logger } from "@nestjs/common";
+import { isUUID } from "class-validator";
 import { ConfigService } from "@nestjs/config";
+
+const adjustmentCategories = [
+  "creem_dispute",
+  "creem_cancel_billing",
+  "creem_refund_review",
+  "creem_payment_review",
+] as const;
 
 type OpsAlert =
   | { category: "public_pdf_failed"; id?: never; plan?: never }
   | {
       // trial_cap: the id is the UTC day the global trial grant cap was reached.
       category:
+        | (typeof adjustmentCategories)[number]
         | "webhook_failed"
         | "webhook_malformed"
         | "pdf_failed"
@@ -20,6 +29,7 @@ type OpsAlert =
     };
 
 const categories = new Set<OpsAlert["category"]>([
+  ...adjustmentCategories,
   "webhook_failed",
   "webhook_malformed",
   "payment_unapplied",
@@ -61,6 +71,11 @@ export class OpsAlertsService {
   private async send(alert: OpsAlert): Promise<void> {
     const { category } = alert;
     if (!categories.has(category)) return;
+    if (
+      adjustmentCategories.some((name) => name === category) &&
+      !isUUID(alert.id)
+    )
+      return;
     const id = category === "public_pdf_failed" ? "" : cleanId(alert.id);
     const plan =
       category === "payment_unapplied" &&

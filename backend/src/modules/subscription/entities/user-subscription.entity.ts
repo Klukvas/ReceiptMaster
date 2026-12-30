@@ -50,6 +50,13 @@ export class UserSubscription {
   @Column({ type: "varchar", length: 50, nullable: true })
   creem_status: BillingStatus | null;
 
+  /** Retained after downgrade so late events cannot restore a reversed payment. */
+  @Column({ type: "varchar", length: 255, nullable: true })
+  creem_transaction_id: string | null;
+
+  @Column({ type: "timestamptz", nullable: true })
+  creem_paid_at: Date | null;
+
   /** When the provider created the last applied event; older events are ignored as replays. */
   @Column({ type: "timestamptz", nullable: true })
   creem_event_at: Date | null;

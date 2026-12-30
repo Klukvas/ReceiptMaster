@@ -18,6 +18,14 @@ import {
   isBillingStatus,
   isLiveBillingStatus,
 } from "../subscription/entities/user-subscription.entity";
+import { handleAdjustment } from "./creem-adjustments";
+import {
+  type GrantContext,
+  linkEndingStatus,
+  STATUS_BY_EVENT,
+  toDate,
+  withPaymentGuard,
+} from "./creem-payments";
 import {
   type CheckoutLink,
   CreemClient,
@@ -42,15 +50,6 @@ const ACTIVATION_EVENTS: ReadonlySet<string> = new Set([
   "subscription.trialing",
 ]);
 
-/** Events that only move the status; the plan stays until the hourly downgrade. */
-const STATUS_BY_EVENT: Readonly<Record<string, BillingStatus>> = {
-  "subscription.scheduled_cancel": "scheduled_cancel",
-  "subscription.canceled": "canceled",
-  "subscription.paused": "paused",
-  "subscription.past_due": "past_due",
-  "subscription.unpaid": "past_due",
-};
-
 /** Nothing is billed in these statuses, so the plan ends with the paid period. */
 const UNPAID_STATUSES: readonly BillingStatus[] = ["canceled", "paused"];
 
@@ -74,14 +73,6 @@ const CONSUME_TRIAL = () => `COALESCE("trial_ends_at", now())`;
 
 /** A subscription row that is linked to a Creem subscription. */
 type LinkedSubscription = UserSubscription & { creem_subscription_id: string };
-
-interface EventContext {
-  eventType: string;
-  /** When Creem created the event; null when the envelope carries no timestamp. */
-  eventAt: Date | null;
-}
-
-type WebhookAlertContext = EventContext & { localSubscriptionId?: string };
 
 @Injectable()
 export class CreemService {
@@ -165,7 +156,7 @@ export class CreemService {
     // A second checkout next to a live subscription would bill the user twice.
     if (
       existing?.creem_subscription_id &&
-      isLiveBillingStatus(existing.creem_status)
+      existing.creem_status !== "canceled"
     ) {
       throw ApiErrors.SUBSCRIPTION_ALREADY_EXISTS();
     }
@@ -226,7 +217,11 @@ export class CreemService {
   /** The plan stays until the paid period ends; the hourly downgrade moves it to free then. */
   async cancelSubscription(userId: string): Promise<void> {
     this.assertCreemConfigured();
-    const subscription = await this.requireLinked(userId, CANCELLABLE_STATUSES);
+    const subscription = await this.requireLinked(
+      userId,
+      CANCELLABLE_STATUSES,
+      true,
+    );
     const updated = await this.creemClient.cancelSubscriptionAtPeriodEnd(
       subscription.creem_subscription_id,
     );
@@ -246,6 +241,7 @@ export class CreemService {
   private async requireLinked(
     userId: string,
     allowedStatuses: readonly BillingStatus[],
+    allowReversed = false,
   ): Promise<LinkedSubscription> {
     const subscription = await this.subscriptionRepo.findOne({
       where: { user_id: userId },
@@ -253,7 +249,9 @@ export class CreemService {
     if (!subscription || !isLinked(subscription)) {
       throw ApiErrors.SUBSCRIPTION_NOT_FOUND();
     }
+    // A retained billing link can be canceled, but cannot be upgraded or resumed.
     if (
+      (subscription.plan === "free" && !allowReversed) ||
       !subscription.creem_status ||
       !allowedStatuses.includes(subscription.creem_status)
     ) {
@@ -271,11 +269,11 @@ export class CreemService {
     subscription: UserSubscription,
     data: CreemSubscription,
   ): Promise<void> {
-    await this.applyUpdate(
-      { eventType: action, eventAt: null },
-      subscription,
+    await this.syncSubscription(
+      { eventType: action, eventAt: null, alerts: this.alerts },
       data,
-      this.stateFrom(subscription, data),
+      undefined,
+      subscription.id,
     );
   }
 
@@ -321,7 +319,8 @@ export class CreemService {
     this.assertBillingEnabled();
     this.logger.log(`Processing webhook event: ${event.eventType} ${event.id}`);
 
-    const context: WebhookAlertContext = {
+    const context: GrantContext = {
+      alerts: this.alerts,
       eventType: event.eventType,
       eventAt: event.created_at ? new Date(event.created_at) : null,
     };
@@ -343,11 +342,16 @@ export class CreemService {
 
   private async dispatch(
     event: CreemEvent,
-    context: EventContext,
+    context: GrantContext,
   ): Promise<void> {
     const status = STATUS_BY_EVENT[event.eventType];
 
-    if (event.eventType === "checkout.completed") {
+    if (
+      event.eventType === "refund.created" ||
+      event.eventType === "dispute.created"
+    ) {
+      await handleAdjustment(this.subscriptionRepo.manager, event, this.alerts);
+    } else if (event.eventType === "checkout.completed") {
       await this.handleCheckoutCompleted(context, event.object);
     } else if (ACTIVATION_EVENTS.has(event.eventType)) {
       await this.activateSubscription(
@@ -361,7 +365,7 @@ export class CreemService {
         parseCreemSubscription(event.object),
       );
     } else if (status) {
-      await this.setStatus(
+      await this.syncStatus(
         context,
         parseCreemSubscription(event.object),
         status,
@@ -373,7 +377,7 @@ export class CreemService {
 
   /** One-time purchases carry no subscription and grant nothing here. */
   private async handleCheckoutCompleted(
-    context: EventContext,
+    context: GrantContext,
     payload: unknown,
   ): Promise<void> {
     const checkout = parseCreemCheckout(payload);
@@ -383,8 +387,18 @@ export class CreemService {
       context,
       {
         ...checkout.subscription,
+        ...(checkout.order?.transaction && {
+          last_transaction: {
+            id: checkout.order.transaction,
+            status: "paid",
+            created_at: toDate(checkout.order.created_at)?.getTime(),
+          },
+        }),
         product: checkout.subscription.product ?? checkout.product,
-        customer: checkout.subscription.customer ?? checkout.customer,
+        customer:
+          checkout.subscription.customer ??
+          checkout.customer ??
+          checkout.order?.customer,
       },
       [checkout.metadata],
     );
@@ -395,7 +409,7 @@ export class CreemService {
    * arrive without metadata, so an already linked subscription is matched by its id.
    */
   private async activateSubscription(
-    context: WebhookAlertContext,
+    context: GrantContext,
     data: CreemSubscription,
     fallbackMetadata: readonly (Record<string, unknown> | null | undefined)[],
   ): Promise<void> {
@@ -410,23 +424,42 @@ export class CreemService {
     }
 
     const userId = findUserId([data.metadata, ...fallbackMetadata]);
-    const subscription = await this.subscriptionRepo.findOne({
-      where: userId ? { user_id: userId } : { creem_subscription_id: data.id },
-    });
-    if (!subscription) {
-      this.logger.error(
-        `${context.eventType}: no subscription row for userId=${userId} subscription=${data.id}. Payment recorded in Creem but NOT applied locally.`,
-      );
-      notifyOps(this.alerts, {
-        category: "payment_unapplied",
-        id: "webhook",
-        plan,
-      });
-      return;
-    }
-    context.localSubscriptionId = subscription.id;
-    if (this.isStale(context, subscription, data.id)) return;
+    await withPaymentGuard(
+      this.subscriptionRepo,
+      context,
+      data,
+      userId ? { user_id: userId } : { creem_subscription_id: data.id },
+      async (repo, subscription, pointer) => {
+        const changes = this.activationChanges(
+          subscription,
+          context,
+          data,
+          plan,
+        );
+        await repo.update({ id: subscription.id }, { ...changes, ...pointer });
+        this.logger.log(
+          `${context.eventType}: subscription ${data.id} ${changes.creem_status}, plan=${changes.plan}`,
+        );
+      },
+      () => {
+        this.logger.error(
+          `${context.eventType}: no local subscription row for payment`,
+        );
+        notifyOps(this.alerts, {
+          category: "payment_unapplied",
+          id: "webhook",
+          plan,
+        });
+      },
+    );
+  }
 
+  private activationChanges(
+    subscription: UserSubscription,
+    context: GrantContext,
+    data: CreemSubscription,
+    plan: PaidPlan,
+  ) {
     const isSameSubscription = subscription.creem_subscription_id === data.id;
     if (
       !isSameSubscription &&
@@ -438,127 +471,99 @@ export class CreemService {
       );
     }
 
-    await this.subscriptionRepo.update(
-      { id: subscription.id },
-      {
-        creem_customer_id:
-          referenceId(data.customer) ??
-          (isSameSubscription ? subscription.creem_customer_id : null),
-        creem_subscription_id: data.id,
-        creem_status: data.status === "trialing" ? "trialing" : "active",
-        plan,
-        // A renewal without a date must not erase the one a later cancel relies on.
-        current_period_end:
-          toDate(data.current_period_end_date) ??
-          (isSameSubscription ? subscription.current_period_end : null),
-        creem_event_at: context.eventAt ?? subscription.creem_event_at,
-        // Sticky: a paid account has used up its trial, even after the downgrade to free.
-        trial_ends_at: CONSUME_TRIAL,
-      },
-    );
-
-    this.logger.log(
-      `${context.eventType}: subscription ${data.id} active, plan=${plan}`,
-    );
-  }
-
-  private async syncSubscription(
-    context: EventContext,
-    data: CreemSubscription,
-  ): Promise<void> {
-    const subscription = await this.findBySubscriptionId(context, data.id);
-    if (!subscription) return;
-
-    await this.applyUpdate(
-      context,
-      subscription,
-      data,
-      this.stateFrom(subscription, data),
-    );
-  }
-
-  /** The plan stays until the hourly downgrade: access runs to the end of the paid period. */
-  private async setStatus(
-    context: EventContext,
-    data: CreemSubscription,
-    status: BillingStatus,
-  ): Promise<void> {
-    const subscription = await this.findBySubscriptionId(context, data.id);
-    if (!subscription) return;
-
-    await this.applyUpdate(context, subscription, data, {
+    const status: BillingStatus =
+      data.status === "trialing" ? "trialing" : "active";
+    return {
+      // An activation can precede the new subscription's first paid event.
+      ...(!isSameSubscription &&
+        subscription.creem_transaction_id && {
+          creem_transaction_id: null,
+        }),
+      creem_customer_id:
+        referenceId(data.customer) ??
+        (isSameSubscription ? subscription.creem_customer_id : null),
+      creem_subscription_id: data.id,
       creem_status: status,
-    });
-  }
-
-  private async applyUpdate(
-    context: EventContext,
-    subscription: UserSubscription,
-    data: CreemSubscription,
-    changes: Pick<UserSubscription, "creem_status"> &
-      Partial<Pick<UserSubscription, "plan">>,
-  ): Promise<void> {
-    await this.subscriptionRepo.update(
-      { id: subscription.id },
-      {
-        ...changes,
-        current_period_end:
-          toDate(data.current_period_end_date) ??
-          subscription.current_period_end,
-        creem_event_at: context.eventAt ?? subscription.creem_event_at,
-      },
-    );
-
-    this.logger.log(
-      `${context.eventType}: user ${subscription.user_id} is now ${changes.creem_status}`,
-    );
-  }
-
-  private async findBySubscriptionId(
-    context: WebhookAlertContext,
-    subscriptionId: string,
-  ): Promise<UserSubscription | null> {
-    const subscription = await this.subscriptionRepo.findOne({
-      where: { creem_subscription_id: subscriptionId },
-    });
-    if (!subscription) {
-      this.logger.warn(
-        `${context.eventType}: no subscription found for ${subscriptionId}`,
-      );
-      return null;
-    }
-    context.localSubscriptionId = subscription.id;
-    return this.isStale(context, subscription, subscriptionId)
-      ? null
-      : subscription;
+      plan,
+      ...(context.late && lateKept(subscription)),
+      // The hourly downgrade ends it with the period unless a fresh event says "active".
+      ...(context.lateUnlinked && { creem_status: "canceled" as const }),
+      // A renewal without a date must not erase the one a later cancel relies on.
+      current_period_end:
+        toDate(data.current_period_end_date) ??
+        (isSameSubscription ? subscription.current_period_end : null),
+      creem_event_at: context.eventAt ?? subscription.creem_event_at,
+      // Sticky: a paid account has used up its trial, even after the downgrade to free.
+      trial_ends_at: CONSUME_TRIAL,
+    };
   }
 
   /**
-   * Creem retries a failed delivery for hours, so an event can arrive after newer ones:
-   * a retried payment after the cancellation, or an old subscription's event after a new
-   * purchase. Applying it would undo the newer state.
+   * A pause or cancellation delivered before the payment that links the row is kept on the
+   * user's free row, so the payments delivered after it stay ending.
    */
-  private isStale(
-    context: EventContext,
-    subscription: UserSubscription,
-    subscriptionId: string,
-  ): boolean {
-    const isOlder =
-      context.eventAt !== null &&
-      subscription.creem_event_at !== null &&
-      context.eventAt < subscription.creem_event_at;
-    if (isOlder) {
-      this.logger.warn(
-        `${context.eventType}: ignored for ${subscriptionId}, a newer event was already applied`,
+  private async syncStatus(
+    context: GrantContext,
+    data: CreemSubscription,
+    status: BillingStatus,
+  ): Promise<void> {
+    const found = await this.syncSubscription(context, data, status);
+    const userId = findUserId([data.metadata]);
+    if (!found && userId && UNPAID_STATUSES.includes(status))
+      await linkEndingStatus(
+        this.subscriptionRepo,
+        context,
+        data,
+        status,
+        userId,
       );
-    }
-    return isOlder;
+  }
+
+  /** Resolves false when no row is linked to the subscription. */
+  private async syncSubscription(
+    context: GrantContext,
+    data: CreemSubscription,
+    status?: BillingStatus,
+    localId?: string,
+  ): Promise<boolean> {
+    let found = true;
+    await withPaymentGuard(
+      this.subscriptionRepo,
+      context,
+      data,
+      { creem_subscription_id: data.id, ...(localId && { id: localId }) },
+      async (repo, row, pointer) => {
+        const changes = status
+          ? { creem_status: status }
+          : this.stateFrom(row, data);
+        await repo.update(
+          { id: row.id },
+          {
+            ...changes,
+            ...(context.late && lateKept(row)),
+            ...pointer,
+            current_period_end:
+              toDate(data.current_period_end_date) ?? row.current_period_end,
+            creem_event_at: context.eventAt ?? row.creem_event_at,
+          },
+        );
+      },
+      () => {
+        found = false;
+        this.logger.warn(
+          `${context.eventType}: no subscription found for ${data.id}`,
+        );
+      },
+    );
+    return found;
   }
 
   /**
    * Cron: every hour, move subscriptions that are no longer billed to free once the paid
    * period is over (one bulk UPDATE). Without a known period end there is nothing left to
-   * honour. `creem_event_at` is kept so a late replay cannot restore the plan.
+   * honour. `creem_event_at` is kept so a late replay cannot restore the plan. A paused
+   * row that is already free (a reversed payment) keeps its link: the subscription can
+   * still resume in Creem, so a second checkout must stay blocked.
    */
   @Cron("0 * * * *")
   async downgradeCanceledSubscriptions(): Promise<void> {
@@ -574,6 +579,7 @@ export class CreemService {
         current_period_end: null,
       })
       .where("creem_status IN (:...statuses)", { statuses: UNPAID_STATUSES })
+      .andWhere("(creem_status = 'canceled' OR plan <> 'free')")
       .andWhere("(current_period_end IS NULL OR current_period_end < :now)", {
         now: new Date(),
       })
@@ -598,14 +604,21 @@ function findUserId(
   return null;
 }
 
+/**
+ * A late payment of the same subscription moves only the payment fields: a canceled or
+ * paused row stays ending, and a paid plan is not swapped. A free row still gets the plan.
+ */
+function lateKept(
+  row: UserSubscription,
+): Partial<Pick<UserSubscription, "creem_status" | "plan">> {
+  return {
+    ...(row.creem_status && { creem_status: row.creem_status }),
+    ...(row.plan !== "free" && { plan: row.plan }),
+  };
+}
+
 function isLinked(
   subscription: UserSubscription,
 ): subscription is LinkedSubscription {
   return Boolean(subscription.creem_subscription_id);
-}
-
-function toDate(value: string | null | undefined): Date | null {
-  if (!value) return null;
-  const date = new Date(value);
-  return Number.isNaN(date.getTime()) ? null : date;
 }
