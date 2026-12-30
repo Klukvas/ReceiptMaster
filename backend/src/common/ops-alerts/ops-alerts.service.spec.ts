@@ -56,6 +56,23 @@ describe("OpsAlertsService", () => {
     );
   });
 
+  it.each([
+    "creem_dispute",
+    "creem_refund_review",
+    "creem_payment_review",
+    "creem_cancel_billing",
+  ] as const)("sends only local UUIDs for %s", (category) => {
+    const service = setup();
+    const id = "8631d263-2b15-438e-ba6b-7607f5aeba35";
+    service.notify({ category, id: "disp_provider" });
+    service.notify({ category, id: "buyer@example.test" });
+    service.notify({ category, id });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(JSON.parse(String(fetchMock.mock.calls[0][1]?.body)).text).toBe(
+      `${category} ${id}`,
+    );
+  });
+
   it("preserves the webhook fallback when the local row is unknown", () => {
     setup().notify({ category: "webhook_failed", id: "webhook" });
     expect(JSON.parse(String(fetchMock.mock.calls[0][1]?.body)).text).toBe(

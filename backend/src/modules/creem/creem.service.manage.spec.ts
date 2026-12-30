@@ -39,7 +39,14 @@ function setup(
     CREEM_BUSINESS_PRODUCT_ID: BUSINESS_PRODUCT,
     ...config,
   };
+  const manager = {
+    getRepository: () => repository,
+    query: jest.fn().mockResolvedValue([]),
+    transaction: jest.fn((work) => work(manager)),
+  };
   const repository = {
+    manager,
+    findOneBy: jest.fn().mockResolvedValue(null),
     findOne: jest.fn().mockResolvedValue(stored),
     update: jest.fn().mockResolvedValue({ affected: 1 }),
   };
@@ -228,4 +235,72 @@ describe("CreemService resume", () => {
     });
     expect(client.resumeSubscription).not.toHaveBeenCalled();
   });
+});
+
+describe("management responses after a reversal", () => {
+  const reversed = linked({
+    plan: "free",
+    creem_status: "active",
+    creem_transaction_id: "tran_first",
+    current_period_end: null,
+  });
+
+  it("lets the user cancel retained billing and blocks another checkout", async () => {
+    const { service, client, repository } = setup(reversed);
+    repository.manager.query.mockResolvedValue([
+      { transactionId: "tran_first" },
+    ]);
+    await expect(
+      service.createCheckout(USER_ID, "user@example.test", "pro"),
+    ).rejects.toMatchObject({ errorCode: "SUBSCRIPTION_ALREADY_EXISTS" });
+    await service.cancelSubscription(USER_ID);
+    expect(client.cancelSubscriptionAtPeriodEnd).toHaveBeenCalledWith("sub_1");
+    expect(repository.update).toHaveBeenCalledWith("row-1", {
+      creem_status: "scheduled_cancel",
+    });
+  });
+
+  it("does not allow a retained link to start an upgrade or resume billing", async () => {
+    const { service, client } = setup(reversed);
+    await expect(service.changePlan(USER_ID, "business")).rejects.toMatchObject(
+      {
+        errorCode: "SUBSCRIPTION_STATE_CONFLICT",
+      },
+    );
+    expect(client.changeSubscriptionProduct).not.toHaveBeenCalled();
+    const scheduled = setup({ ...reversed, creem_status: "scheduled_cancel" });
+    await expect(
+      scheduled.service.resumeSubscription(USER_ID),
+    ).rejects.toMatchObject({
+      errorCode: "SUBSCRIPTION_STATE_CONFLICT",
+    });
+    expect(scheduled.client.resumeSubscription).not.toHaveBeenCalled();
+  });
+
+  it.each(["change", "cancel", "resume"])(
+    "re-reads after a racing %s response",
+    async (action) => {
+      const { service, repository } = setup(reversed);
+      repository.findOne.mockResolvedValueOnce(
+        linked({
+          creem_status: action === "resume" ? "scheduled_cancel" : "active",
+        }),
+      );
+      repository.manager.query.mockResolvedValue([
+        { transactionId: "tran_first" },
+      ]);
+      if (action === "change") await service.changePlan(USER_ID, "business");
+      if (action === "cancel") await service.cancelSubscription(USER_ID);
+      if (action === "resume") await service.resumeSubscription(USER_ID);
+      expect(repository.findOne).toHaveBeenLastCalledWith({
+        lock: { mode: "pessimistic_write" },
+        where: { id: "row-1", creem_subscription_id: "sub_1" },
+      });
+      if (action === "cancel") {
+        expect(repository.update).toHaveBeenCalledWith("row-1", {
+          creem_status: "scheduled_cancel",
+        });
+      } else expect(repository.update).not.toHaveBeenCalled();
+    },
+  );
 });

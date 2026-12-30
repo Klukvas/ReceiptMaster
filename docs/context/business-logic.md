@@ -1,6 +1,6 @@
 # Business Logic & Domain Model
 
-**Last Updated:** 2026-12-28
+**Last Updated:** 2026-12-30
 
 This document describes the core business flows, entities, and rules that govern ReceiptMaster.
 
@@ -534,25 +534,116 @@ dedupe it against the refused attempt; webhooks link the account by `metadata.us
      by the already linked `creem_subscription_id`. An unknown product grants nothing.
      `checkout.completed` falls back to the checkout's own metadata when the nested
      subscription's names no user.
-   - **Ordering:** every applied event stores its `created_at` in `creem_event_at`; an event
-     older than that is ignored. Creem retries a failed delivery for hours, so without this a
-     retried payment would revive a cancelled subscription, or an old subscription's event
-     would take the row back from a newer purchase. The cron keeps `creem_event_at`.
+   - **Ordering** uses `creem_event_at` to ignore older status updates and replays of the
+     same payment. The cron keeps that timestamp. Manual resends have a new envelope time,
+     so a distinct dated payment is compared with `creem_paid_at` even if its envelope
+     predates the last delivery. The event timestamp never supplies the payment date.
+     Such a late payment of the row's own subscription (`GrantContext.late`) moves only the
+     payment pointer, paid-at and period end, on every apply path: the stored
+     `creem_status` and a stored paid plan stay, so a `canceled`/`paused` row still ends at
+     the cron (a free row, e.g. after a refund, gets the plan but keeps its status). A late
+     payment for another subscription, or on an unlinked row (after a refund or the cron
+     unlinked it), is dropped unless its `current_period_end_date` is in the future; when it
+     applies (`GrantContext.lateUnlinked`) it links the subscription with `creem_status`
+     `canceled`, so access lasts to that period end and the cron then ends it, and raises one
+     `creem_payment_review` alert with the local row id after the transaction. A later fresh
+     (newer) event from a live subscription restores `active`.
    - `subscription.update`: plan, status and period end are synced; unknown values keep the
      stored ones
    - `subscription.scheduled_cancel` (cancel at period end), `subscription.canceled` and
      `subscription.paused`: only the status and period end change. The plan stays until the
      hourly cron `downgradeCanceledSubscriptions` finds `creem_status` `canceled` or `paused`
-     with `current_period_end` in the past (or unknown) and resets the row to free
+     with `current_period_end` in the past (or unknown) and resets the row to free. The
+     cron leaves a `paused` row that is already free (a reversed payment) linked: Creem
+     can still resume it, so a second checkout stays blocked. A `paused` row with a paid
+     plan is still ended.
+   - A `subscription.canceled` or `subscription.paused` delivered before the payment that
+     links the row (no row has that `creem_subscription_id`) is stored on the free,
+     unlinked row of the user named in its `metadata.userId`
+     (`creem-payments.ts::linkEndingStatus`): link, customer, status and `creem_event_at`
+     only, no plan, payment pointer or period. Payments delivered after it are older, so
+     they count as late and the row stays ending. A paid row, a row linked meanwhile or a
+     row with a newer `creem_event_at` is left alone; without the metadata the event is
+     dropped as before
    - `subscription.past_due` / `subscription.unpaid`: status `past_due`, plan kept while Creem
      retries the payment
-   - Other events are logged only. Events are not deduplicated by id: a redelivery of the
-     last applied event writes the same state again
+   - `refund.created` and `dispute.created` are processed independently of event ordering.
+     Other unhandled event types are logged only.
    - A signed body with an invalid event envelope returns 400 `WEBHOOK_PAYLOAD_INVALID`.
      An unexpected object inside a valid event is logged and acknowledged with 200.
      A database failure returns 500 and Creem retries.
    - Files: `backend/src/modules/creem/creem.service.ts::handleWebhookEvent()`,
      `creem.webhook.ts` (signature, zod payload schemas), `creem.client.ts` (HTTP calls)
+
+   **Refunds and disputes**
+
+   The additive migration `AddCreemAdjustments1794800000000` adds the last payment
+   (`creem_transaction_id`, `creem_paid_at`) and the global `creem_adjustments` table.
+   Like subscriptions, adjustments sit outside tenant RLS. Records contain provider IDs,
+   the local subscription UUID when known, monetary values, timestamps and the provider's
+   cancellation flag. The transaction date and cancellation flag let a late checkout honor
+   an earlier reversal. No raw webhook or customer details are stored. The migration refuses to drop a populated table.
+   Rolling the image back leaves these records intact, but older code ignores reversals.
+
+   - `creem-adjustments.ts` records each successful refund or opened dispute once by kind
+     and provider object ID. A manual resend can have a different event ID. Each write
+     runs under the same transaction and subscription advisory locks as grants, with the
+     subscription row locked for update.
+   - Compare refunds in the charged currency with `transaction.amount_paid`, falling back
+     to `transaction.amount`. A currency mismatch or unknown charge keeps access and raises
+     `creem_refund_review`. Distinct partial refunds keep access until their sum covers the
+     charge. A full cumulative `transaction.refunded_amount` also suffices if a delivery was
+     missed. In that case the stored `amount` represents full coverage of the charge.
+     Use Creem for accounting totals.
+   - The newest provider-dated payment is current, whether it first appears in a grant,
+     a refund or a confirmed dispute loss. A renewal reversal can end access before
+     the renewal webhook arrives. Without a transaction ID, `creem_paid_at` holds
+     the subscription's current period start when known. For that subscription, a
+     transaction belongs to a past period only if its `period_end` is at or before
+     this start, or if both transaction period fields are absent and `created_at`
+     is more than three days before this start. Without a known start, grants and
+     reversals count as current unless the transaction's `period_end` is more than
+     three days before the stored `current_period_end`.
+     Adjustments retain both transaction period dates so the
+     lost-dispute command applies the same rule. Neither delivery nor cancellation
+     time orders payments.
+     A full reversal of the current payment immediately sets the plan to free
+     and clears the period end. An unexpired own Start trial continues.
+     Confirmed cancellation clears both provider links and the billing status. Otherwise
+     the links and the provider's billing status remain (`active`, `trialing`,
+     `past_due`, `scheduled_cancel`, or `paused`; a reversal never turns `paused` into
+     `active`) so Settings can show Cancel and a second checkout is blocked. If the refund
+     arrives before the local user is known, the late checkout or payment establishes the
+     link without granting access. While the link is retained, a newer event (by
+     `creem_event_at`) stores its status and event time (paused, resumed to `active`,
+     past due, scheduled to cancel) without access; a newer cancellation unlinks and
+     stores its time. So an older payment delivered later counts as late and cannot grant
+     a non-ending row once Creem paused or canceled. A late payment never moves the
+     retained status. A free account with this link cannot switch plans or resume billing.
+     On `creem_cancel_billing`, check the subscription in Creem and cancel any remaining
+     billing for that reversed payment. Refunds never trigger a provider API call.
+   - `creem-payments.ts` checks checkout order transactions and subscription payments,
+     including change-plan, cancel and resume responses. Downgrades retain the payment
+     pointer. A reversed transaction cannot restore access. Events without a transaction
+     use the current pointer, or the subscription ID before the first payment is linked.
+     Payment dates come from the transaction or checkout order creation time, with the
+     transaction date or billing period start as fallbacks. A first payment without a
+     date or prior reversal grants silently. An undated payment cannot
+     replace an existing pointer or grant over a reversal. A dated newer payment can
+     restore access. For `creem_payment_review`, use the local `user_subscriptions.id`
+     UUID to check the undated payment and its order in Creem, or, for a late payment
+     granted on an unlinked row as `canceled`, whether that subscription is still billed.
+   - A dispute keeps access and raises `creem_dispute` once after commit. The dispute,
+     refund review and cancellation alerts contain only the local `creem_adjustments.id` UUID. Look up that row
+     for the provider object and transaction IDs. Alert failures do not change the webhook
+     response.
+
+   **Resolving a dispute** requires checking the outcome in Creem. A win needs no action.
+   There is no loss webhook. For a confirmed loss, run
+   `node dist/modules/creem/creem-dispute-lost.cli.js <disp_id>` from the built backend
+   with the recorded `disp_…` provider ID. The command stamps `resolved_lost_at` and
+   applies the same current-payment check as a full refund. Repeating it is safe.
+   Check for ongoing billing in Creem. A subsequent refund cannot revoke a newer payment.
 
    **Changing or cancelling a live subscription** happens in the app, not in Creem's portal
    (`POST /subscription/change-plan`, `/cancel`, `/resume` → `CreemService.changePlan()`,
@@ -566,7 +657,7 @@ dedupe it against the refused attempt; webhooks link the account by `metadata.us
      cancelled too
    - Creem's answer is stored at once, with `creem_event_at` left alone, so the webhook that
      follows is still newer and wins. When Creem fails, nothing is stored (502)
-   - The portal link remains only for replacing the card after a failed payment
+   - The portal link remains available while both Creem identifiers are linked
 
 4. **Entitlement Check on Action**
    - On every `createOrder()`, `createProduct()`, or template selection, assert limits

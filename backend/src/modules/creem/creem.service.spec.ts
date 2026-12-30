@@ -1,112 +1,20 @@
-import { INestApplication } from "@nestjs/common";
-import { Test } from "@nestjs/testing";
-import { ThrottlerGuard } from "@nestjs/throttler";
 import { createHmac } from "crypto";
-import * as request from "supertest";
-import { GlobalExceptionFilter } from "../../common/filters/GlobalExceptionFilter";
-import { CreemController } from "./creem.controller";
-import { CreemService } from "./creem.service";
-import { CreemClient } from "./creem.client";
 import { UserSubscription } from "../subscription/entities/user-subscription.entity";
-
-const USER_ID = "a1b2c3d4-e5f6-4890-abcd-ef1234567890";
-const USER_EMAIL = "test@example.com";
-const WEBHOOK_SECRET = "whsec_test";
-const PRO_PRODUCT = "prod_pro_123";
-const BUSINESS_PRODUCT = "prod_biz_456";
-const PERIOD_END = "2026-12-18T10:00:00.000Z";
-const EVENT_AT = Date.parse("2026-11-18T10:00:00.000Z");
-const MINUTE = 60_000;
-
-type ConfigValues = Record<string, string | boolean | undefined>;
-
-const makeSubscription = (
-  overrides: Partial<UserSubscription> = {},
-): UserSubscription =>
-  ({
-    id: "row-1",
-    user_id: USER_ID,
-    plan: "free",
-    creem_customer_id: null,
-    creem_subscription_id: null,
-    creem_status: null,
-    creem_event_at: null,
-    current_period_end: null,
-    trial_ends_at: null,
-    ...overrides,
-  }) as UserSubscription;
-
-const linked = (overrides: Partial<UserSubscription> = {}) =>
-  makeSubscription({
-    plan: "pro",
-    creem_customer_id: "cust_1",
-    creem_subscription_id: "sub_1",
-    creem_status: "active",
-    creem_event_at: new Date(EVENT_AT - MINUTE),
-    current_period_end: new Date("2026-11-18T10:00:00.000Z"),
-    ...overrides,
-  });
-
-function setup(configOverrides: ConfigValues = {}, isConfigured = true) {
-  const config: ConfigValues = {
-    BILLING_ENABLED: true,
-    CREEM_API_KEY: "creem_test_key",
-    CREEM_WEBHOOK_SECRET: WEBHOOK_SECRET,
-    CREEM_ENVIRONMENT: "test",
-    CREEM_PRO_PRODUCT_ID: PRO_PRODUCT,
-    CREEM_BUSINESS_PRODUCT_ID: BUSINESS_PRODUCT,
-    FRONTEND_URL: "https://app.example.test",
-    ...configOverrides,
-  };
-  const queryBuilder = {
-    update: jest.fn().mockReturnThis(),
-    set: jest.fn().mockReturnThis(),
-    where: jest.fn().mockReturnThis(),
-    andWhere: jest.fn().mockReturnThis(),
-    execute: jest.fn().mockResolvedValue({ affected: 0 }),
-  };
-  const alerts = { notify: jest.fn() };
-  const repository = {
-    findOne: jest.fn().mockResolvedValue(makeSubscription()),
-    update: jest.fn().mockResolvedValue({ affected: 1 }),
-    createQueryBuilder: jest.fn().mockReturnValue(queryBuilder),
-  };
-  const client = {
-    isConfigured: jest.fn().mockReturnValue(isConfigured),
-    createCheckout: jest.fn().mockResolvedValue({
-      checkoutUrl: "https://checkout.creem.io/ch_1",
-      discountApplied: false,
-    }),
-    createPortalLink: jest
-      .fn()
-      .mockResolvedValue("https://creem.io/my-orders/login/abc"),
-  };
-  const service = new CreemService(
-    {
-      get: (key: string, fallback?: unknown) => config[key] ?? fallback,
-    } as never,
-    repository as never,
-    client as unknown as CreemClient,
-    alerts as never,
-  );
-  return { service, repository, client, queryBuilder, alerts };
-}
-
-const subscriptionPayload = (overrides: Record<string, unknown> = {}) => ({
-  id: "sub_1",
-  status: "active",
-  product: { id: PRO_PRODUCT, name: "Pro" },
-  customer: { id: "cust_1", email: USER_EMAIL },
-  current_period_end_date: PERIOD_END,
-  metadata: { userId: USER_ID },
-  ...overrides,
-});
-
-const event = (
-  eventType: string,
-  object: unknown,
-  createdAt: number | undefined = EVENT_AT,
-) => ({ id: "evt_1", eventType, created_at: createdAt, object });
+import {
+  USER_ID,
+  USER_EMAIL,
+  WEBHOOK_SECRET,
+  PRO_PRODUCT,
+  BUSINESS_PRODUCT,
+  PERIOD_END,
+  EVENT_AT,
+  MINUTE,
+  makeSubscription,
+  linked,
+  setup,
+  subscriptionPayload,
+  event,
+} from "../../../test/helpers/creem-service";
 
 describe("CreemService checkout", () => {
   it("creates a hosted checkout for the plan's product and returns its URL", async () => {
@@ -290,6 +198,7 @@ describe("CreemService activation events", () => {
       await service.handleWebhookEvent(event(eventType, subscriptionPayload()));
 
       expect(repository.findOne).toHaveBeenCalledWith({
+        lock: { mode: "pessimistic_write" },
         where: { user_id: USER_ID },
       });
       expect(repository.update).toHaveBeenCalledWith(
@@ -405,6 +314,7 @@ describe("CreemService activation events", () => {
       );
 
       expect(repository.findOne).toHaveBeenCalledWith({
+        lock: { mode: "pessimistic_write" },
         where: { creem_subscription_id: "sub_1" },
       });
       expect(repository.update).toHaveBeenCalledTimes(1);
@@ -501,6 +411,7 @@ describe("CreemService activation events", () => {
     );
 
     expect(repository.findOne).toHaveBeenCalledWith({
+      lock: { mode: "pessimistic_write" },
       where: { user_id: USER_ID },
     });
     expect(repository.update).toHaveBeenCalledWith(
@@ -525,6 +436,7 @@ describe("CreemService activation events", () => {
     );
 
     expect(repository.findOne).toHaveBeenCalledWith({
+      lock: { mode: "pessimistic_write" },
       where: { user_id: USER_ID },
     });
     expect(repository.update).toHaveBeenCalledTimes(1);
@@ -726,7 +638,7 @@ describe("CreemService status events", () => {
     );
   });
 
-  it.each(["subscription.expired", "refund.created", "dispute.created"])(
+  it.each(["subscription.expired", "other.event"])(
     "%s is logged without touching subscription data",
     async (eventType) => {
       const { service, repository } = setup();
@@ -782,6 +694,10 @@ describe("CreemService downgrade cron", () => {
       "creem_status IN (:...statuses)",
       { statuses: ["canceled", "paused"] },
     );
+    // A refunded paused row is already free and keeps its link to block a second checkout.
+    expect(queryBuilder.andWhere).toHaveBeenCalledWith(
+      "(creem_status = 'canceled' OR plan <> 'free')",
+    );
     expect(queryBuilder.andWhere).toHaveBeenCalledWith(
       "(current_period_end IS NULL OR current_period_end < :now)",
       { now: expect.any(Date) },
@@ -812,157 +728,5 @@ describe("billing disabled", () => {
     expect(repository.findOne).not.toHaveBeenCalled();
     expect(repository.update).not.toHaveBeenCalled();
     expect(repository.createQueryBuilder).not.toHaveBeenCalled();
-  });
-});
-
-describe("CreemService webhook failure alerts", () => {
-  it("rethrows a lookup failure and uses the webhook fallback", async () => {
-    const { service, repository, alerts } = setup();
-    const failure = new Error("connection lost");
-    repository.findOne.mockRejectedValueOnce(failure);
-
-    await expect(
-      service.handleWebhookEvent(
-        event("subscription.canceled", subscriptionPayload()),
-      ),
-    ).rejects.toBe(failure);
-    expect(alerts.notify.mock.calls).toEqual([
-      [{ category: "webhook_failed", id: "webhook" }],
-    ]);
-  });
-
-  it.each([
-    "subscription.paid",
-    "subscription.update",
-    "subscription.canceled",
-  ])(
-    "reports the local row and rethrows a failed %s write",
-    async (eventType) => {
-      const { service, repository, alerts } = setup();
-      const failure = new Error("update failed");
-      repository.findOne.mockResolvedValueOnce(linked());
-      repository.update.mockRejectedValueOnce(failure);
-
-      await expect(
-        service.handleWebhookEvent(event(eventType, subscriptionPayload())),
-      ).rejects.toBe(failure);
-      expect(alerts.notify.mock.calls).toEqual([
-        [{ category: "webhook_failed", id: "row-1" }],
-      ]);
-    },
-  );
-
-  it("acknowledges and reports an unknown product before lookup", async () => {
-    const { service, repository, alerts } = setup();
-    const payload = subscriptionPayload({ product: "prod_unknown" });
-
-    await expect(
-      service.handleWebhookEvent(event("subscription.paid", payload)),
-    ).resolves.toBeUndefined();
-    expect(repository.findOne).not.toHaveBeenCalled();
-    expect(repository.update).not.toHaveBeenCalled();
-    expect(alerts.notify.mock.calls).toEqual([
-      [{ category: "payment_unapplied", id: "webhook" }],
-    ]);
-  });
-
-  it("acknowledges and reports a missing subscription row", async () => {
-    const { service, repository, alerts } = setup();
-    repository.findOne.mockResolvedValueOnce(null);
-
-    await expect(
-      service.handleWebhookEvent(
-        event("subscription.paid", subscriptionPayload()),
-      ),
-    ).resolves.toBeUndefined();
-    expect(repository.update).not.toHaveBeenCalled();
-    expect(alerts.notify.mock.calls).toEqual([
-      [{ category: "payment_unapplied", id: "webhook", plan: "pro" }],
-    ]);
-  });
-});
-
-describe("Creem webhook HTTP responses when alert dispatch fails", () => {
-  let app: INestApplication;
-  const { service, alerts, repository } = setup();
-  beforeAll(async () => {
-    const module = await Test.createTestingModule({
-      controllers: [CreemController],
-      providers: [{ provide: CreemService, useValue: service }],
-    })
-      .overrideGuard(ThrottlerGuard)
-      .useValue({ canActivate: () => true })
-      .compile();
-    app = module.createNestApplication({ rawBody: true });
-    app.useGlobalFilters(new GlobalExceptionFilter());
-    await app.init();
-  });
-  afterAll(async () => app.close());
-  beforeEach(() => {
-    alerts.notify.mockClear().mockImplementation(() => {
-      throw new Error("alert unavailable");
-    });
-  });
-
-  function postEnvelope(envelope: unknown, valid = true) {
-    const body = JSON.stringify(envelope);
-    const signature = createHmac("sha256", WEBHOOK_SECRET)
-      .update(body)
-      .digest("hex");
-    return request(app.getHttpServer())
-      .post("/creem/webhook")
-      .set("Content-Type", "application/json")
-      .set("creem-signature", valid ? signature : "invalid")
-      .send(body);
-  }
-
-  function post(object: unknown, valid = true) {
-    return postEnvelope(event("subscription.paid", object), valid);
-  }
-
-  it("preserves the 400 response for an invalid signed envelope", async () => {
-    await postEnvelope({}).expect(400, {
-      error: "Invalid webhook payload",
-      errorCode: "WEBHOOK_PAYLOAD_INVALID",
-    });
-    expect(alerts.notify.mock.calls).toEqual([
-      [{ category: "webhook_malformed", id: "envelope" }],
-    ]);
-  });
-
-  it("acknowledges successful payments without an alert", async () => {
-    await post(subscriptionPayload()).expect(200, { ok: true });
-    expect(alerts.notify).not.toHaveBeenCalled();
-  });
-
-  it("acknowledges malformed events even if the alert fails", async () => {
-    await post({}).expect(200, { ok: true });
-    expect(alerts.notify.mock.calls).toEqual([
-      [{ category: "webhook_malformed", id: "webhook" }],
-    ]);
-  });
-
-  it("acknowledges unapplied payments even if the alert fails", async () => {
-    repository.findOne.mockResolvedValueOnce(null);
-    await post(subscriptionPayload()).expect(200, { ok: true });
-    expect(alerts.notify.mock.calls).toEqual([
-      [{ category: "payment_unapplied", id: "webhook", plan: "pro" }],
-    ]);
-  });
-
-  it("keeps database failures retryable", async () => {
-    repository.update.mockRejectedValueOnce(new Error("db offline"));
-    await post(subscriptionPayload()).expect(500, {
-      error: "Internal server error",
-      errorCode: "INTERNAL_SERVER_ERROR",
-    });
-    expect(alerts.notify.mock.calls).toEqual([
-      [{ category: "webhook_failed", id: "row-1" }],
-    ]);
-  });
-
-  it("rejects an invalid signature without sending an alert", async () => {
-    await post(subscriptionPayload(), false).expect(400);
-    expect(alerts.notify).not.toHaveBeenCalled();
   });
 });
