@@ -20,6 +20,7 @@ import rakhunokFakturaInvoiceDifference from './rakhunok-faktura-invoice-differe
 import monthlyInvoiceActFop from './monthly-invoice-act-fop.md?raw';
 import salesReceiptWithoutCashRegister from './sales-receipt-without-cash-register.md?raw';
 import bestInvoicingSoftwareUkraine2027 from './best-invoicing-software-ukraine-2027.md?raw';
+import invoiceForeignClientFop from './invoice-foreign-client-fop.md?raw';
 
 // Ukrainian
 import gettingStartedUk from './getting-started-uk.md?raw';
@@ -43,6 +44,7 @@ import rakhunokFakturaInvoiceDifferenceUk from './rakhunok-faktura-invoice-diffe
 import monthlyInvoiceActFopUk from './monthly-invoice-act-fop-uk.md?raw';
 import salesReceiptWithoutCashRegisterUk from './sales-receipt-without-cash-register-uk.md?raw';
 import bestInvoicingSoftwareUkraine2027Uk from './best-invoicing-software-ukraine-2027-uk.md?raw';
+import invoiceForeignClientFopUk from './invoice-foreign-client-fop-uk.md?raw';
 
 export interface BlogPost {
   slug: string;
@@ -87,12 +89,14 @@ const ALL_POSTS: string[] = [
   actOfCompletedWork, invoiceNumberingRules, howToFillInAWaybill, markupVsMargin, amountInWordsInvoice,
   howToWriteAQuotation, packingListWhatToInclude, rakhunokFakturaInvoiceDifference,
   monthlyInvoiceActFop, salesReceiptWithoutCashRegister, bestInvoicingSoftwareUkraine2027,
+  invoiceForeignClientFop,
   gettingStartedUk, pdfReceiptTemplatesUk, automateBusinessFinancesUk,
   sha256ReceiptVerificationUk, orderManagementTipsUk, multiLanguageReceiptsUk,
   inventoryTrackingGuideUk, revenueAnalyticsUk, digitalInvoicingEuUk, customerManagementCrmUk,
   actOfCompletedWorkUk, invoiceNumberingRulesUk, howToFillInAWaybillUk, markupVsMarginUk, amountInWordsInvoiceUk,
   howToWriteAQuotationUk, packingListWhatToIncludeUk, rakhunokFakturaInvoiceDifferenceUk,
   monthlyInvoiceActFopUk, salesReceiptWithoutCashRegisterUk, bestInvoicingSoftwareUkraine2027Uk,
+  invoiceForeignClientFopUk,
 ];
 
 export const blogPosts: BlogPost[] = ALL_POSTS
